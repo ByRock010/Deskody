@@ -205,8 +205,8 @@ export default function App() {
       );
     });
   };
-  const changeNotch = async (
-    kind: "notch" | "notchNowPlaying" | "notchFullscreen",
+  const changeQuickSwitch = async (
+    kind: "notch" | "notchNowPlaying" | "notchFullscreen" | "mediaProtectionOnly",
     enabled: boolean,
   ) => {
     await execute(async () => {
@@ -496,9 +496,9 @@ export default function App() {
                         ? status.decision
                         : t(status.decision)
                       : running
-                        ? t(
-                            "Aktif uygulaman bir kuralla eşleştiğinde müziğin hazır.",
-                          )
+                        ? snapshot.settings.mediaProtectionOnly
+                          ? t("Müzik seçimi sende. Deskody, kesinti olduğunda çalan müziği korur.")
+                          : t("Aktif uygulaman bir kuralla eşleştiğinde müziğin hazır.")
                         : t(
                             "Otomasyonu aç. Müziğin, çalıştığın uygulamaya göre kendiliğinden değişsin.",
                           )}
@@ -566,9 +566,11 @@ export default function App() {
                     <ShieldCheck size={18} />
                   </IconBox>
                   <div>
-                    <span>{t("Video koruması")}</span>
+                    <span>{t("Diğer medya koruması")}</span>
                     <strong className="stat-text">
-                      {t("Her zaman hazır")}
+                      {snapshot.settings.enabled && snapshot.settings.pauseOnOtherAudio
+                        ? t("Açık")
+                        : t("Kapalı")}
                     </strong>
                   </div>
                 </div>
@@ -582,12 +584,56 @@ export default function App() {
                   </div>
                   <MediaControls
                     player={status.player}
+                    mediaInterrupted={status.mediaInterrupted}
                     disabled={busy || !desktop}
                     onMedia={(action) => void execute(() => api.media(action))}
                     onTransport={(request) =>
                       void execute(() => api.transport(request))
                     }
                   />
+                  {status.mediaInterrupted && (
+                    <div className="helper">
+                      <span role="status">{t(status.decision)}</span>{" "}
+                      {!status.manualOverride && status.player?.canPause && (
+                        <button
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => void execute(() => api.media("pause"))}
+                        >
+                          {t("Sessiz kal")}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {desktop && status.player &&
+                    (snapshot.settings.mediaProtectionOnly && running && snapshot.settings.pauseOnOtherAudio ? (
+                      <p className="helper">
+                        {t("Denemek için müziğin çalarken sesli bir video oynat.")}
+                      </p>
+                    ) : (
+                      <button
+                        className="button secondary"
+                        disabled={busy}
+                        onClick={() => void changeQuickSwitch("mediaProtectionOnly", true)}
+                      >
+                        <ShieldCheck size={15} /> {t("Yalnız çalan müziği koru")}
+                      </button>
+                    ))}
+                  {desktop && !status.player && (
+                    <div className="helper">
+                      {t(snapshot.settings.targetPlayer === "browser:music.youtube.com"
+                          ? status.bridgeConnected
+                            ? "YouTube Music sekmesini açın. Gerekirse bir kez oynatmayı başlatın."
+                            : "Deskody Bridge’i etkinleştirip tarayıcıyla eşleştirin."
+                          : "Müzik kaynağını açın. Oynatıcı görünmüyorsa sistem izinlerini kontrol edin.")}{" "}
+                      <button
+                        className="text-button"
+                        onClick={() => setPage("settings")}
+                      >
+                        {t("Ayarlar")} <ArrowRight size={14} />
+                      </button>
+                    </div>
+                  )}
                 </section>
                 <section className="panel rules-preview">
                   <div className="section-title">
@@ -612,7 +658,7 @@ export default function App() {
                     <ShieldCheck size={16} />
                     <p>
                       {" "}
-                      {t("YouTube ve Netflix açıldığında müzik duraklar.")}{" "}
+                      {t("Başka medya veya arama sesi algılanınca müzik duraklar.")}{" "}
                       <span>
                         {" "}
                         {t(
@@ -885,7 +931,7 @@ export default function App() {
                       label="Deskody Notch"
                       checked={snapshot.settings.notchEnabled ?? true}
                       disabled={busy}
-                      onChange={(enabled) => void changeNotch("notch", enabled)}
+                      onChange={(enabled) => void changeQuickSwitch("notch", enabled)}
                     />
                   </div>
                   <div className="setting-row">
@@ -906,7 +952,7 @@ export default function App() {
                         busy || !(snapshot.settings.notchEnabled ?? true)
                       }
                       onChange={(enabled) =>
-                        void changeNotch("notchNowPlaying", enabled)
+                        void changeQuickSwitch("notchNowPlaying", enabled)
                       }
                     />
                   </div>
@@ -926,7 +972,7 @@ export default function App() {
                         busy || !(snapshot.settings.notchEnabled ?? true)
                       }
                       onChange={(enabled) =>
-                        void changeNotch("notchFullscreen", enabled)
+                        void changeQuickSwitch("notchFullscreen", enabled)
                       }
                     />
                   </div>
@@ -1170,6 +1216,22 @@ export default function App() {
                     checked={draft.pauseOnOtherAudio}
                     onChange={(pauseOnOtherAudio) =>
                       change({ pauseOnOtherAudio })
+                    }
+                  />
+                </div>
+                <div className="setting-row">
+                  <div>
+                    <strong>{t("Yalnız çalan müziği koru")}</strong>
+                    <p>{t("Uygulama kuralların saklanır. Yalnızca çalan müzik kesintilerde duraklatılır.")}</p>
+                  </div>
+                  <Toggle
+                    label={t("Yalnız çalan müziği koru")}
+                    checked={!!draft.mediaProtectionOnly}
+                    onChange={(mediaProtectionOnly) =>
+                      change({
+                        mediaProtectionOnly,
+                        pauseOnOtherAudio: mediaProtectionOnly || draft.pauseOnOtherAudio,
+                      })
                     }
                   />
                 </div>

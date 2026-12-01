@@ -36,6 +36,7 @@ pub enum QuickChange {
     Notch { enabled: bool },
     NotchNowPlaying { enabled: bool },
     NotchFullscreen { enabled: bool },
+    MediaProtectionOnly { enabled: bool },
 }
 
 enum SettingsUpdate {
@@ -55,6 +56,13 @@ impl SettingsUpdate {
             }
             Self::Quick(QuickChange::NotchFullscreen { enabled }) => {
                 next.notch_fullscreen = enabled
+            }
+            Self::Quick(QuickChange::MediaProtectionOnly { enabled }) => {
+                next.media_protection_only = enabled;
+                if enabled {
+                    next.enabled = true;
+                    next.pause_on_other_audio = true;
+                }
             }
             Self::Quick(QuickChange::ToggleEnabled) => next.enabled = !next.enabled,
             Self::Quick(QuickChange::Rule { id, enabled }) => {
@@ -322,6 +330,8 @@ fn worker(
     let mut compact_until = Instant::now();
     let artwork = crate::artwork::ArtworkCache::new();
     let mut effect_error = status.error.clone();
+    let mut last_call_audio = None::<Instant>;
+    let mut bypass_media_interrupt = false;
     loop {
         let wait = next_poll.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
@@ -355,6 +365,7 @@ fn worker(
                     }
                     if reset_player {
                         controller.relinquish();
+                        bypass_media_interrupt = false;
                     } else if reset_rule {
                         controller.reset_rule_playback();
                     }
@@ -458,6 +469,7 @@ fn worker(
                     "resumeAutomation" => {
                         controller.relinquish();
                         gate.reset();
+                        bypass_media_interrupt = false;
                         Ok(())
                     }
                     "mediaKey" => {
@@ -476,7 +488,15 @@ fn worker(
                     "play" => {
                         if let Some(player) = platform::selected(&players, &settings) {
                             adapter.play(&player.id, None).map(|_| {
-                                controller.relinquish();
+                                bypass_media_interrupt =
+                                    engine::evaluate(&settings, &status.context)
+                                        .is_media_interrupt();
+                                if bypass_media_interrupt {
+                                    controller.continue_interrupted_playback();
+                                    status.media_interrupted = false;
+                                } else {
+                                    controller.relinquish();
+                                }
                                 gate.reset();
                             })
                         } else {
@@ -544,7 +564,7 @@ fn worker(
                     if status.player.as_ref().map(|p| &p.id) != next_player.as_ref().map(|p| &p.id)
                     {
                         gate.reset();
-                        controller.relinquish();
+                        controller.player_changed();
                         retry_after = Instant::now();
                     }
                     status.player = next_player;
@@ -557,9 +577,12 @@ fn worker(
                             // Keep the last external app while either Deskody window has focus.
                             if is_own_context(&context) {
                                 if let Some(previous) = &status.last_context {
-                                    let other_audio = context.other_audio;
-                                    context = previous.clone();
-                                    context.other_audio = other_audio;
+                                    context = Context {
+                                        other_audio: context.other_audio,
+                                        browser_audio: context.browser_audio,
+                                        call_audio: context.call_audio,
+                                        ..previous.clone()
+                                    };
                                 }
                             }
                             if let Some(url) =
@@ -573,26 +596,51 @@ fn worker(
                                 context.url = Some(url.to_string());
                             }
                             // Exclude the selected player when detecting competing media sessions.
+                            let native_audio_known = context.other_audio.is_some();
                             let foreign = players.iter().any(|p| {
                                 Some(&p.id) != status.player.as_ref().map(|p| &p.id)
                                     && !p.id.starts_with("spotify:web:")
                                     && p.playing == Some(true)
+                                    && !(context.browser_audio.is_some()
+                                        && platform::browser_app(&p.id, &p.name))
                             });
                             if foreign {
                                 context.other_audio = Some(true);
                             }
-                            let decision = engine::evaluate(&settings, &context);
+                            let now = Instant::now();
+                            if context.call_audio {
+                                last_call_audio = Some(now);
+                            }
+                            // Keep the interruption during short gaps in the ringtone.
+                            context.call_audio = last_call_audio.is_some_and(|last| {
+                                now.duration_since(last) < Duration::from_secs(4)
+                                    || !native_audio_known
+                            });
+                            if !context.call_audio {
+                                last_call_audio = None;
+                            }
+                            let mut decision = engine::evaluate(&settings, &context);
+                            if bypass_media_interrupt {
+                                if decision.is_media_interrupt() {
+                                    decision = match engine::evaluate_rules(&settings, &context) {
+                                        pause @ Decision::Pause { .. } => pause,
+                                        _ => Decision::Hold,
+                                    };
+                                } else {
+                                    bypass_media_interrupt = false;
+                                }
+                            }
                             if !is_own_context(&context) && !context.app.is_empty() {
                                 status.last_context = Some(context.clone());
                             }
                             status.context = context;
+                            status.media_interrupted = decision.is_media_interrupt();
                             status.active_rule = decision.rule_id().map(str::to_owned);
                             status.decision = match &decision {
                                 Decision::Hold => "Eşleşen kural bekleniyor".into(),
                                 Decision::Pause { reason, .. } => reason.clone(),
                                 Decision::Play { name, .. } => name.clone(),
                             };
-                            let now = Instant::now();
                             let settle = Duration::from_millis(settings.settle_ms);
                             let ready = now >= retry_after;
                             let changed = ready
@@ -612,7 +660,9 @@ fn worker(
                                 let resume_work_rule = manual_pause_released
                                     && matches!(decision, Decision::Play { .. });
                                 if changed.is_some() || interrupt || resume_work_rule {
-                                    let result = if matches!(decision, Decision::Hold) {
+                                    let result = if matches!(decision, Decision::Hold)
+                                        && !controller.has_interrupted_playback()
+                                    {
                                         controller.leave_context();
                                         Ok(())
                                     } else if let Some(player) = &status.player {
@@ -677,6 +727,7 @@ fn worker(
                         }
                         Err(e) => {
                             status.context = Context::default();
+                            status.media_interrupted = false;
                             status.active_rule = None;
                             status.error = Some(e.to_string());
                             status.decision = "Bağlam okunamıyor".into();
@@ -686,6 +737,7 @@ fn worker(
                 } else {
                     status.decision = "Otomasyon kapalı".into();
                     status.active_rule = None;
+                    status.media_interrupted = false;
                     status.context = Context::default();
                 }
                 status.enabled = settings.enabled;
@@ -1256,18 +1308,65 @@ mod tests {
             harness.input.lock().unwrap().calls,
             ["pause", "play:resume"]
         );
-        // Highest-priority video interruption must apply immediately on the next poll.
+        // Valid browser audio interrupts the play rule at the next poll.
         harness.input.lock().unwrap().context = Context {
             app: "Chrome".into(),
             url: Some("https://youtube.com/watch?v=test".into()),
             is_browser: true,
+            browser_audio: Some(true),
             ..Context::default()
         };
+        harness
+            .wait(|s| s.status.media_interrupted && harness.input.lock().unwrap().calls.len() == 3);
+        assert_eq!(harness.input.lock().unwrap().calls.last().unwrap(), "pause");
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn media_protection_returns_to_the_same_track_without_a_work_rule() {
+        let settings = Settings {
+            provider: Provider::System,
+            target_player: "browser:music.youtube.com".into(),
+            rules: vec![],
+            ..Settings::default()
+        };
+        let harness = Harness::new(settings);
+        {
+            let mut input = harness.input.lock().unwrap();
+            input.player.as_mut().unwrap().track_id = "track-a".into();
+            input.context.browser_audio = Some(true);
+        }
+        harness
+            .wait(|s| s.status.media_interrupted && harness.input.lock().unwrap().calls.len() == 1);
+        harness.input.lock().unwrap().context.browser_audio = Some(false);
         harness.wait(|s| {
-            s.status.decision.contains("Video izleme")
+            !s.status.media_interrupted && harness.input.lock().unwrap().calls.len() == 2
+        });
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            ["pause", "play:resume"]
+        );
+
+        harness.input.lock().unwrap().context.call_audio = true;
+        harness.wait(|s| {
+            s.status.media_interrupted
+                && s.status.decision == "Arama sesi algılandı"
                 && harness.input.lock().unwrap().calls.len() == 3
         });
-        assert_eq!(harness.input.lock().unwrap().calls.last().unwrap(), "pause");
+        harness.service.media("play".into()).await.unwrap();
+        harness.wait(|s| {
+            s.status.context.call_audio
+                && !s.status.media_interrupted
+                && s.status
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| p.playing == Some(true))
+        });
+        harness.wait(|s| s.status.context.call_audio && !s.status.media_interrupted);
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            ["pause", "play:resume", "pause", "play:resume"]
+        );
         harness.service.stop().await;
     }
 

@@ -44,7 +44,7 @@ struct Device {
     is_self: bool,
 }
 
-fn local_device(json: &str) -> Result<(String, bool)> {
+fn require_local_device(json: &str) -> Result<()> {
     let devices: Devices = serde_json::from_str(json)
         .map_err(|_| err("Spotify cihaz bilgisi okunamadı. Spotify’ı güncelleyip yeniden açın."))?;
     let mut local = devices.devices.iter().filter(|d| d.is_self);
@@ -61,26 +61,20 @@ fn local_device(json: &str) -> Result<(String, bool)> {
     {
         return Err(err("Spotify yerel cihaz kimliği doğrulanamadı"));
     }
-    Ok((
-        device.device_id.clone(),
-        devices.active_device_id.as_deref() == Some(&device.device_id),
-    ))
+    if devices.active_device_id.as_deref() != Some(&device.device_id) {
+        return Err(err(if devices.active_device_id.is_some() {
+            "Spotify başka bir cihazda çalıyor. Devam etmek için Spotify’da bu Mac’i seçin."
+        } else {
+            "Spotify’da aktif bir oynatma cihazı yok. Spotify’da bu Mac’i seçin."
+        }));
+    }
+    Ok(())
 }
 
 fn play_with(uri: &str, mut run: impl FnMut(&[&str]) -> Result<String>) -> Result<()> {
     let uri = spotify_uri(uri)?;
-    let (local, active) = local_device(&run(&["devices", "list", "--format", "json"])?)?;
-    if !active {
-        // In Spotify CLI 1.2.99, `play URI --device ID` only transfers playback
-        // and ignores URI. Transfer explicitly, confirm the local target, then play.
-        run(&["devices", "transfer", &local, "--format", "json"])?;
-        let (confirmed, active) = local_device(&run(&["devices", "list", "--format", "json"])?)?;
-        if confirmed != local || !active {
-            return Err(err(
-                "Oynatma bu Mac’e aktarılamadı. Spotify’da cihaz olarak bu bilgisayarı seçin.",
-            ));
-        }
-    }
+    // The CLI's --device flag may transfer playback. The listener selects the Mac in Spotify.
+    require_local_device(&run(&["devices", "list", "--format", "json"])?)?;
     // A successful play returns empty stdout (even with --format json).
     // Never fall back to PCtx/open: those activate Spotify on affected versions.
     let response = run(&["play", &uri, "--format", "json"])?;
@@ -127,35 +121,21 @@ mod tests {
         );
     }
     #[test]
-    fn transfers_and_confirms_local_device_before_playing() {
+    fn leaves_remote_playback_on_the_selected_device() {
         let mut calls = Vec::new();
-        play_with(URI, |args| {
+        let error = play_with(URI, |args| {
             calls.push(args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-            Ok(match calls.len() {
-                1 => devices("remote"),
-                2 => "Playback transferred".into(),
-                3 => devices("local"),
-                _ => String::new(),
-            })
-        })
-        .unwrap();
-        assert_eq!(
-            calls[1],
-            ["devices", "transfer", "local", "--format", "json"]
-        );
-        assert_eq!(calls[2], ["devices", "list", "--format", "json"]);
-        assert_eq!(calls[3], ["play", URI, "--format", "json"]);
-    }
-    #[test]
-    fn unconfirmed_transfer_never_plays_on_remote_device() {
-        let mut calls = 0;
-        assert!(play_with(URI, |args| {
-            calls += 1;
-            assert_ne!(args[0], "play");
             Ok(devices("remote"))
         })
-        .is_err());
-        assert_eq!(calls, 3);
+        .unwrap_err();
+        assert!(error.to_string().contains("başka bir cihazda"));
+        assert_eq!(calls, [vec!["devices", "list", "--format", "json"]]);
+    }
+    #[test]
+    fn requires_the_listener_to_choose_a_device_when_none_is_active() {
+        let error = require_local_device(r#"{"devices":[{"device_id":"local","is_self":true}]}"#)
+            .unwrap_err();
+        assert!(error.to_string().contains("aktif bir oynatma cihazı yok"));
     }
     #[test]
     fn invalid_or_missing_or_ambiguous_local_device_fails_closed() {
@@ -185,18 +165,14 @@ mod tests {
     }
     #[test]
     fn command_errors_stop_without_url_or_apple_event_fallback() {
-        for fail_at in 1..=4 {
+        for fail_at in 1..=2 {
             let mut calls = 0;
             let error = play_with(URI, |_| {
                 calls += 1;
                 if calls == fail_at {
                     return Err(err("timeout / permission / exit failure"));
                 }
-                Ok(if calls < 3 {
-                    devices("remote")
-                } else {
-                    devices("local")
-                })
+                Ok(devices("local"))
             })
             .unwrap_err();
             assert!(error.to_string().contains("timeout"));

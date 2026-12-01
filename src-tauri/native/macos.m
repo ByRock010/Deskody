@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreAudio/CoreAudio.h>
+#include <libproc.h>
 
 static id axValue(AXUIElementRef element, CFStringRef attribute) {
     CFTypeRef result = NULL;
@@ -26,36 +27,85 @@ static char *jsonCopy(id object) {
 static bool audioSupported(void) {
     return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){14, 2, 0}];
 }
-static id otherAudio(NSString *excluded) {
-    if (audioSupported()) {
-        AudioObjectPropertyAddress address = { kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-        UInt32 size = 0;
-        if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, NULL, &size) != noErr) return NSNull.null;
-        NSMutableData *data = [NSMutableData dataWithLength:size];
-        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, data.mutableBytes) != noErr) return NSNull.null;
-        AudioObjectID *objects = data.mutableBytes;
-        for (UInt32 i = 0; i < size / sizeof(AudioObjectID); ++i) {
-            UInt32 playing = 0, length = sizeof(playing);
-            address.mSelector = kAudioProcessPropertyIsRunningOutput;
-            if (AudioObjectGetPropertyData(objects[i], &address, 0, NULL, &length, &playing) != noErr || !playing) continue;
-            CFStringRef bundle = NULL; length = sizeof(bundle); address.mSelector = kAudioProcessPropertyBundleID;
-            if (AudioObjectGetPropertyData(objects[i], &address, 0, NULL, &length, &bundle) != noErr) continue;
-            NSString *bundleId = CFBridgingRelease(bundle);
-            if (!bundleId.length || [bundleId isEqualToString:@"dev.musicoptimizer.desktop"] || [bundleId isEqualToString:@"com.apple.audio.coreaudiod"]) continue;
-            if (excluded.length && ([bundleId isEqualToString:excluded] || [bundleId hasPrefix:[excluded stringByAppendingString:@"."]])) continue;
-            return @YES;
-        }
-        return @NO;
+static bool hasBundlePrefix(NSString *bundle, NSString *prefix) {
+    return [bundle isEqualToString:prefix] || [bundle hasPrefix:[prefix stringByAppendingString:@"."]];
+}
+
+static bool isBrowserAudio(NSString *bundle) {
+    for (NSString *prefix in @[@"com.apple.safari", @"com.apple.webkit", @"com.google.chrome",
+                               @"org.chromium.chromium", @"org.mozilla.firefox", @"com.microsoft.edgemac",
+                               @"com.brave.browser", @"company.thebrowser.browser", @"com.vivaldi.vivaldi",
+                               @"com.operasoftware.opera"]) {
+        if (hasBundlePrefix(bundle, prefix)) return true;
     }
-    return NSNull.null;
+    return false;
+}
+
+static bool processAudioActive(AudioObjectID process, AudioObjectPropertySelector selector) {
+    AudioObjectPropertyAddress address = { selector, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    UInt32 active = 0, size = sizeof(active);
+    return AudioObjectGetPropertyData(process, &address, 0, NULL, &size, &active) == noErr && active;
+}
+
+static bool isConferenceService(AudioObjectID process, NSString *bundle) {
+    if ([bundle isEqualToString:@"com.apple.avconferenced"]) return true;
+    if (bundle.length) return false;
+
+    AudioObjectPropertyAddress address = { kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    pid_t pid = 0;
+    UInt32 size = sizeof(pid);
+    if (AudioObjectGetPropertyData(process, &address, 0, NULL, &size, &pid) != noErr || pid <= 0) return false;
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    if (proc_pidpath(pid, path, sizeof(path)) <= 0) return false;
+    NSString *executable = [NSString stringWithUTF8String:path];
+    return [executable isEqualToString:@"/usr/libexec/avconferenced"]
+        || ([executable hasPrefix:@"/System/Library/PrivateFrameworks/AVConference.framework/"]
+            && [executable.lastPathComponent isEqualToString:@"avconferenced"]);
+}
+
+static void addAudioContext(NSMutableDictionary *context, NSString *excluded) {
+    if (!audioSupported()) return;
+    AudioObjectPropertyAddress address = { kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, NULL, &size) != noErr) return;
+    NSMutableData *data = [NSMutableData dataWithLength:size];
+    if (size && AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, data.mutableBytes) != noErr) return;
+    excluded = excluded.lowercaseString;
+    bool other = false, browser = false, call = false;
+    AudioObjectID *objects = data.mutableBytes;
+    for (UInt32 i = 0; i < size / sizeof(AudioObjectID); ++i) {
+        AudioObjectID process = objects[i];
+        bool output = processAudioActive(process, kAudioProcessPropertyIsRunningOutput);
+        if (!output && !processAudioActive(process, kAudioProcessPropertyIsRunningInput)) continue;
+        CFStringRef value = NULL;
+        UInt32 length = sizeof(value);
+        address.mSelector = kAudioProcessPropertyBundleID;
+        AudioObjectGetPropertyData(process, &address, 0, NULL, &length, &value);
+        NSString *bundle = [CFBridgingRelease(value) lowercaseString];
+        if (isConferenceService(process, bundle)
+            || (output && (hasBundlePrefix(bundle, @"com.apple.facetime") || hasBundlePrefix(bundle, @"com.apple.mobilephone")))) {
+            call = true;
+            continue;
+        }
+        if (!output || !bundle.length || [bundle isEqualToString:@"dev.musicoptimizer.desktop"]
+            || [bundle isEqualToString:@"com.apple.audio.coreaudiod"]
+            || [bundle isEqualToString:@"com.apple.systemsoundserverd"]
+            || [bundle isEqualToString:@"com.apple.notificationcenterui"]
+            || [bundle isEqualToString:@"com.apple.usernoted"]
+            || (excluded.length && hasBundlePrefix(bundle, excluded))) continue;
+        if (isBrowserAudio(bundle)) browser = true;
+        else other = true;
+    }
+    context[@"otherAudio"] = @(other);
+    context[@"browserAudio"] = @(browser);
+    context[@"callAudio"] = @(call);
 }
 
 char *mo_context(const char *excluded) {
     @autoreleasepool {
         NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
-        if (!app) return jsonCopy(@{ @"app": @"", @"appId": @"", @"title": @"", @"source": @"NSWorkspace", @"isBrowser": @NO });
         NSString *title = @"", *document = @"", *url = @"";
-        if (AXIsProcessTrusted()) {
+        if (app && AXIsProcessTrusted()) {
             AXUIElementRef element = AXUIElementCreateApplication(app.processIdentifier);
             AXUIElementSetMessagingTimeout(element, 0.25);
             id window = axValue(element, kAXFocusedWindowAttribute);
@@ -67,9 +117,11 @@ char *mo_context(const char *excluded) {
             }
             CFRelease(element);
         }
-        return jsonCopy(@{ @"app": app.localizedName ?: @"", @"appId": app.bundleIdentifier ?: @"", @"title": title,
+        NSMutableDictionary *context = [@{ @"app": app.localizedName ?: @"", @"appId": app.bundleIdentifier ?: @"", @"title": title,
           @"document": document.length ? document : NSNull.null, @"url": url.length ? url : NSNull.null,
-          @"isBrowser": @NO, @"source": @"NSWorkspace / Accessibility", @"otherAudio": otherAudio(excluded ? [NSString stringWithUTF8String:excluded] : @"") });
+          @"isBrowser": @NO, @"source": @"NSWorkspace / Accessibility" } mutableCopy];
+        addAudioContext(context, excluded ? [NSString stringWithUTF8String:excluded] : @"");
+        return jsonCopy(context);
     }
 }
 

@@ -16,6 +16,10 @@ pub enum Decision {
 }
 
 impl Decision {
+    pub fn is_media_interrupt(&self) -> bool {
+        matches!(self, Self::Pause { rule_id: None, .. })
+    }
+
     pub fn rule_id(&self) -> Option<&str> {
         match self {
             Self::Play { rule_id, .. } => Some(rule_id),
@@ -106,25 +110,29 @@ pub fn evaluate(settings: &Settings, context: &Context) -> Decision {
     if !settings.enabled {
         return Decision::Hold;
     }
-    if settings.pause_on_other_audio && context.other_audio == Some(true) {
-        return Decision::Pause {
-            reason: "Başka bir uygulamada medya aktif".into(),
-            rule_id: None,
+    if settings.pause_on_other_audio {
+        let reason = if context.call_audio {
+            Some("Arama sesi algılandı")
+        } else if context.browser_audio == Some(true) {
+            Some("Tarayıcıda başka medya çalıyor")
+        } else if context.other_audio == Some(true) {
+            Some("Başka bir uygulamada medya aktif")
+        } else {
+            None
         };
-    }
-    if let Some(url) = context.url.as_ref().and_then(|u| url::Url::parse(u).ok()) {
-        let host = url.host_str().unwrap_or("");
-        if domain_matches(host, "netflix.com")
-            || (domain_matches(host, "youtube.com")
-                && host != "music.youtube.com"
-                && (url.path() == "/watch" || url.path().starts_with("/shorts/")))
-            || domain_matches(host, "youtu.be")
-        {
+        if let Some(reason) = reason {
             return Decision::Pause {
-                reason: "Video izleme · kesici kural".into(),
+                reason: reason.into(),
                 rule_id: None,
             };
         }
+    }
+    evaluate_rules(settings, context)
+}
+
+pub fn evaluate_rules(settings: &Settings, context: &Context) -> Decision {
+    if settings.media_protection_only {
+        return Decision::Hold;
     }
     let mut rules: Vec<_> = settings
         .rules
@@ -268,13 +276,53 @@ mod tests {
     }
 
     #[test]
-    fn video_interrupt_overrides_coding() {
-        let c = Context {
+    fn video_pages_require_audio_and_the_protection_setting() {
+        let mut c = Context {
             app: "Visual Studio Code".into(),
             url: Some("https://www.youtube.com/watch?v=123".into()),
             ..Context::default()
         };
+        assert!(matches!(evaluate(&settings(), &c), Decision::Play { .. }));
+        c.browser_audio = Some(false);
+        assert!(matches!(evaluate(&settings(), &c), Decision::Play { .. }));
+        c.browser_audio = Some(true);
         assert!(matches!(evaluate(&settings(), &c), Decision::Pause { .. }));
+        let mut disabled = settings();
+        disabled.pause_on_other_audio = false;
+        assert!(matches!(evaluate(&disabled, &c), Decision::Play { .. }));
+    }
+
+    #[test]
+    fn call_audio_takes_priority_without_a_foreground_media_app() {
+        let context = Context {
+            app: "Visual Studio Code".into(),
+            browser_audio: Some(true),
+            call_audio: true,
+            ..Context::default()
+        };
+        assert!(
+            matches!(evaluate(&settings(), &context), Decision::Pause { reason, rule_id: None }
+            if reason == "Arama sesi algılandı")
+        );
+    }
+
+    #[test]
+    fn media_protection_only_keeps_saved_play_rules_inactive() {
+        let mut settings = settings();
+        settings.media_protection_only = true;
+        let mut context = Context {
+            app: "Visual Studio Code".into(),
+            ..Context::default()
+        };
+        assert_eq!(evaluate(&settings, &context), Decision::Hold);
+        context.call_audio = true;
+        assert!(evaluate(&settings, &context).is_media_interrupt());
+        settings.media_protection_only = false;
+        context.call_audio = false;
+        assert!(matches!(
+            evaluate(&settings, &context),
+            Decision::Play { .. }
+        ));
     }
     #[test]
     fn rejects_spoofed_domains_and_query_substrings() {

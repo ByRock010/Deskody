@@ -56,6 +56,7 @@ export function defaultSettings(): Settings {
     settleMs: 2000,
     fadeMs: 600,
     pauseOnOtherAudio: true,
+    mediaProtectionOnly: false,
     browserBridge: false,
     rules,
   };
@@ -221,6 +222,14 @@ export function mergeQuickChanges(
     language:
       previous.language !== next.language ? next.language : draft.language,
     enabled: previous.enabled !== next.enabled ? next.enabled : draft.enabled,
+    pauseOnOtherAudio:
+      previous.pauseOnOtherAudio !== next.pauseOnOtherAudio
+        ? next.pauseOnOtherAudio
+        : draft.pauseOnOtherAudio,
+    mediaProtectionOnly:
+      previous.mediaProtectionOnly !== next.mediaProtectionOnly
+        ? next.mediaProtectionOnly
+        : draft.mediaProtectionOnly,
     notchEnabled:
       previous.notchEnabled !== next.notchEnabled
         ? next.notchEnabled

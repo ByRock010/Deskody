@@ -13,7 +13,7 @@ Kurulu Spotify 1.2.99.317 paketinin `Contents/MacOS/spotify_cli` dosyası incele
 - `native/spotify.m`, `com.spotify.client` kimliğiyle **çalışan** uygulamanın bundle URL’sinden CLI yolunu bulur. `/Applications` sabit varsayımı veya `$PATH` araması yoktur. Spotify kapalıysa uygulamayı başlatmaz.
 - `spotify_desktop.rs`, doğrulanmış canonical Spotify URI’siyle çalışır. Komutlar shell olmadan argv üzerinden yürütülür; her biri dört saniye ve sınırlı stdout/stderr bütçesine sahiptir. Zaman aşımında alt süreç sonlandırılır ve beklenir.
 - `devices list --format json` içindeki `is_self` bu Mac’in Spotify örneğini belirler. `is_local` tek başına yeterli değildir: ağdaki başka bir cihazı seçmemeliyiz. Eksik, belirsiz veya geçersiz yerel kimlikte oynatma yapılmaz.
-- Başka Connect cihazı aktifse `devices transfer ID` gönderilir; yeni cihaz listesinde yerel oturumun aktif olduğu doğrulanmadan `play URI` çalışmaz. Spotify CLI 1.2.99’da `play URI --device ID` yalnızca aktarım yapıp URI’yi göz ardı ettiğinden bu iki adım açıkça ayrılır. Harici bir uygulama bu adımlar arasında Connect hedefini değiştirirse Spotify oturumunun eşzamanlı davranışı hâlâ Spotify tarafından yönetilir.
+- Cihaz listesinde yerel Spotify oturumu etkinse `play URI` gönderilir. Başka oturum etkinse kullanıcı Spotify’dan bu Mac’i seçebilir. Spotify CLI 1.2.99’da `play URI --device ID` aktarım yapabilir. Deskody bu bayrağı kullanmaz. Liste sorgusu ve çalma isteği arasındaki eşzamanlı cihaz değişikliklerini Spotify yönetir.
 - Başarılı `play URI --format json` çıktısı bu sürümde boş, exit code 0’dır. Komut hataları ve beklenmeyen yanıtlar sessiz başarı sayılmaz. Hata durumunda PCtx, URL açma, tarayıcı veya uygulama aktivasyonu **fallback’i yoktur**.
 - Duraklatma/devam etme ve uygulama ses seviyesi mevcut JXA komutlarıyla çalışır; bunlar yeni içerik başlatan `play track` değildir. Ses geçişi ve YouTube Music akışı korunur.
 
@@ -29,7 +29,7 @@ React ve Rust doğrulayıcıları Spotify `track`, `playlist`, `album` HTTPS ba�
 
 ## Tekrarlanabilir doğrulama
 
-- `npm run test:rust`: URI doğrulama, kural motoru ve medya geçişleri; CLI için yerel cihaz seçimi, aktarımın doğrulanması, başarısız komutta durma, geçersiz hedef, beklenmeyen yanıt ve uzak cihaza yanlışlıkla komut göndermeme testleri.
+- `npm run test:rust` URI doğrulamasını, kural motorunu ve medya geçişlerini test eder. CLI testleri yerel cihaz doğrulamasını, uzak cihaz etkinken komutun durmasını, geçersiz hedefi ve beklenmeyen yanıtları kapsar.
 - `python3 scripts/test-native-spotify.py`: native bundle yolu ve buffer sahipliği kontrolü; oynatma yapmaz.
 - `python3 scripts/test-native-spotify.py --live spotify:track:4LhgwcTWwJQc6DFTkLXVEc --seed spotify:playlist:37i9dQZF1EIWSf6WayhJZ9`: **üretim Rust fonksiyonunu** çağıran örnek program, önce farklı içerik başlatan seed, gerçek Spotify ve geçici normal/tam ekran uygulama pencereleri. Spotify aktivasyon bildirimi veya polling’de Spotify ön planda görülürse test başarısızdır; eski testi geçiren “odağı geri getir” davranışı artık kabul edilmez. Host ayrıca pencerenin/Space’in/ön uygulamanın korunmasını kontrol eder. Test sırasında kullanıcı tıklaması/üçüncü uygulama aktivasyonu da başarısızlık sayılır.
 

@@ -191,10 +191,15 @@ export default function TrayPanel() {
               </div>
             </section>
             <section className="tray-player" aria-label={t("Oynatıcı")}>
-              <MediaControls compact player={player} disabled={disabled}
+              <MediaControls compact player={player} disabled={disabled} mediaInterrupted={status?.mediaInterrupted}
                 onMedia={action => void run(() => api.media(action))}
                 onTransport={request => void run(() => api.transport(request))} />
-              {status?.manualOverride && (
+              {status?.mediaInterrupted && !status.manualOverride && player?.canPause ? (
+                <button className="tray-resume" disabled={disabled}
+                  onClick={() => void run(() => api.media("pause"))}>
+                  {t("Sessiz kal")}
+                </button>
+              ) : status?.manualOverride && (
                 <button
                   className="tray-resume"
                   disabled={disabled || !enabled}

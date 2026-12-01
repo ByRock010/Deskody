@@ -34,6 +34,8 @@ Yalnızca arayüzü görmek için `npm run dev`. Web önizlemesi müzik kontrol 
 
 Boş liste alanı mevcut müziği devam ettirir. PDF, VS Code, Terminal, Xcode ve Windows Terminal kuralları hazır gelir; kendi listelerinizi eşleştirin. Kural uygulama alanında yerel uygulama adı veya tam uygulama kimliği kullanabilirsiniz.
 
+Spotify veya YouTube Music’te seçtiğiniz müzikle devam etmek için **Genel bakış → Yalnız çalan müziği koru** seçeneğini kullanın. Kayıtlı kurallar ayarlarda durur. Denemek için müzik çalarken sesli bir video oynatın. Kesinti bitince Deskody kendi duraklattığı ve hâlâ doğrulayabildiği parçayı sürdürür. Kesinti sırasında müziği açmak için **Bu sefer devam et**, kesintiden sonra da duraklatılmış bırakmak için **Sessiz kal** seçeneğini kullanın.
+
 macOS'taki `Code` / `com.microsoft.VSCode`, Windows'taki `Code.exe` ve Linux'taki `code`, `Visual Studio Code` koşuluyla eşleşir. **Kural durumu** alanı son çalışma uygulamasını, kimliğini, dosya/sekme bilgisini, kontrol edilen oynatıcıyı ve son kural olayını gösterir. Düzenleyicide **Son algılanan uygulamayı kullan** ile kesin uygulama kimliğini alabilirsiniz. Bu tanılama verileri yalnızca bellekte tutulur.
 
 **Müzik bağlantısı** alanı Spotify şarkı/liste/albüm ve YouTube Music şarkı/liste/radyo/mix bağlantılarını kabul eder. **Diğer oynatıcılar** listesinden Spotify seçilirse de Spotify liste komutları uygulanır; YouTube Music veya Apple Music seçiliyken Spotify bağlantıları korunur ve mevcut müzik kontrol edilir. Otomasyon yalnızca seçili oynatıcıya komut verir; Spotify kapalıyken açık YouTube Music'e kendiliğinden geçmez.
@@ -56,7 +58,7 @@ Tarayıcı eklentisi tüm platformlarda diğer sekmelerin `audible` durumunu ve 
 ### Gerçek platform sınırları
 
 - Genel Wayland standardı, tüm uygulamalar için aktif pencere/URL okumaya izin vermez. Sway/Hyprland adaptörleri var; GNOME/KDE Wayland'da uygulama kuralları desteklenmez. Eklentiyle odaktaki tarayıcı kuralları kullanılabilir. XWayland verisi, tüm Wayland pencerelerini temsil ediyormuş gibi kullanılmaz.
-- macOS 12–14.1'de genel CoreAudio süreç algılaması yoktur. macOS 14.2+ için `IsRunningOutput`, gerçek duyulabilirlik garantisi değildir; sessiz fakat açık akışları da sayabilir. Ses örnekleri kaydedilmez.
+- macOS 14.2 ve üzeri sürümlerde Deskody, CoreAudio ile yerel uygulamaların ve tanıyabildiği Telefon/FaceTime süreçlerinin ses etkinliğini algılar. iPhone aramasının Mac’e ulaşması ve sesinin bir arama sürecinde görünmesi gerekir. Eşleşmiş Bridge oynayan tarayıcı sekmelerini bildirir. Bridge yoksa CoreAudio açık ama sessiz tarayıcı akışlarını da sayabilir. Ses örneği kaydedilmez.
 - Linux'ta MPRIS dışındaki ham sistem sesi ölçülmez. Windows WASAPI kontrolü varsayılan multimedya çıkışını tarar; farklı çıkış cihazları üzerinden çalan MPRIS/GSMTC dışı sesler kaçabilir.
 - Eklentili YTM seçildiğinde yerel tarayıcı ses oturumları kendini kesmemesi için dışlanır; tarayıcı içi diğer ses için eklenti kullanılır. Aynı anda tek eşleştirilmiş tarayıcı profili desteklenir. Birden fazla YTM sekmesi varsa ilk seçilen/çalan sekme korunur.
 - Ses geçişinin süresi hedef değerdir. AppleScript, D-Bus, tarayıcı ve ağ gecikmeleri bunu uzatabilir. Sistem ana sesi değiştirilmez. Desteklenmeyen oynatıcılarda doğrudan play/pause uygulanır.
@@ -68,7 +70,7 @@ Tarayıcı eklentisi tüm platformlarda diğer sekmelerin `audible` durumunu ve 
 
 Mac’te Spotify şarkı, liste ve albüm bağlantıları artık kurallarda kullanılabilir. Paylaşım bağlantısındaki `?si=...` kısmını silmeniz gerekmez. Spotify masaüstü uygulaması açık ve hesabınıza giriş yapılmış olmalı; bu yerel yol için Premium, Developer Client ID veya tarayıcı eklentisi gerekmez.
 
-İçerik başlatmak için açık Spotify uygulamasının kendi paketindeki `spotify_cli` kullanılır. Önce bu Mac’in Spotify oturumu doğrulanır; başka cihaz aktifse oynatma bu Mac’e aktarılır ve ardından şarkı/liste/albüm başlatılır. Önceki AppleScript `play track` ve odak geri alma kodu kaldırıldı. Normal ve tam ekran pencerelerde Spotify’ın hiç aktive olmaması canlı testin kabul koşuludur.
+İçerik başlatmak için açık Spotify uygulamasının kendi paketindeki `spotify_cli` kullanılır. Spotify Connect’te bu Mac zaten seçiliyse şarkı, liste veya albüm başlatılır. Başka cihaz aktifse burada dinlemeye devam etmek istediğinizde Spotify’dan bu Mac’i seçin. Normal ve tam ekran pencerelerde Spotify’ın aktive olmaması canlı testin kabul koşuludur.
 
 Spotify güncel olmalı ve paketinde bu kontrol aracı bulunmalı (doğrulanan istemci: 1.2.99.317). Eski sürümlerde pencereyi öne getiren bir yedek yöntem çalıştırılmaz; Spotify’ı güncelleme hatası gösterilir. Duraklatma, devam etme ve ses ayarı mevcut AppleScript kontrolünü kullanır. Spotify’ın kendi hesap/reklam/içerik kısıtları geçerlidir. [Araştırma, uygulama ayrıntıları ve test sınırları](docs/SPOTIFY.md).
 

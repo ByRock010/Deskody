@@ -63,7 +63,8 @@ export const api = {
       | { kind: "language"; language: "en" | "tr" }
       | { kind: "notch"; enabled: boolean }
       | { kind: "notchNowPlaying"; enabled: boolean }
-      | { kind: "notchFullscreen"; enabled: boolean },
+      | { kind: "notchFullscreen"; enabled: boolean }
+      | { kind: "mediaProtectionOnly"; enabled: boolean },
   ): Promise<Settings> => {
     if (desktop) return invoke("quick_change", { change });
     const settings = preview().settings;
@@ -74,6 +75,13 @@ export const api = {
       settings.notchNowPlaying = change.enabled;
     else if (change.kind === "notchFullscreen")
       settings.notchFullscreen = change.enabled;
+    else if (change.kind === "mediaProtectionOnly") {
+      settings.mediaProtectionOnly = change.enabled;
+      if (change.enabled) {
+        settings.enabled = true;
+        settings.pauseOnOtherAudio = true;
+      }
+    }
     else
       settings.rules = settings.rules.map((r) =>
         r.id === change.id ? { ...r, enabled: change.enabled } : r,

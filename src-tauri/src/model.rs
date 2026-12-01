@@ -25,6 +25,10 @@ pub struct Context {
     pub is_browser: bool,
     /// None means the platform cannot determine other audio, never "silent".
     pub other_audio: Option<bool>,
+    /// Browser audio is separate so the Bridge can exclude its selected music tab.
+    pub browser_audio: Option<bool>,
+    #[serde(default)]
+    pub call_audio: bool,
     pub source: String,
 }
 
@@ -104,6 +108,8 @@ pub struct Settings {
     pub settle_ms: u64,
     pub fade_ms: u64,
     pub pause_on_other_audio: bool,
+    #[serde(default)]
+    pub media_protection_only: bool,
     pub browser_bridge: bool,
     pub rules: Vec<Rule>,
 }
@@ -172,6 +178,7 @@ impl Default for Settings {
             settle_ms: 2000,
             fade_ms: 600,
             pause_on_other_audio: true,
+            media_protection_only: false,
             browser_bridge: false,
             rules,
         }
@@ -252,6 +259,8 @@ pub struct Status {
     pub active_rule: Option<String>,
     pub error: Option<String>,
     pub manual_override: bool,
+    #[serde(default)]
+    pub media_interrupted: bool,
     pub bridge_connected: bool,
     pub activity: Vec<Activity>,
 }

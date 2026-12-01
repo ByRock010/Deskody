@@ -34,6 +34,8 @@ Use `npm run dev` for a browser-only UI preview. The preview cannot control musi
 
 An empty music link resumes the selected player's current music. Starter rules cover PDF documents, VS Code, Terminal, Xcode and Windows Terminal. Match your own playlists to these rules or create new ones.
 
+In **Overview**, choose **Only protect current music** to keep your current Spotify or YouTube Music selection. The saved rules stay available in Settings. Start music, then play a video with sound to try it. When the interruption ends, Deskody resumes a matching track that it paused and can still verify. Use **Continue this time** to play through the interruption or **Stay quiet** to keep the music paused afterward.
+
 **Music link** accepts Spotify tracks, playlists and albums, plus YouTube Music songs, playlists, radio and mixes. Links are only used with their matching music source. Deskody controls the selected player; it does not silently switch to YouTube Music when Spotify is closed.
 
 The rule status area shows the latest work application, its identifier, document/tab details, controlled player and last rule event. This diagnostic context stays in memory. VS Code aliases such as `Code`, `Code.exe` and `com.microsoft.VSCode` are recognized.
@@ -120,7 +122,7 @@ The browser extension detects other audible tabs and YouTube Music playback on a
 ### Platform limits
 
 - Generic Wayland does not expose all active windows/URLs. Sway and Hyprland adapters are provided; application rules are unavailable on GNOME/KDE Wayland. Foreground browser rules can use the extension. XWayland data is not treated as a complete view of Wayland windows.
-- macOS 12–14.1 lacks general CoreAudio process detection. On 14.2+, `IsRunningOutput` may include silent open streams; it does not guarantee audible sound. Audio samples are not recorded.
+- macOS 14.2+ uses CoreAudio activity for native apps and for the Phone/FaceTime audio Deskody can identify. The Mac needs to receive the iPhone call and expose its audio as a call process. A paired Bridge reports playing browser tabs independently of open pages. Without the Bridge, CoreAudio browser activity can include silent open streams. Deskody does not record audio.
 - Linux does not meter raw non-MPRIS system audio. Windows WASAPI checks the default multimedia output; non-GSMTC audio on another device may be missed.
 - When the YTM extension player is selected, native browser audio sessions are excluded to avoid interrupting itself. The extension detects other audible browser tabs. One paired browser profile is supported at a time; with multiple YTM tabs, the first selected/playing one is retained.
 - Fade duration is a target, subject to AppleScript, D-Bus, browser and network latency. System master volume is never changed. Unsupported players receive direct play/pause.
@@ -132,7 +134,7 @@ The browser extension detects other audible tabs and YouTube Music playback on a
 
 On macOS, Spotify track, playlist and album links work without Premium, a Developer Client ID or an extension. Shared `?si=...` parameters are accepted. Spotify must already be running and signed in.
 
-Deskody starts content using the running Spotify app's bundled `spotify_cli`. It identifies the local Spotify session, transfers playback to this Mac if another device is active, then starts the requested content. It does not use the older AppleScript `play track` command or focus-restoration workarounds. Pause, resume and volume still use AppleScript.
+Deskody starts content using the running Spotify app's bundled `spotify_cli` when Spotify Connect already has this Mac selected. If another device is active, choose this Mac in Spotify when you want to listen here. Pause, resume and volume use AppleScript.
 
 Spotify must be up to date and include this helper (verified client: 1.2.99.317). If unavailable, Deskody asks you to update Spotify instead of falling back to a method that activates its window. Spotify's account, advertising and content restrictions still apply. See [implementation research and test limits](docs/SPOTIFY.md).
 

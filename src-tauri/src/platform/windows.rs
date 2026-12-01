@@ -161,6 +161,7 @@ impl Platform for Windows {
                 is_browser,
                 other_audio,
                 source: "Win32 / UIAutomation".into(),
+                ..Context::default()
             })
         }
     }

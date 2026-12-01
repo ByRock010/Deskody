@@ -15,6 +15,12 @@ enum WorkRule {
     Matched(String),
 }
 
+struct InterruptedPlayback {
+    player_id: String,
+    track_id: String,
+    confirmed_paused: bool,
+}
+
 #[derive(Default)]
 pub struct Controller {
     owned: Option<String>,
@@ -22,6 +28,7 @@ pub struct Controller {
     expected_playing: bool,
     work_rule: WorkRule,
     manual_pause: Option<WorkRule>,
+    interrupted: Option<InterruptedPlayback>,
     last_playlist: Option<String>,
     last_action: Option<Instant>,
 }
@@ -30,8 +37,19 @@ impl Controller {
     pub fn transport_requested(&mut self) {
         // Transient buffering during skip/seek is not a manual pause.
         self.last_action = Some(Instant::now());
+        self.cancel_interruption_resume();
     }
     pub fn observe(&mut self, player: Option<&Player>) {
+        if let (Some(interrupted), Some(player)) = (&mut self.interrupted, player) {
+            if interrupted.player_id != player.id
+                || interrupted.track_id != player.track_id
+                || (interrupted.confirmed_paused && player.playing == Some(true))
+            {
+                interrupted.track_id.clear();
+            } else if player.playing == Some(false) {
+                interrupted.confirmed_paused = true;
+            }
+        }
         if self
             .last_action
             .is_some_and(|t| t.elapsed() < Duration::from_secs(3))
@@ -51,13 +69,36 @@ impl Controller {
     pub fn pause_manually(&mut self) {
         self.manual_pause = Some(self.work_rule.clone());
         self.expected_playing = false;
+        self.cancel_interruption_resume();
+    }
+    pub fn has_interrupted_playback(&self) -> bool {
+        self.interrupted.is_some()
+    }
+    pub fn continue_interrupted_playback(&mut self) {
+        self.interrupted = None;
+        self.manual_pause = None;
+        self.paused_by_us = false;
+        self.expected_playing = true;
+        self.last_action = Some(Instant::now());
+    }
+    pub fn player_changed(&mut self) {
+        self.cancel_interruption_resume();
+        *self = Self {
+            interrupted: self.interrupted.take(),
+            ..Self::default()
+        };
+    }
+    fn cancel_interruption_resume(&mut self) {
+        if let Some(interrupted) = &mut self.interrupted {
+            interrupted.track_id.clear();
+        }
     }
     pub fn is_manually_paused(&self) -> bool {
         self.manual_pause.is_some()
     }
     pub fn observe_work_rule(&mut self, decision: &Decision, stable: bool) -> bool {
         // Media interruptions are temporary and do not replace the work rule.
-        if matches!(decision, Decision::Pause { rule_id: None, .. }) {
+        if decision.is_media_interrupt() {
             return false;
         }
         match (&self.work_rule, decision.rule_id()) {
@@ -79,6 +120,7 @@ impl Controller {
         *self = Self {
             work_rule: std::mem::take(&mut self.work_rule),
             manual_pause: self.manual_pause.take(),
+            interrupted: self.interrupted.take(),
             ..Self::default()
         };
     }
@@ -98,26 +140,58 @@ impl Controller {
         cancel: &Arc<AtomicU64>,
         generation: u64,
     ) -> Result<()> {
+        if !matches!(decision, Decision::Pause { .. }) {
+            if let Some(interrupted) = &self.interrupted {
+                if !self.is_manually_paused()
+                    && interrupted.confirmed_paused
+                    && interrupted.player_id == player.id
+                    && !interrupted.track_id.is_empty()
+                    && interrupted.track_id == player.track_id
+                    && player.playing == Some(false)
+                    && player.can_play
+                {
+                    transition(adapter, player, None, false, fade_ms, cancel, generation)?;
+                    self.expected_playing = true;
+                    self.paused_by_us = false;
+                    self.last_action = Some(Instant::now());
+                }
+                self.interrupted = None;
+                return Ok(());
+            }
+        }
         match decision {
             Decision::Hold => {
                 self.leave_context();
                 Ok(())
             }
             Decision::Pause { .. } => {
-                if player.playing != Some(true) {
-                    return Ok(());
+                if !decision.is_media_interrupt() {
+                    self.interrupted = None;
                 }
-                if !player.can_pause {
-                    return Err(err("Oynatıcı duraklatmayı desteklemiyor"));
-                }
-                let result = transition(adapter, player, None, true, fade_ms, cancel, generation);
-                if result.is_ok() {
+                let was_playing = player.playing == Some(true);
+                if was_playing {
+                    if !player.can_pause {
+                        return Err(err("Oynatıcı duraklatmayı desteklemiyor"));
+                    }
+                    transition(adapter, player, None, true, fade_ms, cancel, generation)?;
                     self.owned = Some(player.id.clone());
                     self.paused_by_us = true;
                     self.expected_playing = false;
                     self.last_action = Some(Instant::now());
                 }
-                result
+                if decision.is_media_interrupt() && self.interrupted.is_none() {
+                    self.interrupted = Some(InterruptedPlayback {
+                        player_id: player.id.clone(),
+                        // An already paused player stays paused after the interruption.
+                        track_id: if was_playing {
+                            player.track_id.clone()
+                        } else {
+                            String::new()
+                        },
+                        confirmed_paused: false,
+                    });
+                }
+                Ok(())
             }
             Decision::Play { playlist, .. } => {
                 if self.is_manually_paused() {
@@ -553,6 +627,7 @@ mod tests {
             can_play: true,
             can_pause: true,
             can_open_uri: true,
+            track_id: "track-a".into(),
             ..Player::default()
         };
         let uri = "spotify:playlist:1234567890123456789012";
@@ -577,7 +652,94 @@ mod tests {
         )
         .unwrap();
         p.playing = Some(false);
+        c.observe(Some(&p));
         c.apply(&mut f, &p, &decision, 0, &cancel, 0).unwrap();
         assert_eq!(f.calls, [Some(uri.into()), None]);
+    }
+
+    #[test]
+    fn changed_track_prevents_resume_and_playlist_fallback_after_an_interruption() {
+        let mut adapter = Fake {
+            calls: vec![],
+            fail_play: false,
+        };
+        let mut controller = Controller::default();
+        let mut player = Player {
+            id: "spotify".into(),
+            playing: Some(true),
+            can_play: true,
+            can_pause: true,
+            can_open_uri: true,
+            track_id: "track-a".into(),
+            ..Player::default()
+        };
+        let cancel = Arc::new(AtomicU64::new(0));
+        controller
+            .apply(
+                &mut adapter,
+                &player,
+                &Decision::Pause {
+                    reason: "Video".into(),
+                    rule_id: None,
+                },
+                0,
+                &cancel,
+                0,
+            )
+            .unwrap();
+        player.playing = Some(false);
+        controller.observe(Some(&player));
+        player.track_id = "track-b".into();
+        controller.observe(Some(&player));
+        controller
+            .apply(
+                &mut adapter,
+                &player,
+                &Decision::Play {
+                    rule_id: "code".into(),
+                    name: "Code".into(),
+                    playlist: Some("spotify:playlist:1234567890123456789012".into()),
+                },
+                0,
+                &cancel,
+                0,
+            )
+            .unwrap();
+        assert_eq!(adapter.calls, ["pause"]);
+    }
+
+    #[test]
+    fn a_track_already_paused_before_the_interruption_stays_paused() {
+        let mut adapter = Fake {
+            calls: vec![],
+            fail_play: false,
+        };
+        let mut controller = Controller::default();
+        let player = Player {
+            id: "spotify".into(),
+            playing: Some(false),
+            can_play: true,
+            can_pause: true,
+            track_id: "track-a".into(),
+            ..Player::default()
+        };
+        let cancel = Arc::new(AtomicU64::new(0));
+        let interrupted = Decision::Pause {
+            reason: "Call".into(),
+            rule_id: None,
+        };
+        let work = Decision::Play {
+            rule_id: "code".into(),
+            name: "Code".into(),
+            playlist: None,
+        };
+        controller
+            .apply(&mut adapter, &player, &interrupted, 0, &cancel, 0)
+            .unwrap();
+        controller.observe(Some(&player));
+        controller
+            .apply(&mut adapter, &player, &work, 0, &cancel, 0)
+            .unwrap();
+        assert!(adapter.calls.is_empty());
     }
 }

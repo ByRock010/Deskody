@@ -36,6 +36,7 @@ export interface Settings {
   settleMs: number;
   fadeMs: number;
   pauseOnOtherAudio: boolean;
+  mediaProtectionOnly?: boolean;
   browserBridge: boolean;
   rules: Rule[];
 }
@@ -47,6 +48,8 @@ export interface Context {
   document: string | null;
   isBrowser: boolean;
   otherAudio: boolean | null;
+  browserAudio?: boolean | null;
+  callAudio?: boolean;
   source: string;
 }
 export interface Player {
@@ -84,6 +87,7 @@ export interface Status {
   activeRule: string | null;
   error: string | null;
   manualOverride: boolean;
+  mediaInterrupted?: boolean;
   bridgeConnected: boolean;
   activity: ActivityEntry[];
 }

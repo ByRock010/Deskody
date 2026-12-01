@@ -179,7 +179,11 @@ static NSString *matcherName(NSDictionary *matcher) {
 - (void)nextPressed:(NSButton *)button { [self transport:@"next" slider:nil]; }
 - (void)previousPressed:(NSButton *)button { [self transport:@"previous" slider:nil]; }
 - (void)seekChanged:(DeskodySeekSlider *)slider { [self transport:@"seek" slider:slider]; }
-- (void)resumePressed:(NSButton *)button { [self send:@"resumeAutomation" rule:nil enabled:NO]; }
+- (void)resumePressed:(NSButton *)button {
+    NSDictionary *status = self.snapshot[@"status"];
+    BOOL stayQuiet = [status[@"mediaInterrupted"] boolValue] && ![status[@"manualOverride"] boolValue];
+    [self send:stayQuiet ? @"pause" : @"resumeAutomation" rule:nil enabled:NO];
+}
 - (void)build {
     NSDictionary *settings = self.snapshot[@"settings"] ?: @{};
     NSArray *rules = [settings[@"rules"] isKindOfClass:NSArray.class] ? settings[@"rules"] : @[];
@@ -296,6 +300,7 @@ static NSString *matcherName(NSDictionary *matcher) {
     self.flow.enabled = !self.busy;
     self.flowIcon.contentTintColor = enabled ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
     self.context.stringValue = enabled ? (textValue(status[@"context"][@"app"]).length ? textValue(status[@"context"][@"app"]) : L(self.snapshot, @"Bağlam bekleniyor")) : L(self.snapshot, @"Kapalı · Müzik sende");
+    if ([status[@"mediaInterrupted"] boolValue]) self.context.stringValue = L(self.snapshot, textValue(status[@"decision"]));
     self.context.toolTip = self.context.stringValue;
     NSDictionary *player = [status[@"player"] isKindOfClass:NSDictionary.class] ? status[@"player"] : @{};
     BOOL playing = [player[@"playing"] isEqual:@YES];
@@ -303,7 +308,8 @@ static NSString *matcherName(NSDictionary *matcher) {
     self.track.toolTip = self.track.stringValue;
     self.artist.stringValue = textValue(player[@"artist"]).length ? player[@"artist"] : (textValue(player[@"name"]).length ? player[@"name"] : L(self.snapshot, @"Spotify veya YouTube Music’i aç"));
     self.play.image = symbol(playing ? @"pause.fill" : @"play.fill");
-    [self.play setAccessibilityLabel:playing ? L(self.snapshot, @"Müziği duraklat") : L(self.snapshot, @"Müziği çal")];
+    [self.play setAccessibilityLabel:L(self.snapshot, playing ? @"Müziği duraklat" :
+        ([status[@"mediaInterrupted"] boolValue] ? @"Bu sefer devam et" : @"Müziği çal"))];
     self.play.toolTip = self.play.accessibilityLabel;
     self.play.enabled = !self.busy && [player[playing ? @"canPause" : @"canPlay"] boolValue];
     self.source.stringValue = L(self.snapshot, textValue(player[@"name"]));
@@ -343,7 +349,11 @@ static NSString *matcherName(NSDictionary *matcher) {
         self.lastObserve = NSDate.timeIntervalSinceReferenceDate;
         self.callback("observe", "", false);
     }
-    self.resume.hidden = ![status[@"manualOverride"] boolValue];
+    BOOL manualPause = [status[@"manualOverride"] boolValue];
+    BOOL stayQuiet = !manualPause && [status[@"mediaInterrupted"] boolValue] && [player[@"canPause"] boolValue];
+    self.resume.title = L(self.snapshot, stayQuiet ? @"Sessiz kal" : @"Otomasyona dön");
+    self.resume.image = symbol(stayQuiet ? @"speaker.slash" : @"arrow.counterclockwise");
+    self.resume.hidden = !manualPause && !stayQuiet;
     self.resume.enabled = !self.busy && enabled;
     CGFloat rulesY = self.resume.hidden ? 237 : 263;
     [self.rulesHeading setFrameOrigin:NSMakePoint(14, rulesY)];

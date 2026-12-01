@@ -601,12 +601,16 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.sourceLabel.stringValue = [dnL(self.snapshot, dnText(player[@"name"])) uppercaseString];
     self.titleLabel.toolTip = self.titleLabel.stringValue; self.artistLabel.toolTip = self.artistLabel.stringValue;
     self.play.image = [dnSymbol(playing ? @"pause.fill" : @"play.fill") imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:24 weight:NSFontWeightSemibold]];
-    [self.play setAccessibilityLabel:dnL(self.snapshot, playing ? @"Müziği duraklat" : @"Müziği çal")];
+    [self.play setAccessibilityLabel:dnL(self.snapshot, playing ? @"Müziği duraklat" :
+        ([status[@"mediaInterrupted"] boolValue] ? @"Bu sefer devam et" : @"Müziği çal"))];
     [self.previous setAccessibilityLabel:dnL(self.snapshot, @"Önceki parça")];
     [self.next setAccessibilityLabel:dnL(self.snapshot, @"Sonraki parça")];
     [self.open setAccessibilityLabel:dnL(self.snapshot, @"Deskody’yi aç")];
     [self.collapse setAccessibilityLabel:dnL(self.snapshot, @"Notch’u küçült")];
-    [self.resume setAccessibilityLabel:dnL(self.snapshot, @"Otomasyona dön")];
+    BOOL manualPause = [status[@"manualOverride"] boolValue];
+    BOOL stayQuiet = !manualPause && [status[@"mediaInterrupted"] boolValue] && [player[@"canPause"] boolValue];
+    self.resume.image = dnSymbol(stayQuiet ? @"speaker.slash" : @"arrow.counterclockwise");
+    [self.resume setAccessibilityLabel:dnL(self.snapshot, stayQuiet ? @"Sessiz kal" : @"Otomasyona dön")];
     self.open.toolTip = self.open.accessibilityLabel; self.collapse.toolTip = self.collapse.accessibilityLabel;
     self.previous.toolTip = self.previous.accessibilityLabel; self.next.toolTip = self.next.accessibilityLabel;
     self.resume.toolTip = self.resume.accessibilityLabel;
@@ -621,7 +625,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [self.flow setAccessibilityLabel:dnL(self.snapshot, @"Akış kontrolü")];
     [self.flow setAccessibilityValue:enabled ? @1 : @0];
     [self.flow setAccessibilityRole:NSAccessibilityCheckBoxRole];
-    self.resume.hidden = ![status[@"manualOverride"] boolValue];
+    self.resume.hidden = !manualPause && !stayQuiet;
     self.resume.enabled = self.expanded && !self.busy && enabled;
     NSString *context = @"";
     for (NSDictionary *rule in self.snapshot[@"settings"][@"rules"]) if ([rule[@"id"] isEqual:status[@"activeRule"]]) { context = dnText(rule[@"name"]); break; }
@@ -733,7 +737,11 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
 }
 - (void)playPressed:(id)sender { [self send:[[self player][@"playing"] isEqual:@YES] ? @"pause" : @"play" payload:nil enabled:NO]; }
 - (void)flowPressed:(id)sender { [self send:@"enabled" payload:nil enabled:![self.snapshot[@"settings"][@"enabled"] boolValue]]; }
-- (void)resumePressed:(id)sender { [self send:@"resumeAutomation" payload:nil enabled:NO]; }
+- (void)resumePressed:(id)sender {
+    NSDictionary *status = self.snapshot[@"status"];
+    BOOL stayQuiet = [status[@"mediaInterrupted"] boolValue] && ![status[@"manualOverride"] boolValue];
+    [self send:stayQuiet ? @"pause" : @"resumeAutomation" payload:nil enabled:NO];
+}
 - (void)openPressed:(id)sender { [self setExpanded:NO animated:NO]; self.callback("open", "", false); }
 - (void)collapsePressed:(id)sender {
     self.hoverSuppressed = YES;

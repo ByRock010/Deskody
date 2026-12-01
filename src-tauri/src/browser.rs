@@ -441,24 +441,19 @@ impl crate::platform::Platform for WithBrowser {
                 }
             }
         };
+        let youtube_music_selected = settings.target_player == "browser:music.youtube.com"
+            && settings.provider == Provider::System;
         if let Some(s) = sample {
             if s.focused && c.is_browser {
                 c.url = s.url;
                 c.title = s.title;
                 c.source = format!("{} + eklenti", c.source);
             }
-            if settings.target_player == "browser:music.youtube.com"
-                && settings.provider == Provider::System
-            {
-                // Native audio cannot distinguish tabs within the same browser process.
-                c.other_audio = Some(s.audible);
-            } else if s.audible || s.music_playing == Some(true) {
-                c.other_audio = Some(true);
-            }
-        } else if settings.target_player == "browser:music.youtube.com"
-            && settings.provider == Provider::System
-        {
-            c.other_audio = None;
+            c.browser_audio =
+                Some(s.audible || (!youtube_music_selected && s.music_playing == Some(true)));
+        } else if youtube_music_selected {
+            // Native audio cannot distinguish the selected tab from other browser tabs.
+            c.browser_audio = None;
         }
         Ok(c)
     }
@@ -696,7 +691,12 @@ mod tests {
         struct Native;
         impl crate::platform::Platform for Native {
             fn context(&mut self, _: &Settings) -> Result<Context> {
-                unreachable!()
+                Ok(Context {
+                    other_audio: Some(true),
+                    browser_audio: Some(true),
+                    call_audio: true,
+                    ..Context::default()
+                })
             }
             fn permissions(&self) -> Permissions {
                 unreachable!()
@@ -749,6 +749,23 @@ mod tests {
             .unwrap();
         assert_eq!(player.track_id, "track-a");
         assert_eq!(player.position, Some(118.0));
+
+        let context = crate::platform::Platform::context(&mut adapter, &settings).unwrap();
+        assert_eq!(
+            context.browser_audio,
+            Some(false),
+            "exclude the selected music tab"
+        );
+        assert_eq!(
+            context.other_audio,
+            Some(true),
+            "retain audio from native apps"
+        );
+        assert!(context.call_audio, "retain native call signals");
+        adapter.bridge.lock().unwrap().set_enabled(false);
+        let context = crate::platform::Platform::context(&mut adapter, &settings).unwrap();
+        assert_eq!(context.browser_audio, None);
+        assert!(context.call_audio);
     }
 
     #[test]

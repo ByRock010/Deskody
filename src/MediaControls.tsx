@@ -36,12 +36,14 @@ export function playbackPosition(
 export default function MediaControls({
   player,
   compact = false,
+  mediaInterrupted = false,
   disabled,
   onMedia,
   onTransport,
 }: {
   player: Player | null | undefined;
   compact?: boolean;
+  mediaInterrupted?: boolean;
   disabled: boolean;
   onMedia: (action: "play" | "pause") => void;
   onTransport: (request: TransportRequest) => void;
@@ -145,6 +147,9 @@ export default function MediaControls({
     image !== failedImage &&
     /^data:image\/(png|jpeg|webp);base64,/.test(image);
   const playing = player?.playing === true;
+  const playLabel = t(
+    playing ? "Müziği duraklat" : mediaInterrupted ? "Bu sefer devam et" : "Müziği çal",
+  );
   const begin = () => {
     if (canSeek && player && !gesture.current)
       gesture.current = {
@@ -287,7 +292,8 @@ export default function MediaControls({
         <button
           type="button"
           className="media-toggle"
-          aria-label={t(playing ? "Müziği duraklat" : "Müziği çal")}
+          aria-label={playLabel}
+          title={playLabel}
           disabled={
             disabled ||
             !desktop ||
