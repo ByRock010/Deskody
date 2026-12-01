@@ -341,20 +341,22 @@ fn worker(
                     presentation.notch_now_playing = next.notch_now_playing;
                     presentation.notch_fullscreen = next.notch_fullscreen;
                     let presentation_only = presentation == next;
-                    let reset = next.provider != settings.provider
+                    let reset_player = next.provider != settings.provider
                         || next.spotify_web != settings.spotify_web
                         || next.spotify_client_id != settings.spotify_client_id
                         || next.target_player != settings.target_player
-                        || next.enabled != settings.enabled
-                        || (next.rules != settings.rules
-                            && engine::evaluate(&next, &status.context)
-                                != engine::evaluate(&settings, &status.context));
+                        || next.enabled != settings.enabled;
+                    let reset_rule = next.rules != settings.rules
+                        && engine::evaluate(&next, &status.context)
+                            != engine::evaluate(&settings, &status.context);
                     settings = next;
                     if !settings.notch_enabled || !settings.notch_now_playing {
                         compact_until = Instant::now();
                     }
-                    if reset {
+                    if reset_player {
                         controller.relinquish();
+                    } else if reset_rule {
+                        controller.reset_rule_playback();
                     }
                     if !presentation_only {
                         gate.reset();
@@ -438,7 +440,7 @@ fn worker(
                         &artwork,
                     );
                 }
-                status.manual_override = controller.manual_override;
+                status.manual_override = controller.is_manually_paused();
                 publish_snapshot(
                     &settings,
                     &status,
@@ -459,15 +461,14 @@ fn worker(
                         Ok(())
                     }
                     "mediaKey" => {
-                        controller.manual_override = true;
+                        controller.pause_manually();
                         adapter.media_key()
                     }
                     "pause" => {
                         if let Some(player) = platform::selected(&players, &settings) {
-                            adapter.pause(&player.id).map(|_| {
-                                controller.manual_override = true;
-                                controller.expected_playing = false;
-                            })
+                            adapter
+                                .pause(&player.id)
+                                .map(|_| controller.pause_manually())
                         } else {
                             Err(err("Önce açık bir oynatıcı seçin"))
                         }
@@ -494,7 +495,7 @@ fn worker(
                         &artwork,
                     );
                 }
-                status.manual_override = controller.manual_override;
+                status.manual_override = controller.is_manually_paused();
                 publish_snapshot(
                     &settings,
                     &status,
@@ -591,19 +592,26 @@ fn worker(
                                 Decision::Pause { reason, .. } => reason.clone(),
                                 Decision::Play { name, .. } => name.clone(),
                             };
-                            if Instant::now() >= retry_after {
-                                let changed = gate.update(
-                                    decision.clone(),
-                                    Instant::now(),
-                                    Duration::from_millis(settings.settle_ms),
-                                );
+                            let now = Instant::now();
+                            let settle = Duration::from_millis(settings.settle_ms);
+                            let ready = now >= retry_after;
+                            let changed = ready
+                                .then(|| gate.update(decision.clone(), now, settle))
+                                .flatten();
+                            let manual_pause_released = controller.observe_work_rule(
+                                &decision,
+                                ready && gate.candidate_is_stable(now, settle),
+                            );
+                            if ready {
                                 // Reassert an interrupt if the user/player resumes while video is still active.
                                 let interrupt = matches!(decision, Decision::Pause { .. })
                                     && status
                                         .player
                                         .as_ref()
                                         .is_some_and(|p| p.playing == Some(true));
-                                if changed.is_some() || interrupt {
+                                let resume_work_rule = manual_pause_released
+                                    && matches!(decision, Decision::Play { .. });
+                                if changed.is_some() || interrupt || resume_work_rule {
                                     let result = if matches!(decision, Decision::Hold) {
                                         controller.leave_context();
                                         Ok(())
@@ -631,7 +639,7 @@ fn worker(
                                                     .as_ref()
                                                     .map(|p| p.name.as_str())
                                                     .unwrap_or("Oynatıcı yok");
-                                                let action = if controller.manual_override {
+                                                let action = if controller.is_manually_paused() {
                                                     "Elle duraklatıldı; otomasyon bekliyor"
                                                 } else if matches!(decision, Decision::Pause { .. })
                                                 {
@@ -681,7 +689,7 @@ fn worker(
                     status.context = Context::default();
                 }
                 status.enabled = settings.enabled;
-                status.manual_override = controller.manual_override;
+                status.manual_override = controller.is_manually_paused();
                 status.bridge_connected = bridge.lock().ok().and_then(|b| b.sample()).is_some();
                 if let Some(error) =
                     bridge
@@ -876,6 +884,87 @@ mod tests {
         fn drop(&mut self) {
             self.service.shutdown();
         }
+    }
+
+    #[tokio::test]
+    async fn manual_pause_blocks_the_first_pending_play_until_automation_resumes() {
+        let mut settings = Settings {
+            provider: Provider::System,
+            target_player: "com.spotify.client".into(),
+            ..Settings::default()
+        };
+        settings.rules.truncate(1);
+        let rule = settings.rules[0].id.clone();
+        let harness = Harness::new(settings);
+        harness.wait(|s| s.status.active_rule.as_deref() == Some(rule.as_str()));
+        assert!(harness.input.lock().unwrap().calls.is_empty());
+
+        harness.service.media("pause".into()).await.unwrap();
+        let settled = harness.wait(|s| {
+            s.status
+                .activity
+                .iter()
+                .any(|entry| entry.playback.is_some())
+        });
+        assert_eq!(harness.input.lock().unwrap().calls, ["pause"]);
+        assert!(settled.status.manual_override);
+
+        harness
+            .service
+            .media("resumeAutomation".into())
+            .await
+            .unwrap();
+        let resumed = harness.wait(|s| {
+            s.status
+                .activity
+                .iter()
+                .any(|entry| entry.playback.as_ref().is_some_and(|p| p.action == "Çal"))
+        });
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            ["pause", "play:resume"]
+        );
+        assert!(!resumed.status.manual_override);
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn returning_to_the_previous_rule_after_pausing_in_a_new_context_resumes_play() {
+        let mut settings = Settings {
+            provider: Provider::System,
+            target_player: "com.spotify.client".into(),
+            ..Settings::default()
+        };
+        settings.rules.truncate(2);
+        let code_rule = settings.rules[0].id.clone();
+        let terminal_rule = settings.rules[1].id.clone();
+        let harness = Harness::new(settings);
+        let code = harness
+            .wait(|s| {
+                s.status
+                    .activity
+                    .iter()
+                    .any(|entry| entry.playback.is_some())
+            })
+            .status
+            .context;
+
+        harness.input.lock().unwrap().context = Context {
+            app: "Terminal".into(),
+            app_id: "com.apple.Terminal".into(),
+            ..Context::default()
+        };
+        harness.wait(|s| s.status.active_rule.as_deref() == Some(terminal_rule.as_str()));
+        harness.service.media("pause".into()).await.unwrap();
+        harness.input.lock().unwrap().context = code;
+        harness.wait(|s| {
+            !s.status.manual_override && s.status.active_rule.as_deref() == Some(code_rule.as_str())
+        });
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            ["pause", "play:resume"]
+        );
+        harness.service.stop().await;
     }
 
     #[tokio::test]

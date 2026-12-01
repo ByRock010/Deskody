@@ -1,4 +1,4 @@
-use crate::{model::*, platform::Platform};
+use crate::{engine::Decision, model::*, platform::Platform};
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -7,14 +7,22 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Default, PartialEq, Eq)]
+enum WorkRule {
+    #[default]
+    Unobserved,
+    Unmatched,
+    Matched(String),
+}
+
 #[derive(Default)]
 pub struct Controller {
-    pub owned: Option<String>,
-    pub paused_by_us: bool,
-    pub expected_playing: bool,
-    pub manual_override: bool,
+    owned: Option<String>,
+    paused_by_us: bool,
+    expected_playing: bool,
+    work_rule: WorkRule,
+    manual_pause: Option<WorkRule>,
     last_playlist: Option<String>,
-    last_rule: Option<String>,
     last_action: Option<Instant>,
 }
 
@@ -36,17 +44,48 @@ impl Controller {
                 && player.playing == Some(false)
                 && !self.paused_by_us
             {
-                self.manual_override = true;
-                self.expected_playing = false;
+                self.pause_manually();
             }
         }
+    }
+    pub fn pause_manually(&mut self) {
+        self.manual_pause = Some(self.work_rule.clone());
+        self.expected_playing = false;
+    }
+    pub fn is_manually_paused(&self) -> bool {
+        self.manual_pause.is_some()
+    }
+    pub fn observe_work_rule(&mut self, decision: &Decision, stable: bool) -> bool {
+        // Media interruptions are temporary and do not replace the work rule.
+        if matches!(decision, Decision::Pause { rule_id: None, .. }) {
+            return false;
+        }
+        match (&self.work_rule, decision.rule_id()) {
+            (WorkRule::Matched(previous), Some(id)) if previous == id => {}
+            (_, Some(id)) => self.work_rule = WorkRule::Matched(id.to_owned()),
+            (_, None) => self.work_rule = WorkRule::Unmatched,
+        }
+        match &mut self.manual_pause {
+            Some(rule @ WorkRule::Unobserved) => *rule = self.work_rule.clone(),
+            Some(rule) if stable && *rule != self.work_rule => {
+                self.manual_pause = None;
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
+    pub fn reset_rule_playback(&mut self) {
+        *self = Self {
+            work_rule: std::mem::take(&mut self.work_rule),
+            manual_pause: self.manual_pause.take(),
+            ..Self::default()
+        };
     }
     pub fn relinquish(&mut self) {
         *self = Self::default();
     }
     pub fn leave_context(&mut self) {
-        self.last_rule = None;
-        self.manual_override = false;
         // Do not reinterpret a pause outside the rule as a fresh manual override.
         self.expected_playing = false;
     }
@@ -54,12 +93,11 @@ impl Controller {
         &mut self,
         adapter: &mut dyn Platform,
         player: &Player,
-        decision: &crate::engine::Decision,
+        decision: &Decision,
         fade_ms: u64,
         cancel: &Arc<AtomicU64>,
         generation: u64,
     ) -> Result<()> {
-        use crate::engine::Decision;
         match decision {
             Decision::Hold => {
                 self.leave_context();
@@ -81,14 +119,8 @@ impl Controller {
                 }
                 result
             }
-            Decision::Play {
-                rule_id, playlist, ..
-            } => {
-                if self.last_rule.as_deref() != Some(rule_id) {
-                    self.manual_override = false;
-                }
-                self.last_rule = Some(rule_id.clone());
-                if self.manual_override {
+            Decision::Play { playlist, .. } => {
+                if self.is_manually_paused() {
                     return Ok(());
                 }
                 if !player.can_play {
@@ -401,10 +433,11 @@ mod tests {
             playlist: None,
         };
         let cancel = Arc::new(AtomicU64::new(0));
+        c.observe_work_rule(&decision, true);
         c.apply(&mut f, &p, &decision, 0, &cancel, 0).unwrap();
         p.playing = Some(false);
         c.observe(Some(&p));
-        assert!(c.manual_override);
+        assert!(c.is_manually_paused());
         c.apply(&mut f, &p, &decision, 0, &cancel, 0).unwrap();
         assert!(f.calls.is_empty());
         let other = crate::engine::Decision::Play {
@@ -412,6 +445,7 @@ mod tests {
             name: "Study".into(),
             playlist: None,
         };
+        c.observe_work_rule(&other, true);
         c.apply(&mut f, &p, &other, 0, &cancel, 0).unwrap();
         assert_eq!(f.calls, ["play"]);
     }
@@ -434,15 +468,51 @@ mod tests {
             playlist: None,
         };
         let cancel = Arc::new(AtomicU64::new(0));
+        c.observe_work_rule(&decision, true);
         c.apply(&mut f, &p, &decision, 0, &cancel, 0).unwrap();
         p.playing = Some(false);
         c.observe(Some(&p));
-        assert!(c.manual_override);
+        assert!(c.is_manually_paused());
+        c.observe_work_rule(&Decision::Hold, true);
         c.leave_context();
         c.observe(Some(&p));
+        c.observe_work_rule(&decision, true);
         c.apply(&mut f, &p, &decision, 0, &cancel, 0).unwrap();
         assert_eq!(f.calls, ["play"]);
     }
+
+    #[test]
+    fn manual_pause_survives_transient_contexts_and_media_interruptions() {
+        let mut controller = Controller::default();
+        let work = Decision::Play {
+            rule_id: "code".into(),
+            name: "Code".into(),
+            playlist: None,
+        };
+        controller.pause_manually();
+        controller.observe_work_rule(&work, false);
+        controller.observe_work_rule(&Decision::Hold, false);
+        controller.observe_work_rule(
+            &Decision::Pause {
+                reason: "Video".into(),
+                rule_id: None,
+            },
+            true,
+        );
+        controller.reset_rule_playback();
+        controller.observe_work_rule(&work, true);
+        assert!(controller.is_manually_paused());
+
+        controller.observe_work_rule(
+            &Decision::Pause {
+                reason: "Study".into(),
+                rule_id: Some("study".into()),
+            },
+            true,
+        );
+        assert!(!controller.is_manually_paused());
+    }
+
     #[test]
     fn interruption_resumes_without_reopening_same_playlist() {
         struct Recording {

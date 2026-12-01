@@ -178,7 +178,7 @@ impl Gate {
             self.pending = next.clone();
             self.since = now;
         }
-        if (matches!(next, Decision::Pause { .. }) || now.duration_since(self.since) >= settle)
+        if (matches!(next, Decision::Pause { .. }) || self.candidate_is_stable(now, settle))
             && self.settled != next
         {
             self.settled = next.clone();
@@ -186,6 +186,9 @@ impl Gate {
         } else {
             None
         }
+    }
+    pub fn candidate_is_stable(&self, now: Instant, settle: Duration) -> bool {
+        now.saturating_duration_since(self.since) >= settle
     }
     pub fn reset(&mut self) {
         *self = Self::default();

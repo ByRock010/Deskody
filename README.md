@@ -56,6 +56,8 @@ On macOS, Deskody uses a native **NSStatusItem → NSMenu**. macOS supplies the 
 
 Toggle automation or individual rules, play/pause, return to automation after manually pausing, inspect errors, refresh or quit without opening the main window. Turning automation off leaves current music playing. Rule changes made while it is off are saved for later. Long rule lists scroll inside the menu. **Open Deskody** opens the main app explicitly.
 
+Pausing in Deskody also blocks a play rule that is still waiting for the current work context to settle. The pause survives brief app switches and media interruptions. Choose **Resume automation** to hand control back immediately, or switch to a different work context and let it settle.
+
 The macOS menu works in other Spaces and over fullscreen applications without activating Deskody. If the menu bar is hidden, move the pointer to the top of the screen. No webview is created for macOS quick controls. Windows and Linux use the React quick panel; Linux opens it from the tray menu's **Quick controls** item because tray click events are unavailable there. See [Tauri tray behavior](https://v2.tauri.app/learn/system-tray/).
 
 The main window opens on first installation. With saved settings, later launches start in the menu bar. Reopening the app from Finder brings up the main window. Quick changes synchronize with the main window while preserving unrelated unsaved edits; opening Deskody does not replace the last external work context.
