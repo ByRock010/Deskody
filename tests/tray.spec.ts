@@ -97,13 +97,6 @@ async function panel(page: Page, count = 4) {
             const change = args.change;
             if (change.kind === "enabled")
               snapshot.settings.enabled = change.enabled;
-            else if (change.kind === "mediaProtectionOnly") {
-              snapshot.settings.mediaProtectionOnly = change.enabled;
-              if (change.enabled) {
-                snapshot.settings.enabled = true;
-                snapshot.settings.pauseOnOtherAudio = true;
-              }
-            }
             else
               snapshot.settings.rules.find(
                 (rule) => rule.id === change.id,
@@ -181,12 +174,10 @@ test("quick switches persist through IPC; pause and resume work without opening 
   ).toBe("open_main");
 });
 
-test("overview enables protection with one action and offers playback through an interruption", async ({ page }) => {
+test("overview offers playback or silence through an interruption", async ({ page }) => {
   await panel(page);
   await page.setViewportSize({ width: 1150, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Yalnız çalan müziği koru" }).click();
-  await expect(page.getByText("Denemek için müziğin çalarken sesli bir video oynat.")).toBeVisible();
   await page.evaluate(() => {
     const { snapshot, publish } = (window as any).trayTest;
     snapshot.status.player.playing = false;
@@ -206,7 +197,6 @@ test("overview enables protection with one action and offers playback through an
   await page.getByRole("button", { name: "Sessiz kal" }).click();
   await expect(page.getByRole("button", { name: "Sessiz kal" })).toHaveCount(0);
   const calls = await page.evaluate(() => (window as any).trayTest.calls);
-  expect(calls).toContainEqual({ cmd: "quick_change", args: { change: { kind: "mediaProtectionOnly", enabled: true } } });
   expect(calls).toContainEqual({ cmd: "media_action", args: { action: "play" } });
   expect(calls).toContainEqual({ cmd: "media_action", args: { action: "pause" } });
 });

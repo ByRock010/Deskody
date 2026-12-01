@@ -233,7 +233,11 @@ impl Store {
     pub fn load(&self) -> Result<Settings> {
         match std::fs::read(&self.path) {
             Ok(bytes) => {
-                let settings = serde_json::from_slice(&bytes)?;
+                let mut settings: Settings = serde_json::from_slice(&bytes)?;
+                // Let the user explicitly re-enable saved rules that were suspended by the old mode.
+                if std::mem::take(&mut settings.retired_media_protection_only) {
+                    settings.enabled = false;
+                }
                 validate(&settings)?;
                 Ok(settings)
             }
@@ -262,6 +266,33 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_protection_setting_keeps_saved_rules_from_starting_on_upgrade() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path());
+        let settings = Settings {
+            enabled: true,
+            ..Settings::default()
+        };
+        let mut legacy = serde_json::to_value(&settings).unwrap();
+        for protection_only in [false, true] {
+            legacy["mediaProtectionOnly"] = protection_only.into();
+            let bytes = serde_json::to_vec(&legacy).unwrap();
+            std::fs::write(&store.path, &bytes).unwrap();
+            let loaded = store.load().unwrap();
+            assert_eq!(loaded.enabled, !protection_only);
+            assert_eq!(loaded.rules, settings.rules);
+            assert_eq!(loaded.pause_on_other_audio, settings.pause_on_other_audio);
+            assert_eq!(std::fs::read(&store.path).unwrap(), bytes);
+
+            store.save(&loaded).unwrap();
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&store.path).unwrap()).unwrap();
+            assert!(saved.get("mediaProtectionOnly").is_none());
+        }
+    }
+
     #[test]
     fn language_defaults_for_legacy_settings_and_survives_restart() {
         let directory = tempfile::tempdir().unwrap();

@@ -34,7 +34,7 @@ Yalnızca arayüzü görmek için `npm run dev`. Web önizlemesi müzik kontrol 
 
 Boş liste alanı mevcut müziği devam ettirir. PDF, VS Code, Terminal, Xcode ve Windows Terminal kuralları hazır gelir; kendi listelerinizi eşleştirin. Kural uygulama alanında yerel uygulama adı veya tam uygulama kimliği kullanabilirsiniz.
 
-Spotify veya YouTube Music’te seçtiğiniz müzikle devam etmek için **Genel bakış → Yalnız çalan müziği koru** seçeneğini kullanın. Kayıtlı kurallar ayarlarda durur. Denemek için müzik çalarken sesli bir video oynatın. Kesinti bitince Deskody kendi duraklattığı ve hâlâ doğrulayabildiği parçayı sürdürür. Kesinti sırasında müziği açmak için **Bu sefer devam et**, kesintiden sonra da duraklatılmış bırakmak için **Sessiz kal** seçeneğini kullanın.
+Otomasyon açıkken **Ayarlar → Otomasyon davranışı → Başka medya çalarken duraklat** seçeneği algılanan arama sesinde de çalışır. Kesinti korumasını kullanmaya devam ederken **Kurallarım** bölümünden kuralları tek tek kapatabilirsiniz. Kesinti bitince Deskody kendi duraklattığı ve hâlâ doğrulayabildiği parçayı sürdürür. Kesinti sırasında müziği açmak için **Bu sefer devam et**, kesintiden sonra da duraklatılmış bırakmak için **Sessiz kal** seçeneğini kullanın.
 
 macOS'taki `Code` / `com.microsoft.VSCode`, Windows'taki `Code.exe` ve Linux'taki `code`, `Visual Studio Code` koşuluyla eşleşir. **Kural durumu** alanı son çalışma uygulamasını, kimliğini, dosya/sekme bilgisini, kontrol edilen oynatıcıyı ve son kural olayını gösterir. Düzenleyicide **Son algılanan uygulamayı kullan** ile kesin uygulama kimliğini alabilirsiniz. Bu tanılama verileri yalnızca bellekte tutulur.
 

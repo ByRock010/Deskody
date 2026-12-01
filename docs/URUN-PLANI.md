@@ -57,7 +57,7 @@ Makaleler müzik ve kesinti üzerine genel bulgular sağlıyor. Rakip karşıla�
 
 ### İkinci değişiklik · Çalan müziği koru
 
-- Genel bakıştaki **Yalnız çalan müziği koru** seçeneği, kayıtlı uygulama kurallarını saklar ve kullanıcı müziğini kendi başlattığında devreye girer. **Bu sefer devam et** mevcut kesinti için kullanıcıya kontrol verir. Kaynak görünmüyorsa Genel Bakış ayarlara ve eksik Bridge veya oynatıcı adımına yönlendirir.
+- Kullanıcı kesinti korumasını mevcut **Başka medya çalarken duraklat** ayarıyla kontrol eder. Uygulama kuralları **Kurallarım** bölümünden ayrı ayrı açılıp kapatılabilir. **Bu sefer devam et** ve **Sessiz kal** mevcut kesintide kontrol verir. Kaynak görünmüyorsa Genel Bakış eksik Bridge veya oynatıcı adımına yönlendirir.
 - Karar motoru tarayıcıda oynayan sesi, başka uygulama sesini ve macOS arama sesini ayrı değerlendirir. Sayfa açılması kesinti oluşturmaz. Kesinti sonrasında aynı oynatıcı ve parça hâlâ doğrulanabiliyorsa Deskody yalnızca kendi duraklattığı parçayı sürdürür. macOS 14.2+ Telefon/FaceTime ses etkinliği, arama Mac’e ulaştığında ve CoreAudio ilgili süreci gösterdiğinde algılanabilir. Gerçek iPhone zil sesi ve görüşme kabulü canlı matriste durur.
 
 ### Ardından gelen teknik işler

@@ -205,8 +205,8 @@ export default function App() {
       );
     });
   };
-  const changeQuickSwitch = async (
-    kind: "notch" | "notchNowPlaying" | "notchFullscreen" | "mediaProtectionOnly",
+  const changeNotch = async (
+    kind: "notch" | "notchNowPlaying" | "notchFullscreen",
     enabled: boolean,
   ) => {
     await execute(async () => {
@@ -496,9 +496,7 @@ export default function App() {
                         ? status.decision
                         : t(status.decision)
                       : running
-                        ? snapshot.settings.mediaProtectionOnly
-                          ? t("Müzik seçimi sende. Deskody, kesinti olduğunda çalan müziği korur.")
-                          : t("Aktif uygulaman bir kuralla eşleştiğinde müziğin hazır.")
+                        ? t("Aktif uygulaman bir kuralla eşleştiğinde müziğin hazır.")
                         : t(
                             "Otomasyonu aç. Müziğin, çalıştığın uygulamaya göre kendiliğinden değişsin.",
                           )}
@@ -605,20 +603,6 @@ export default function App() {
                       )}
                     </div>
                   )}
-                  {desktop && status.player &&
-                    (snapshot.settings.mediaProtectionOnly && running && snapshot.settings.pauseOnOtherAudio ? (
-                      <p className="helper">
-                        {t("Denemek için müziğin çalarken sesli bir video oynat.")}
-                      </p>
-                    ) : (
-                      <button
-                        className="button secondary"
-                        disabled={busy}
-                        onClick={() => void changeQuickSwitch("mediaProtectionOnly", true)}
-                      >
-                        <ShieldCheck size={15} /> {t("Yalnız çalan müziği koru")}
-                      </button>
-                    ))}
                   {desktop && !status.player && (
                     <div className="helper">
                       {t(snapshot.settings.targetPlayer === "browser:music.youtube.com"
@@ -931,7 +915,7 @@ export default function App() {
                       label="Deskody Notch"
                       checked={snapshot.settings.notchEnabled ?? true}
                       disabled={busy}
-                      onChange={(enabled) => void changeQuickSwitch("notch", enabled)}
+                      onChange={(enabled) => void changeNotch("notch", enabled)}
                     />
                   </div>
                   <div className="setting-row">
@@ -952,7 +936,7 @@ export default function App() {
                         busy || !(snapshot.settings.notchEnabled ?? true)
                       }
                       onChange={(enabled) =>
-                        void changeQuickSwitch("notchNowPlaying", enabled)
+                        void changeNotch("notchNowPlaying", enabled)
                       }
                     />
                   </div>
@@ -972,7 +956,7 @@ export default function App() {
                         busy || !(snapshot.settings.notchEnabled ?? true)
                       }
                       onChange={(enabled) =>
-                        void changeQuickSwitch("notchFullscreen", enabled)
+                        void changeNotch("notchFullscreen", enabled)
                       }
                     />
                   </div>
@@ -1216,22 +1200,6 @@ export default function App() {
                     checked={draft.pauseOnOtherAudio}
                     onChange={(pauseOnOtherAudio) =>
                       change({ pauseOnOtherAudio })
-                    }
-                  />
-                </div>
-                <div className="setting-row">
-                  <div>
-                    <strong>{t("Yalnız çalan müziği koru")}</strong>
-                    <p>{t("Uygulama kuralların saklanır. Yalnızca çalan müzik kesintilerde duraklatılır.")}</p>
-                  </div>
-                  <Toggle
-                    label={t("Yalnız çalan müziği koru")}
-                    checked={!!draft.mediaProtectionOnly}
-                    onChange={(mediaProtectionOnly) =>
-                      change({
-                        mediaProtectionOnly,
-                        pauseOnOtherAudio: mediaProtectionOnly || draft.pauseOnOtherAudio,
-                      })
                     }
                   />
                 </div>

@@ -131,9 +131,6 @@ pub fn evaluate(settings: &Settings, context: &Context) -> Decision {
 }
 
 pub fn evaluate_rules(settings: &Settings, context: &Context) -> Decision {
-    if settings.media_protection_only {
-        return Decision::Hold;
-    }
     let mut rules: Vec<_> = settings
         .rules
         .iter()
@@ -307,9 +304,11 @@ mod tests {
     }
 
     #[test]
-    fn media_protection_only_keeps_saved_play_rules_inactive() {
+    fn media_protection_still_works_when_saved_rules_are_disabled() {
         let mut settings = settings();
-        settings.media_protection_only = true;
+        for rule in &mut settings.rules {
+            rule.enabled = false;
+        }
         let mut context = Context {
             app: "Visual Studio Code".into(),
             ..Context::default()
@@ -317,12 +316,8 @@ mod tests {
         assert_eq!(evaluate(&settings, &context), Decision::Hold);
         context.call_audio = true;
         assert!(evaluate(&settings, &context).is_media_interrupt());
-        settings.media_protection_only = false;
-        context.call_audio = false;
-        assert!(matches!(
-            evaluate(&settings, &context),
-            Decision::Play { .. }
-        ));
+        settings.enabled = false;
+        assert_eq!(evaluate(&settings, &context), Decision::Hold);
     }
     #[test]
     fn rejects_spoofed_domains_and_query_substrings() {

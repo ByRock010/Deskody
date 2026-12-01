@@ -36,7 +36,6 @@ pub enum QuickChange {
     Notch { enabled: bool },
     NotchNowPlaying { enabled: bool },
     NotchFullscreen { enabled: bool },
-    MediaProtectionOnly { enabled: bool },
 }
 
 enum SettingsUpdate {
@@ -56,13 +55,6 @@ impl SettingsUpdate {
             }
             Self::Quick(QuickChange::NotchFullscreen { enabled }) => {
                 next.notch_fullscreen = enabled
-            }
-            Self::Quick(QuickChange::MediaProtectionOnly { enabled }) => {
-                next.media_protection_only = enabled;
-                if enabled {
-                    next.enabled = true;
-                    next.pause_on_other_audio = true;
-                }
             }
             Self::Quick(QuickChange::ToggleEnabled) => next.enabled = !next.enabled,
             Self::Quick(QuickChange::Rule { id, enabled }) => {

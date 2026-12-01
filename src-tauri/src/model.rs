@@ -108,8 +108,8 @@ pub struct Settings {
     pub settle_ms: u64,
     pub fade_ms: u64,
     pub pause_on_other_audio: bool,
-    #[serde(default)]
-    pub media_protection_only: bool,
+    #[serde(default, rename = "mediaProtectionOnly", skip_serializing)]
+    pub(crate) retired_media_protection_only: bool,
     pub browser_bridge: bool,
     pub rules: Vec<Rule>,
 }
@@ -178,7 +178,7 @@ impl Default for Settings {
             settle_ms: 2000,
             fade_ms: 600,
             pause_on_other_audio: true,
-            media_protection_only: false,
+            retired_media_protection_only: false,
             browser_bridge: false,
             rules,
         }

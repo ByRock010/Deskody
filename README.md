@@ -34,7 +34,7 @@ Use `npm run dev` for a browser-only UI preview. The preview cannot control musi
 
 An empty music link resumes the selected player's current music. Starter rules cover PDF documents, VS Code, Terminal, Xcode and Windows Terminal. Match your own playlists to these rules or create new ones.
 
-In **Overview**, choose **Only protect current music** to keep your current Spotify or YouTube Music selection. The saved rules stay available in Settings. Start music, then play a video with sound to try it. When the interruption ends, Deskody resumes a matching track that it paused and can still verify. Use **Continue this time** to play through the interruption or **Stay quiet** to keep the music paused afterward.
+With automation on, **Settings → Automation behavior → Pause when other media plays** also handles detected call audio. You can turn off individual rules in **My rules** and keep interruption protection active. When an interruption ends, Deskody resumes a matching track that it paused and can still verify. Use **Continue this time** to play through the interruption or **Stay quiet** to keep the music paused afterward.
 
 **Music link** accepts Spotify tracks, playlists and albums, plus YouTube Music songs, playlists, radio and mixes. Links are only used with their matching music source. Deskody controls the selected player; it does not silently switch to YouTube Music when Spotify is closed.
 

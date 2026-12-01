@@ -36,7 +36,6 @@ export interface Settings {
   settleMs: number;
   fadeMs: number;
   pauseOnOtherAudio: boolean;
-  mediaProtectionOnly?: boolean;
   browserBridge: boolean;
   rules: Rule[];
 }
