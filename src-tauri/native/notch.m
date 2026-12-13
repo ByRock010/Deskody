@@ -337,8 +337,16 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
 }
 - (void)updateClosedRect {
     CGFloat wings = self.showNowPlaying ? 36 : 0;
+    CGFloat height = self.notchSize.height + (self.showNowPlaying ? 2 : 0);
+    CGFloat cameraHeight = self.screen.safeAreaInsets.top;
+    if (cameraHeight > 0) {
+        // The outline is centered on the path. Keep its outer edge on a backing
+        // pixel boundary within the camera area, even at fractional point sizes.
+        CGFloat scale = self.screen.backingScaleFactor;
+        height = floor(cameraHeight * scale) / scale - self.shape.lineWidth / 2;
+    }
     self.closedRect = NSMakeRect(self.root.bounds.size.width/2-self.notchSize.width/2-wings, 0,
-        self.notchSize.width+wings*2, self.notchSize.height+(self.showNowPlaying ? 2 : 0));
+        self.notchSize.width+wings*2, height);
 }
 - (void)updateCompactObservation {
     BOOL observe = self.enabled && self.showNowPlaying && !self.suspended && self.globalMonitor;
@@ -478,7 +486,8 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     BOOL changed = self.expanded != expanded;
     self.expanded = expanded;
     CGRect target = expanded ? self.openedRect : self.closedRect;
-    CGPathRef presented = ((CAShapeLayer *)self.shape.presentationLayer).path ?: self.shape.path;
+    CAShapeLayer *shapePresentation = (CAShapeLayer *)self.shape.presentationLayer;
+    CGPathRef presented = shapePresentation.path ?: self.shape.path;
     CGRect start = presented ? CGPathGetBoundingBox(presented) : target;
     if (presented) {
         CGFloat ear = MIN(9, start.size.height*.25);
@@ -487,6 +496,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     BOOL geometryChanged = !CGRectEqualToRect(start, target);
     BOOL animate = animated && geometryChanged && !self.reducedMotion;
     // Read presentation values before replacing animations: hover reversals stay continuous.
+    float shadowOpacity = shapePresentation ? shapePresentation.shadowOpacity : self.shape.shadowOpacity;
     CALayer *bodyPresentation = self.body.layer.presentationLayer;
     float bodyOpacity = bodyPresentation ? bodyPresentation.opacity : self.body.layer.opacity;
     CALayer *compactPresentation = self.compact.layer.presentationLayer;
@@ -494,6 +504,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     CGPathRef path = dnPath(target);
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     self.shape.path = path; self.shape.shadowPath = path; self.clip.path = path;
+    self.shape.shadowOpacity = expanded || self.screen.safeAreaInsets.top <= 0 ? .4 : 0;
     self.body.layer.opacity = expanded ? 1 : 0;
     self.glow.opacity = expanded ? 1 : 0;
     self.compact.layer.opacity = !expanded && self.showNowPlaying ? 1 : 0;
@@ -516,6 +527,11 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         morph.values = values; morph.duration = expanded ? .62 : .52;
         [self.shape addAnimation:morph forKey:@"morph"]; [self.clip addAnimation:morph forKey:@"morph"];
         CAKeyframeAnimation *shadow = [morph copy]; shadow.keyPath = @"shadowPath"; [self.shape addAnimation:shadow forKey:@"morphShadow"];
+        CABasicAnimation *shadowFade = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
+        shadowFade.fromValue = @(shadowOpacity); shadowFade.toValue = @(self.shape.shadowOpacity);
+        shadowFade.duration = morph.duration;
+        shadowFade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [self.shape addAnimation:shadowFade forKey:@"shadowFade"];
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
         fade.fromValue = @(bodyOpacity); fade.toValue = expanded ? @1 : @0;
         fade.duration = expanded ? .32 : .18;

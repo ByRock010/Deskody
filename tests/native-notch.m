@@ -54,6 +54,19 @@ static void capture(NSString *path) {
     [notchHost.root cacheDisplayInRect:notchHost.root.bounds toBitmapImageRep:image];
     [[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
 }
+static void checkCollapsedEdge(void) {
+    CGFloat cameraHeight = notchHost.screen.safeAreaInsets.top;
+    if (cameraHeight <= 0) {
+        check(notchHost.shape.shadowOpacity > 0, @"the virtual notch retains its shadow");
+        return;
+    }
+    CGFloat scale = notchHost.screen.backingScaleFactor;
+    CGFloat pathBottom = CGRectGetMaxY(CGPathGetPathBoundingBox(notchHost.shape.path));
+    CGFloat paintedBottom = pathBottom + notchHost.shape.lineWidth / 2;
+    CGFloat pixelAlignedEdge = floor(cameraHeight * scale) / scale;
+    check(fabs(paintedBottom - pixelAlignedEdge) < .01 && notchHost.shape.shadowOpacity == 0,
+        @"collapsed fill and outline meet the camera safe-area edge without casting a shadow below it");
+}
 static void move(NSPoint global) {
     CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
     CGWarpMouseCursorPosition(CGPointMake(global.x, top-global.y));
@@ -137,6 +150,7 @@ static NSPoint inside(void) {
             check(![notchHost canHoverAt:NSMakePoint(NSMidX(notchHost.screen.frame), NSMaxY(notchHost.screen.frame)+1)],
                 @"pointer on adjacent display above cannot trigger hover");
             check(notchHost.body.frame.origin.y > notchHost.notchSize.height, @"expanded media stays below camera safe area");
+            checkCollapsedEdge();
             capture(@"/tmp/deskody-notch-compact.png");
             move(NSMakePoint(NSMidX(notchHost.screen.frame),NSMaxY(notchHost.screen.frame)));
             check(!notchHost.expanded, @"hover delay prevents accidental expansion");
@@ -148,6 +162,7 @@ static NSPoint inside(void) {
             check(notchHost.seek.enabled && notchHost.next.enabled && notchHost.previous.enabled, @"media capabilities enable native controls");
             check(notchHost.cover.image && !notchHost.cover.contentTintColor, @"artwork decoded locally");
             check(notchHost.openedRect.size.height-notchHost.notchSize.height <= 172, @"expanded layout is vertically compact");
+            check(notchHost.shape.shadowOpacity > 0, @"expanded controls retain their shadow");
             CAKeyframeAnimation *morph = (CAKeyframeAnimation *)[notchHost.shape animationForKey:@"morph"];
             check(morph.duration >= .6, @"opening uses a gentle animation duration");
             CGRect first = CGPathGetBoundingBox((__bridge CGPathRef)morph.values.firstObject);
@@ -264,6 +279,7 @@ static NSPoint inside(void) {
                 @"hiding collapsed now-playing removes artwork, animation and polling");
             check(fabs(notchHost.closedRect.size.width-notchHost.notchSize.width)<.01 && notchHost.globalMonitor,
                 @"plain notch uses physical width and keeps hover monitoring");
+            checkCollapsedEdge();
             capture(@"/tmp/deskody-notch-plain.png");
             move(NSMakePoint(NSMidX(notchHost.screen.frame),NSMaxY(notchHost.screen.frame)));
             break;

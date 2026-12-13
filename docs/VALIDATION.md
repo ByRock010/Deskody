@@ -1,3 +1,17 @@
+# Collapsed notch edge — 2026-12-13
+
+- The native fixture reproduced the collapsed outline extending past the
+  physical camera safe area before the fix. On the tested 2× display, the
+  corrected compact and plain captures painted through row 63 of the
+  64-pixel camera band. Every row below it was transparent.
+- The native notch and menu suites passed, including external fullscreen.
+  The 71 offline Rust tests and six Playwright language and preference
+  tests passed. Built and installed the macOS app. Verified the installed
+  signature and binary, a single running process, and unchanged settings
+  and pairing files.
+
+---
+
 # Rule song search — 2026-12-13
 
 - Follow-up UI change on the same date: the manual link field starts collapsed, closes on song selection and reopens on invalid link submission. The 28 unit tests and 17 app/language Playwright tests passed. Rebuilt the macOS app, backed up the previous installation and verified the installed signature, binary equality, single running instance and unchanged settings and pairing files.

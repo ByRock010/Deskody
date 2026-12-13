@@ -61,6 +61,10 @@ use the first screen and a virtual top-center silhouette. Screen-parameter chang
 recompute placement, including clamshell/display reconnection. One notch host is
 shown, rather than putting overlays on every monitor.
 
+On a display with a physical notch, the collapsed outline ends at the camera
+safe-area edge, aligned to a backing pixel. Its shadow fades out when closing.
+The expanded controls and the virtual notch retain their shadow.
+
 The window keeps a fixed canvas so Core Animation can morph its shape without
 resizing a WindowServer surface every frame. Collapsed mode ignores all mouse events.
 The panel overrides frame constraining to meet `screen.frame`'s physical top edge
@@ -120,7 +124,7 @@ moving/restoring the cursor, then repeats
 in another process's fullscreen Space. It checks default fullscreen exclusion,
 opt-in/off without focus changes, top-edge hover at several synthetic display sizes
 and origins, explicit-collapse suppression, hover/exit hysteresis, hit testing,
-transport payloads, focus preservation, disabled capabilities, preference lifecycle,
+collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,
 suspension, Reduce Motion and teardown. It does not play music or change user settings.
 The test briefly creates a fullscreen fixture. Physical display hot-plug, system sleep,
 actual pointer-device latency and simultaneous third-party notch overlays still need
