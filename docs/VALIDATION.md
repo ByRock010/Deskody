@@ -1,3 +1,17 @@
+# Version preparation — 0.1.16 / 2026-12-13
+
+- Aligned Deskody's app version across the frontend, Rust and Tauri manifests
+  and lockfiles. This build includes Spotify and YouTube Music song search,
+  album covers, the collapsible manual-link field and the physical-notch
+  edge fix below.
+- Rechecked the version across all app metadata. The 28 Vitest tests,
+  71 offline Rust tests and 11 Playwright app tests passed.
+- Built and installed the 0.1.16 macOS app after backing up the prior bundle.
+  Verified the installed version, signature and binary. One instance was
+  running from the installed bundle with unchanged settings and pairing files.
+
+---
+
 # Collapsed notch edge — 2026-12-13
 
 - The native fixture reproduced the collapsed outline extending past the
