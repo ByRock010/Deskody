@@ -35,6 +35,8 @@ pub enum QuickChange {
     Language { language: Language },
     Notch { enabled: bool },
     NotchNowPlaying { enabled: bool },
+    NotchLiveAudio { enabled: bool },
+    NotchBrowser { browser: Option<NotchBrowser> },
     NotchFullscreen { enabled: bool },
 }
 
@@ -53,6 +55,8 @@ impl SettingsUpdate {
             Self::Quick(QuickChange::NotchNowPlaying { enabled }) => {
                 next.notch_now_playing = enabled
             }
+            Self::Quick(QuickChange::NotchLiveAudio { enabled }) => next.notch_live_audio = enabled,
+            Self::Quick(QuickChange::NotchBrowser { browser }) => next.notch_browser = browser,
             Self::Quick(QuickChange::NotchFullscreen { enabled }) => {
                 next.notch_fullscreen = enabled
             }
@@ -167,6 +171,8 @@ impl Service {
             QuickChange::Language { .. }
                 | QuickChange::Notch { .. }
                 | QuickChange::NotchNowPlaying { .. }
+                | QuickChange::NotchLiveAudio { .. }
+                | QuickChange::NotchBrowser { .. }
                 | QuickChange::NotchFullscreen { .. }
         ) {
             self.cancel.fetch_add(1, Ordering::Relaxed);
@@ -341,6 +347,8 @@ fn worker(
                     presentation.language = next.language;
                     presentation.notch_enabled = next.notch_enabled;
                     presentation.notch_now_playing = next.notch_now_playing;
+                    presentation.notch_live_audio = next.notch_live_audio;
+                    presentation.notch_browser = next.notch_browser;
                     presentation.notch_fullscreen = next.notch_fullscreen;
                     let presentation_only = presentation == next;
                     let reset_player = next.provider != settings.provider
@@ -1166,6 +1174,25 @@ mod tests {
             assert_eq!(Store::new(harness.directory.path()).load().unwrap(), saved);
             harness.service.observe_compact();
             harness.wait(|s| s.settings.notch_now_playing == enabled);
+            assert_eq!(harness.service.cancel.load(Ordering::SeqCst), generation);
+            assert_eq!(harness.input.lock().unwrap().calls.len(), 1);
+        }
+        for enabled in [true, false] {
+            let saved = harness
+                .service
+                .quick_change(QuickChange::NotchLiveAudio { enabled })
+                .await
+                .unwrap();
+            assert_eq!(saved.notch_live_audio, enabled);
+            let browser = enabled.then_some(NotchBrowser::Chrome);
+            let saved = harness
+                .service
+                .quick_change(QuickChange::NotchBrowser { browser })
+                .await
+                .unwrap();
+            assert_eq!(saved.notch_browser, browser);
+            assert_eq!(Store::new(harness.directory.path()).load().unwrap(), saved);
+            harness.wait(|s| s.settings.notch_live_audio == enabled);
             assert_eq!(harness.service.cancel.load(Ordering::SeqCst), generation);
             assert_eq!(harness.input.lock().unwrap().calls.len(), 1);
         }

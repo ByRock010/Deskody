@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   Settings,
+  NotchChange,
   Snapshot,
   Permissions,
   InstalledApplication,
@@ -64,9 +65,7 @@ export const api = {
       | { kind: "enabled"; enabled: boolean }
       | { kind: "rule"; id: string; enabled: boolean }
       | { kind: "language"; language: "en" | "tr" }
-      | { kind: "notch"; enabled: boolean }
-      | { kind: "notchNowPlaying"; enabled: boolean }
-      | { kind: "notchFullscreen"; enabled: boolean },
+      | NotchChange,
   ): Promise<Settings> => {
     if (desktop) return invoke("quick_change", { change });
     const settings = preview().settings;
@@ -75,9 +74,13 @@ export const api = {
     else if (change.kind === "notch") settings.notchEnabled = change.enabled;
     else if (change.kind === "notchNowPlaying")
       settings.notchNowPlaying = change.enabled;
+    else if (change.kind === "notchLiveAudio")
+      settings.notchLiveAudio = change.enabled;
+    else if (change.kind === "notchBrowser")
+      settings.notchBrowser = change.browser;
     else if (change.kind === "notchFullscreen")
       settings.notchFullscreen = change.enabled;
-    else
+    else if (change.kind === "rule")
       settings.rules = settings.rules.map((r) =>
         r.id === change.id ? { ...r, enabled: change.enabled } : r,
       );

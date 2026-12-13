@@ -111,6 +111,11 @@ impl Platform for MacOs {
                             .into(),
                 },
                 Capability {
+                    name: "Çubukları müzikle eşleştir".into(),
+                    available: unsafe { mo_audio_supported() },
+                    detail: "macOS 14.2+ ve sistem sesi izni gerekir. Mikrofon kullanılmaz.".into(),
+                },
+                Capability {
                     name: "Yumuşak geçiş".into(),
                     available: true,
                     detail: "Spotify ve Apple Music uygulama ses seviyesi".into(),

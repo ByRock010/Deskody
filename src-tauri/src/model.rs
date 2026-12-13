@@ -93,6 +93,19 @@ pub enum Language {
     Tr,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NotchBrowser {
+    Chrome,
+    Brave,
+    Edge,
+    Firefox,
+    Chromium,
+    Arc,
+    Vivaldi,
+    Opera,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -102,6 +115,10 @@ pub struct Settings {
     pub notch_enabled: bool,
     #[serde(default = "default_notch_enabled")]
     pub notch_now_playing: bool,
+    #[serde(default)]
+    pub notch_live_audio: bool,
+    #[serde(default)]
+    pub notch_browser: Option<NotchBrowser>,
     #[serde(default)]
     pub notch_fullscreen: bool,
     pub version: u32,
@@ -183,6 +200,8 @@ impl Default for Settings {
             language: Language::En,
             notch_enabled: true,
             notch_now_playing: true,
+            notch_live_audio: false,
+            notch_browser: None,
             notch_fullscreen: false,
             enabled: false,
             provider: Provider::Spotify,

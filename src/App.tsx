@@ -50,7 +50,14 @@ import {
   matcherLabel,
   mergeQuickChanges,
 } from "./settings";
-import type { Rule, Settings, Snapshot, TrackSource } from "./types";
+import {
+  notchBrowsers,
+  type NotchChange,
+  type Rule,
+  type Settings,
+  type Snapshot,
+  type TrackSource,
+} from "./types";
 
 type Page = "overview" | "rules" | "activity" | "settings";
 const navigation = [
@@ -207,13 +214,10 @@ export default function App() {
       );
     });
   };
-  const changeNotch = async (
-    kind: "notch" | "notchNowPlaying" | "notchFullscreen",
-    enabled: boolean,
-  ) => {
+  const changeNotch = async (change: NotchChange) => {
     await execute(async () => {
       const previous = settingsRef.current;
-      const settings = await api.quickChange({ kind, enabled });
+      const settings = await api.quickChange(change);
       settingsRef.current = settings;
       setSnapshot((s) => (s ? { ...s, settings } : s));
       setDraft((current) =>
@@ -253,6 +257,11 @@ export default function App() {
       </div>
     );
   const { status, permissions, players } = snapshot;
+  const supportsLiveAudio =
+    !desktop ||
+    permissions.capabilities.some(
+      (c) => c.name === "Çubukları müzikle eşleştir" && c.available,
+    );
   const running = desktop && status.enabled;
   const focused =
     running && !!status.activeRule && !status.manualOverride && !status.error;
@@ -918,7 +927,9 @@ export default function App() {
                       label="Deskody Notch"
                       checked={snapshot.settings.notchEnabled ?? true}
                       disabled={busy}
-                      onChange={(enabled) => void changeNotch("notch", enabled)}
+                      onChange={(enabled) =>
+                        void changeNotch({ kind: "notch", enabled })
+                      }
                     />
                   </div>
                   <div className="setting-row">
@@ -939,10 +950,78 @@ export default function App() {
                         busy || !(snapshot.settings.notchEnabled ?? true)
                       }
                       onChange={(enabled) =>
-                        void changeNotch("notchNowPlaying", enabled)
+                        void changeNotch({ kind: "notchNowPlaying", enabled })
                       }
                     />
                   </div>
+                  <div className="setting-row">
+                    <div>
+                      <strong>{t("Çubukları müzikle eşleştir")}</strong>
+                      <p>
+                        {t(
+                          "Baslardan tizlere dört ses aralığını gösterir. macOS 14.2+ ve sistem sesi izni gerekir. Ses kaydedilmez.",
+                        )}
+                      </p>
+                      {snapshot.settings.spotifyWeb &&
+                        snapshot.settings.provider === "spotify" && (
+                          <p>
+                            {t(
+                              "Canlı gösterge için yerel Spotify uygulamasını seç.",
+                            )}
+                          </p>
+                        )}
+                    </div>
+                    <Toggle
+                      label={t("Çubukları müzikle eşleştir")}
+                      checked={snapshot.settings.notchLiveAudio ?? false}
+                      disabled={
+                        busy ||
+                        !(snapshot.settings.notchEnabled ?? true) ||
+                        !(snapshot.settings.notchNowPlaying ?? true) ||
+                        (!supportsLiveAudio &&
+                          !snapshot.settings.notchLiveAudio)
+                      }
+                      onChange={(enabled) =>
+                        void changeNotch({ kind: "notchLiveAudio", enabled })
+                      }
+                    />
+                  </div>
+                  {snapshot.settings.notchLiveAudio &&
+                    snapshot.settings.provider === "system" &&
+                    snapshot.settings.targetPlayer ===
+                      "browser:music.youtube.com" && (
+                      <label className="field">
+                        {t("YouTube Music tarayıcısı")}
+                        <select
+                          aria-label={t("YouTube Music tarayıcısı")}
+                          value={snapshot.settings.notchBrowser ?? ""}
+                          disabled={
+                            busy ||
+                            !snapshot.settings.notchEnabled ||
+                            !snapshot.settings.notchNowPlaying
+                          }
+                          onChange={(e) =>
+                            void changeNotch({
+                              kind: "notchBrowser",
+                              browser: (e.target.value ||
+                                null) as Settings["notchBrowser"],
+                            })
+                          }
+                        >
+                          <option value="">{t("Tarayıcı seç")}</option>
+                          {Object.entries(notchBrowsers).map(([id, name]) => (
+                            <option key={id} value={id}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                        <small>
+                          {t(
+                            "Deskody Bridge ile eşleştirdiğin tarayıcıyı seç. Diğer sekmelerin sesi de çubukları etkileyebilir.",
+                          )}
+                        </small>
+                      </label>
+                    )}
                   <div className="setting-row">
                     <div>
                       <strong>{t("Tam ekran uygulamalarda göster")}</strong>
@@ -959,7 +1038,7 @@ export default function App() {
                         busy || !(snapshot.settings.notchEnabled ?? true)
                       }
                       onChange={(enabled) =>
-                        void changeNotch("notchFullscreen", enabled)
+                        void changeNotch({ kind: "notchFullscreen", enabled })
                       }
                     />
                   </div>

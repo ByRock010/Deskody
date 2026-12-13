@@ -7,8 +7,8 @@ not create a notch window; their existing quick panel is unchanged.
 ## Interaction and visual design
 
 - A compact black silhouette joins the physical camera notch, with a small cover
-  and decorative playback indicator at its sides. The indicator represents playing
-  state, not measured sound levels; Deskody does not record audio.
+  and four bars at its sides. By default the bars animate while playing.
+  **Sync bars to music** replaces this loop with measured levels.
   `Show now playing when collapsed` defaults on. Turning it off hides both wings,
   restores the physical notch width and stops compact polling/decoration animation;
   hover-to-open remains available.
@@ -33,6 +33,33 @@ not create a notch window; their existing quick panel is unchanged.
   removes morph/decorative animation. Media errors have a bounded two-line row.
 - `Settings → Deskody Notch` or the native menu's `Show notch` saves the preference
   immediately. Turning it off removes mouse monitors, the window and polling timers.
+
+## Live audio
+
+`notchLiveAudio` defaults off. On macOS 14.2+ the native host starts a private,
+unmuted [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
+only during playback while the compact bars can animate. The app bundle includes
+`NSAudioCaptureUsageDescription` for the system audio permission prompt. No
+microphone, screen frames, files or network calls are involved. To retry after
+a denial, grant Deskody system audio access in System Settings → Privacy & Security,
+then turn live bars off and back on.
+
+`native/notch_audio.m` matches the current player against committed settings.
+Local Spotify and Apple Music use their own output processes. YouTube Music
+requires a connected Bridge and an explicit `notchBrowser` choice (default null).
+Supported choices are Chrome, Brave, Edge, Firefox, Chromium, Arc, Vivaldi and
+Opera. The tap sees the selected browser's output, including shared tab audio.
+A reported competing tab in the automation context suspends measurement. Missing
+sources, remote Spotify Web API devices and unavailable audio leave the bars at
+rest. There is no system-wide fallback.
+
+A serial queue creates and disposes the tap and its private aggregate device.
+The existing five-second compact timer checks for process, output or stream
+changes. The audio callback filters stereo independently at 160, 700 and 3200 Hz,
+publishing only four 15 ms RMS peaks through atomics. AppKit reads them at 30 Hz
+with fast attack and slower decay. No samples enter Rust, settings or IPC.
+Expansion, pause, Reduce Motion, suspension and hiding the bars stop measurement.
+This remains independent of interruption detection and media polling.
 
 ## AppKit integration
 
@@ -90,9 +117,9 @@ player URL opening or a separate playlist owner.
 
 `Settings.notchEnabled` and `Settings.notchNowPlaying` default to true for new and
 legacy settings; `Settings.notchFullscreen` defaults to false.
-`QuickChange::Notch`, `QuickChange::NotchNowPlaying` and `QuickChange::NotchFullscreen` are
-presentation-only: no cancellation generation, gate reset or ownership reset;
-other unsaved main-window fields survive updates.
+All notch quick changes, including `NotchLiveAudio` and `NotchBrowser`, are
+presentation-only. They preserve cancellation generation, gate state, playback
+ownership and unrelated unsaved main-window fields.
 
 A visible compact indicator renews `ObserveCompact` every five seconds (12-second
 lease); hiding it clears that lease in the worker and removes the native timer.
@@ -126,6 +153,9 @@ opt-in/off without focus changes, top-edge hover at several synthetic display si
 and origins, explicit-collapse suppression, hover/exit hysteresis, hit testing,
 collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,
 suspension, Reduce Motion and teardown. It does not play music or change user settings.
+`tests/native-notch-audio.m` feeds synthetic tones and silence through the real
+analyzer and substitutes a fixture for device access in the host. Live TCC grants,
+protected media and device routing still require manual testing with a bundled app.
 The test briefly creates a fullscreen fixture. Physical display hot-plug, system sleep,
 actual pointer-device latency and simultaneous third-party notch overlays still need
 manual device acceptance. Do not run overlapping native GUI integration tests.

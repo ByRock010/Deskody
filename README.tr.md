@@ -69,7 +69,7 @@ Tarayıcı eklentisi tüm platformlarda diğer sekmelerin `audible` durumunu ve 
 ### Gerçek platform sınırları
 
 - Genel Wayland standardı, tüm uygulamalar için aktif pencere/URL okumaya izin vermez. Sway/Hyprland adaptörleri var; GNOME/KDE Wayland'da uygulama kuralları desteklenmez. Eklentiyle odaktaki tarayıcı kuralları kullanılabilir. XWayland verisi, tüm Wayland pencerelerini temsil ediyormuş gibi kullanılmaz.
-- macOS 14.2 ve üzeri sürümlerde Deskody, CoreAudio ile yerel uygulamaların ve tanıyabildiği Telefon/FaceTime süreçlerinin ses etkinliğini algılar. iPhone aramasının Mac’e ulaşması ve sesinin bir arama sürecinde görünmesi gerekir. Eşleşmiş Bridge oynayan tarayıcı sekmelerini bildirir. Bridge yoksa CoreAudio açık ama sessiz tarayıcı akışlarını da sayabilir. Ses örneği kaydedilmez.
+- macOS 14.2 ve üzeri sürümlerde Deskody, CoreAudio ile yerel uygulamaların ve tanıyabildiği Telefon/FaceTime süreçlerinin ses etkinliğini algılar. iPhone aramasının Mac’e ulaşması ve sesinin bir arama sürecinde görünmesi gerekir. Eşleşmiş Bridge oynayan tarayıcı sekmelerini bildirir. Bridge yoksa CoreAudio açık ama sessiz tarayıcı akışlarını da sayabilir. Kesinti algılama yalnızca etkinlik bilgisini kullanır. İsteğe bağlı canlı notch göstergesi ses seviyelerini ayrıca bellekte ölçer.
 - Linux'ta MPRIS dışındaki ham sistem sesi ölçülmez. Windows WASAPI kontrolü varsayılan multimedya çıkışını tarar; farklı çıkış cihazları üzerinden çalan MPRIS/GSMTC dışı sesler kaçabilir.
 - Eklentili YTM seçildiğinde yerel tarayıcı ses oturumları kendini kesmemesi için dışlanır; tarayıcı içi diğer ses için eklenti kullanılır. Aynı anda tek eşleştirilmiş tarayıcı profili desteklenir. Birden fazla YTM sekmesi varsa ilk seçilen/çalan sekme korunur.
 - Ses geçişinin süresi hedef değerdir. AppleScript, D-Bus, tarayıcı ve ağ gecikmeleri bunu uzatabilir. Sistem ana sesi değiştirilmez. Desteklenmeyen oynatıcılarda doğrudan play/pause uygulanır.
@@ -165,6 +165,18 @@ bir yerleşim, yumuşak açılma ve kademeli kapanma geçişi kullanır. Çentik
 ekranlarda üst ortada sanal çentik kullanılır. Varsa çentikli ekran seçilir; ekran
 bağlantısı değişince konum yeniden hesaplanır. Hareketi Azalt ayarına uyar;
 uyku/oturum askıya alınırken fare takibi durur.
+
+macOS 14.2 ve üzeri sürümlerde **Ayarlar → Deskody Notch → Çubukları müzikle eşleştir**
+seçeneğini açın. Dört çubuk soldan sağa baslardan tizlere kadar müziğe tepki verir.
+Spotify masaüstü uygulamasında veya Apple Music’te müzik başlatın ve macOS istediğinde
+sistem sesi izni verin. YouTube Music kullanıyorsanız **YouTube Music tarayıcısı**
+alanından Deskody Bridge ile eşleştirdiğiniz tarayıcıyı da seçin. Aynı tarayıcının
+diğer sekmelerinden gelen ses çubukları etkileyebilir.
+
+Bu özellik varsayılan olarak kapalıdır. Deskody sesi cihazda işler, mikrofonu
+kullanmaz, sesi kaydetmez veya başka bir yere göndermez. İzin yoksa veya ses
+alınamıyorsa çubuklar hareketsiz kalır. Spotify Web API cihazları desteklenmez.
+Seçeneği kapatarak önceki animasyona dönebilirsiniz.
 
 Notch, mevcut kurulumları güncelledikten sonra da varsayılan olarak yalnızca masaüstü
 Space’lerinde görünür. **Ayarlar → Deskody Notch → Tam ekran uygulamalarda göster**

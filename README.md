@@ -92,6 +92,17 @@ screens without a notch, it uses a virtual notch at the top center. It chooses o
 notched display when available and recalculates placement when displays change.
 Reduce Motion is respected; sleep/session suspension stops hover observation.
 
+On macOS 14.2 or later, turn on **Settings → Deskody Notch → Sync bars to music**
+to make the four bars respond to bass through treble. Start local Spotify or
+Apple Music playback and allow system audio access when macOS asks. For YouTube
+Music, also choose the browser paired with Deskody Bridge under **YouTube Music
+browser**. The browser shares audio across tabs, so other tabs can affect the bars.
+
+This option is off by default. Deskody processes levels locally without using the
+microphone, saving audio or sending it anywhere. Live bars settle when there is
+no signal, including when permission is unavailable. Spotify Web API devices are
+unsupported. Turn the option off to restore the original animation.
+
 By default, the notch appears only on desktop Spaces, including after upgrading an
 existing installation. Enable **Settings → Deskody Notch → Show in fullscreen apps**
 to also show it above fullscreen applications. This saves immediately without
@@ -133,7 +144,7 @@ The browser extension detects other audible tabs and YouTube Music playback on a
 ### Platform limits
 
 - Generic Wayland does not expose all active windows/URLs. Sway and Hyprland adapters are provided; application rules are unavailable on GNOME/KDE Wayland. Foreground browser rules can use the extension. XWayland data is not treated as a complete view of Wayland windows.
-- macOS 14.2+ uses CoreAudio activity for native apps and for the Phone/FaceTime audio Deskody can identify. The Mac needs to receive the iPhone call and expose its audio as a call process. A paired Bridge reports playing browser tabs independently of open pages. Without the Bridge, CoreAudio browser activity can include silent open streams. Deskody does not record audio.
+- macOS 14.2+ uses CoreAudio activity for native apps and for the Phone/FaceTime audio Deskody can identify. The Mac needs to receive the iPhone call and expose its audio as a call process. A paired Bridge reports playing browser tabs independently of open pages. Without the Bridge, CoreAudio browser activity can include silent open streams. Interruption detection reads activity flags only. The optional live notch bars measure audio separately in memory.
 - Linux does not meter raw non-MPRIS system audio. Windows WASAPI checks the default multimedia output; non-GSMTC audio on another device may be missed.
 - When the YTM extension player is selected, native browser audio sessions are excluded to avoid interrupting itself. The extension detects other audible browser tabs. One paired browser profile is supported at a time; with multiple YTM tabs, the first selected/playing one is retained.
 - Fade duration is a target, subject to AppleScript, D-Bus, browser and network latency. System master volume is never changed. Unsupported players receive direct play/pause.

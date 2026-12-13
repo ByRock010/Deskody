@@ -32,10 +32,28 @@ export interface Rule {
   matcher: Matcher;
   action: Action;
 }
+export const notchBrowsers = {
+  chrome: "Google Chrome",
+  brave: "Brave",
+  edge: "Microsoft Edge",
+  firefox: "Firefox",
+  chromium: "Chromium",
+  arc: "Arc",
+  vivaldi: "Vivaldi",
+  opera: "Opera",
+} as const;
+export type NotchChange =
+  | {
+      kind: "notch" | "notchNowPlaying" | "notchLiveAudio" | "notchFullscreen";
+      enabled: boolean;
+    }
+  | { kind: "notchBrowser"; browser: Settings["notchBrowser"] };
 export interface Settings {
   language: Language;
   notchEnabled: boolean;
   notchNowPlaying: boolean;
+  notchLiveAudio: boolean;
+  notchBrowser: keyof typeof notchBrowsers | null;
   notchFullscreen: boolean;
   version: number;
   enabled: boolean;

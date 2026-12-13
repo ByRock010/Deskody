@@ -217,3 +217,65 @@ test("fullscreen notch is opt-in, persists independently, and translates", async
   await expect(page.getByRole("alert")).toContainText("Disk full");
   await expect(translated).toBeChecked();
 });
+
+test("live notch bars require opt-in and visible compact controls", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const live = page.getByRole("switch", { name: "Sync bars to music" });
+  const compact = page.getByRole("switch", {
+    name: "Show now playing when collapsed",
+  });
+  await expect(live).not.toBeChecked();
+  const fade = page.locator('input[type="range"]').last();
+  await fade.fill("2100");
+  await live.click();
+  await expect(live).toBeChecked();
+  await expect(fade).toHaveValue("2100");
+  await compact.click();
+  await expect(live).toBeDisabled();
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(live).toBeChecked();
+  await expect(live).toBeDisabled();
+  await expect(fade).toHaveValue("600");
+  await compact.click();
+  await page.getByLabel("App language").selectOption("tr");
+  const translated = page.getByRole("switch", {
+    name: "Çubukları müzikle eşleştir",
+  });
+  await expect(translated).toBeChecked();
+  await translated.click();
+  await expect(translated).not.toBeChecked();
+});
+
+test("YouTube Music bars need an explicit saved browser choice", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("deskody-preview-v1")) {
+      localStorage.setItem(
+        "deskody-preview-v1",
+        JSON.stringify({
+          provider: "system",
+          targetPlayer: "browser:music.youtube.com",
+          browserBridge: true,
+        }),
+      );
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const browser = page.getByLabel("YouTube Music browser");
+  await expect(browser).toBeHidden();
+  await page.getByRole("switch", { name: "Sync bars to music" }).click();
+  await expect(browser).toHaveValue("");
+  await browser.selectOption("chrome");
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(browser).toHaveValue("chrome");
+  await page.getByLabel("App language").selectOption("tr");
+  await page.getByLabel("YouTube Music tarayıcısı").selectOption("");
+  await expect(page.getByLabel("YouTube Music tarayıcısı")).toHaveValue("");
+});

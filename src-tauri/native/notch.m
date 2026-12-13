@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #import "notch.h"
+#import "notch_audio.h"
 
 static NSString *dnText(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
 static NSString *dnL(NSDictionary *snapshot, NSString *key) {
@@ -123,6 +124,8 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) id globalMonitor;
 @property(strong) id localMonitor;
 @property(strong) NSTimer *compactTimer;
+@property(strong) NSTimer *audioTimer;
+@property(strong) DeskodyNotchAudio *audio;
 @property(strong) NSTimer *progressTimer;
 @property(strong) NSTimer *hoverTimer;
 @property(strong) NSTimer *spaceTimer;
@@ -219,8 +222,9 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.miniCover.wantsLayer = YES; self.miniCover.layer.cornerRadius = 5; self.miniCover.layer.masksToBounds = YES;
     [self.compact addSubview:self.miniCover];
     NSMutableArray *bars = [NSMutableArray new];
-    for (NSUInteger i=0; i<4; i++) {
+    for (NSUInteger i=0; i<DNBandCount; i++) {
         CALayer *bar = [CALayer layer]; bar.backgroundColor = [NSColor colorWithWhite:.9 alpha:1].CGColor;
+        bar.transform = CATransform3DMakeScale(1, .3, 1);
         bar.cornerRadius = 1.5; [self.compact.layer addSublayer:bar]; [bars addObject:bar];
     }
     self.bars = bars;
@@ -330,7 +334,11 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.glow.frame = self.openedRect;
     CGFloat miniSize = MIN(22, self.notchSize.height-8);
     self.miniCover.frame = NSMakeRect(center-self.notchSize.width/2-29, (self.notchSize.height-miniSize)/2, miniSize, miniSize);
-    for (NSUInteger i=0; i<self.bars.count; i++) self.bars[i].frame = CGRectMake(center+self.notchSize.width/2+9+i*4, self.notchSize.height/2-6, 2.5, 12);
+    // Frame depends on the current scale. Keep unscaled bounds stable across display changes.
+    for (NSUInteger i=0; i<self.bars.count; i++) {
+        self.bars[i].bounds = CGRectMake(0, 0, 2.5, 12);
+        self.bars[i].position = CGPointMake(center+self.notchSize.width/2+10.25+i*4, self.notchSize.height/2);
+    }
     self.collapse.frame = NSMakeRect(width-58, 3, 30, self.notchSize.height-5);
     self.open.frame = NSMakeRect(28, 3, 30, self.notchSize.height-5);
     [self setExpanded:NO animated:NO];
@@ -356,7 +364,10 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.compactTimer = [NSTimer timerWithTimeInterval:5 repeats:YES block:^(NSTimer *timer) {
         (void)timer;
         DeskodyNotchHost *host = weakSelf;
-        if (host.enabled && host.showNowPlaying && !host.suspended) host.callback("observeCompact", "", false);
+        if (host.enabled && host.showNowPlaying && !host.suspended) {
+            [host refreshAudio];
+            host.callback("observeCompact", "", false);
+        }
     }];
     self.compactTimer.tolerance = 1;
     [NSRunLoop.mainRunLoop addTimer:self.compactTimer forMode:NSRunLoopCommonModes];
@@ -396,7 +407,6 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
 }
 - (void)accessibilityChanged:(NSNotification *)notification {
     self.reducedMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    self.visualizing = NO; [self syncMedia];
     [self setExpanded:self.expanded animated:NO];
 }
 - (void)startInteraction {
@@ -425,8 +435,6 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [self.compactTimer invalidate]; self.compactTimer = nil;
     [self setExpanded:NO animated:NO];
     self.panel.ignoresMouseEvents = YES;
-    for (CALayer *bar in self.bars) [bar removeAllAnimations];
-    self.visualizing = NO;
 }
 - (NSPoint)localPoint:(NSPoint)global {
     return NSMakePoint(global.x-NSMinX(self.panel.frame), NSMaxY(self.panel.frame)-global.y);
@@ -669,19 +677,64 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     }
     self.miniCover.toolTip = self.titleLabel.stringValue;
     BOOL animate = playing && self.showNowPlaying && !self.expanded && !self.reducedMotion && self.enabled && !self.suspended && self.panel.visible && (self.showFullscreen || self.panel.onActiveSpace) && self.globalMonitor;
-    if (animate != self.visualizing) {
-        self.visualizing = animate;
-        for (NSUInteger i=0; i<self.bars.count; i++) {
-            CALayer *bar = self.bars[i]; [bar removeAllAnimations];
-            if (animate) {
+    BOOL live = [self.snapshot[@"settings"][@"notchLiveAudio"] isEqual:@YES];
+    NSString *source = animate && live ? dnAudioSource(self.snapshot[@"settings"], status) : nil;
+    [self syncBarsForSource:source decorative:animate && !live];
+    [self syncTimeline];
+}
+- (void)drawLevels:(DNLevels)levels {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (NSUInteger i = 0; i < DNBandCount; ++i) {
+        CGFloat scale = .3 + .85 * levels.band[i];
+        if (self.bars[i].transform.m22 != scale)
+            self.bars[i].transform = CATransform3DMakeScale(1, scale, 1);
+    }
+    [CATransaction commit];
+}
+- (void)syncBarsForSource:(NSString *)source decorative:(BOOL)decorative {
+    if (self.audio && ![source isEqual:self.audio.sourceBundle]) {
+        [self.audio stop]; self.audio = nil;
+        [self setAudioActive:NO];
+    }
+    if (decorative != self.visualizing) {
+        self.visualizing = decorative;
+        for (NSUInteger i = 0; i < self.bars.count; ++i) {
+            CALayer *bar = self.bars[i];
+            [bar removeAnimationForKey:@"playing"];
+            if (decorative) {
                 CAKeyframeAnimation *pulse = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
                 pulse.values = @[@.3, @.85, @.45, @1, @.3]; pulse.duration = .9+i*.13;
                 pulse.repeatCount = HUGE_VALF; pulse.beginTime = CACurrentMediaTime()+i*.1;
                 [bar addAnimation:pulse forKey:@"playing"];
-            } else bar.transform = CATransform3DMakeScale(1, .3, 1);
+            }
         }
     }
-    [self syncTimeline];
+    if (!source.length || self.audio) return;
+    self.audio = [[DeskodyNotchAudio alloc] initWithSourceBundle:source];
+    if (!self.audio) return;
+    [self refreshAudio];
+}
+- (void)refreshAudio {
+    __weak DeskodyNotchHost *weakSelf = self;
+    [self.audio refresh:^(BOOL active) {
+        [weakSelf setAudioActive:active];
+    }];
+}
+- (void)setAudioActive:(BOOL)active {
+    if (!active) {
+        [self.audioTimer invalidate]; self.audioTimer = nil;
+        [self drawLevels:(DNLevels){0}];
+        return;
+    }
+    if (self.audioTimer) return;
+    __weak DeskodyNotchHost *weakSelf = self;
+    self.audioTimer = [NSTimer timerWithTimeInterval:1.0/30 repeats:YES block:^(NSTimer *timer) {
+        (void)timer;
+        DeskodyNotchHost *host = weakSelf;
+        [host drawLevels:host.audio.levels];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.audioTimer forMode:NSRunLoopCommonModes];
 }
 - (void)applySnapshot:(NSDictionary *)snapshot {
     BOOL showNowPlaying = ![snapshot[@"settings"][@"notchNowPlaying"] isEqual:@NO];

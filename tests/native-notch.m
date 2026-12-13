@@ -1,4 +1,7 @@
+#import "native-notch-audio.m"
+#define DeskodyNotchAudio FixtureNotchAudio
 #import "../src-tauri/native/notch.m"
+#undef DeskodyNotchAudio
 #import <ApplicationServices/ApplicationServices.h>
 static void check(BOOL ok, NSString *message) {
     if (!ok) { fprintf(stderr, "FAIL: %s\n", message.UTF8String); exit(1); }
@@ -84,6 +87,7 @@ static NSPoint inside(void) {
 @end
 @implementation NotchTest
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    testBands();
     NSRect displays[] = { NSMakeRect(0,0,1280,800), NSMakeRect(0,0,1512,982), NSMakeRect(0,0,1728,1117),
         NSMakeRect(-1920,0,1920,1080), NSMakeRect(0,982,2560,1440), NSMakeRect(1512,-1200,3840,2160) };
     for (NSUInteger i=0; i<sizeof(displays)/sizeof(displays[0]); i++) {
@@ -152,11 +156,40 @@ static NSPoint inside(void) {
             check(notchHost.body.frame.origin.y > notchHost.notchSize.height, @"expanded media stays below camera safe area");
             checkCollapsedEdge();
             capture(@"/tmp/deskody-notch-compact.png");
+            check(!notchHost.audio && !notchHost.audioTimer, @"legacy settings never request audio access");
+            fixture[@"settings"][@"notchLiveAudio"] = @YES;
+            fixture[@"settings"][@"provider"] = @"system";
+            fixture[@"settings"][@"targetPlayer"] = @"browser:music.youtube.com";
+            fixture[@"settings"][@"browserBridge"] = @YES;
+            fixture[@"settings"][@"notchBrowser"] = @"chrome";
+            fixture[@"status"][@"bridgeConnected"] = @YES;
+            [notchHost applySnapshot:fixture];
+            if ([NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){14,2,0}]) {
+                FixtureNotchAudio *meter = notchHost.audio;
+                [notchHost.audioTimer fire];
+                check(meter && notchHost.audioTimer && ![notchHost.bars[0] animationForKey:@"playing"]
+                    && notchHost.bars[1].transform.m22 > notchHost.bars[0].transform.m22,
+                    @"live heights replace the decorative loop");
+                [notchHost syncMedia];
+                check(notchHost.audio == meter, @"repeated snapshots preserve the active meter");
+                notchHost.reducedMotion = YES;
+                [notchHost syncMedia];
+                check(meter.didStop && !notchHost.audioTimer && notchHost.bars[1].transform.m22 == .3,
+                    @"Reduce Motion disposes live audio and resets the bars");
+                notchHost.reducedMotion = NO;
+                [notchHost syncMedia];
+                fixture[@"status"][@"player"][@"playing"] = @NO;
+                [notchHost applySnapshot:fixture];
+                check(!notchHost.audio && !notchHost.audioTimer, @"pause stops capture and display updates");
+                fixture[@"status"][@"player"][@"playing"] = @YES;
+                [notchHost applySnapshot:fixture];
+            }
             move(NSMakePoint(NSMidX(notchHost.screen.frame),NSMaxY(notchHost.screen.frame)));
             check(!notchHost.expanded, @"hover delay prevents accidental expansion");
             break;
         }
         case 1: {
+            check(!notchHost.audio && !notchHost.audioTimer, @"expansion releases the compact meter");
             check(notchHost.expanded && notchHost.progressTimer && !notchHost.panel.ignoresMouseEvents, @"hover expands native controls without activation");
             move(inside());
             check(notchHost.seek.enabled && notchHost.next.enabled && notchHost.previous.enabled, @"media capabilities enable native controls");

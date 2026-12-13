@@ -46,6 +46,8 @@ export function defaultSettings(): Settings {
     language: "en",
     notchEnabled: true,
     notchNowPlaying: true,
+    notchLiveAudio: false,
+    notchBrowser: null,
     notchFullscreen: false,
     enabled: false,
     provider: "spotify",
@@ -244,6 +246,14 @@ export function mergeQuickChanges(
       previous.notchNowPlaying !== next.notchNowPlaying
         ? next.notchNowPlaying
         : draft.notchNowPlaying,
+    notchLiveAudio:
+      previous.notchLiveAudio !== next.notchLiveAudio
+        ? next.notchLiveAudio
+        : draft.notchLiveAudio,
+    notchBrowser:
+      previous.notchBrowser !== next.notchBrowser
+        ? next.notchBrowser
+        : draft.notchBrowser,
     notchFullscreen:
       previous.notchFullscreen !== next.notchFullscreen
         ? next.notchFullscreen
