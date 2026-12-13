@@ -1,4 +1,4 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   Settings,
@@ -6,6 +6,9 @@ import type {
   Permissions,
   InstalledApplication,
   TransportRequest,
+  SearchCover,
+  TrackResult,
+  TrackSource,
 } from "./types";
 import { defaultSettings } from "./settings";
 
@@ -84,6 +87,16 @@ export const api = {
   openMain: (): Promise<void> => invoke("open_main"),
   closePanel: (): Promise<void> => invoke("close_panel"),
   quit: (): Promise<void> => invoke("quit_app"),
+  searchTracks: (
+    source: TrackSource,
+    query: string,
+    onCover: (cover: SearchCover) => void,
+  ): Promise<TrackResult[]> =>
+    desktop
+      ? invoke("search_tracks", { source, query, covers: new Channel(onCover) })
+      : Promise.reject(
+          new Error("Şarkı aramak için Deskody masaüstü uygulamasını aç."),
+        ),
   applications: (): Promise<InstalledApplication[]> =>
     desktop
       ? invoke("list_applications")

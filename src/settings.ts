@@ -98,32 +98,41 @@ export function validateRule(rule: Rule): string | null {
       return t("Geçerli bir alan adı girin.");
     }
   }
-  if (rule.action.kind === "play" && rule.action.playlist) {
-    const uri = rule.action.playlist.trim();
-    try {
-      if (new URL(uri).hostname === "music.youtube.com") {
-        youtubeMusicUrl(uri);
-        return null;
-      }
-    } catch (error) {
-      if (uri.startsWith("https://music.youtube.com/"))
-        return String(error instanceof Error ? error.message : error);
+  if (
+    rule.action.kind === "play" &&
+    rule.action.trackLabel !== undefined &&
+    (!rule.action.playlist?.trim() || !validText(rule.action.trackLabel, 1024))
+  )
+    return t("Şarkı etiketi geçersiz.");
+  return rule.action.kind === "play" && rule.action.playlist
+    ? validateMusicLink(rule.action.playlist.trim())
+    : null;
+}
+
+export function validateMusicLink(uri: string): string | null {
+  try {
+    if (new URL(uri).hostname === "music.youtube.com") {
+      youtubeMusicUrl(uri);
+      return null;
     }
-    if (!/^spotify:(track|playlist|album):[a-zA-Z0-9]{22}$/.test(uri)) {
-      try {
-        const u = new URL(uri);
-        if (
-          u.protocol !== "https:" ||
-          u.hostname !== "open.spotify.com" ||
-          u.username ||
-          u.password ||
-          u.port ||
-          !/^\/(track|playlist|album)\/[a-zA-Z0-9]{22}\/?$/.test(u.pathname)
-        )
-          return t("Geçerli bir Spotify veya YouTube Music bağlantısı girin.");
-      } catch {
+  } catch (error) {
+    if (uri.startsWith("https://music.youtube.com/"))
+      return String(error instanceof Error ? error.message : error);
+  }
+  if (!/^spotify:(track|playlist|album):[a-zA-Z0-9]{22}$/.test(uri)) {
+    try {
+      const u = new URL(uri);
+      if (
+        u.protocol !== "https:" ||
+        u.hostname !== "open.spotify.com" ||
+        u.username ||
+        u.password ||
+        u.port ||
+        !/^\/(track|playlist|album)\/[a-zA-Z0-9]{22}\/?$/.test(u.pathname)
+      )
         return t("Geçerli bir Spotify veya YouTube Music bağlantısı girin.");
-      }
+    } catch {
+      return t("Geçerli bir Spotify veya YouTube Music bağlantısı girin.");
     }
   }
   return null;
@@ -174,7 +183,13 @@ export function parseImport(text: string): Rule[] {
       action:
         a.kind === "pause"
           ? { kind: "pause" }
-          : { kind: "play", playlist: a.playlist as string | null },
+          : {
+              kind: "play",
+              playlist: a.playlist as string | null,
+              ...(a.trackLabel !== undefined && {
+                trackLabel: a.trackLabel as string,
+              }),
+            },
     };
     const error = validateRule(rule);
     if (error) throw new Error(error);

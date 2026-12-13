@@ -1,6 +1,7 @@
 import MediaControls from "./MediaControls";
 import { t, useLanguage, setLanguage, activityMessage } from "./i18n";
 import { version as appVersion } from "../package.json";
+import { TrackPicker } from "./TrackPicker";
 import { ApplicationPicker } from "./ApplicationPicker";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -45,10 +46,11 @@ import {
   parseImport,
   targetsSpotify,
   validateRule,
+  validateMusicLink,
   matcherLabel,
   mergeQuickChanges,
 } from "./settings";
-import type { Rule, Settings, Snapshot } from "./types";
+import type { Rule, Settings, Snapshot, TrackSource } from "./types";
 
 type Page = "overview" | "rules" | "activity" | "settings";
 const navigation = [
@@ -301,9 +303,10 @@ export default function App() {
             {rule.action.kind === "pause"
               ? t("Müziği duraklat")
               : rule.action.playlist
-                ? rule.action.playlist.startsWith("https://music.youtube.com/")
-                  ? t("YouTube Music · şarkı / liste")
-                  : t("Spotify · şarkı / liste / albüm")
+                ? (rule.action.trackLabel ??
+                  (rule.action.playlist.startsWith("https://music.youtube.com/")
+                    ? t("YouTube Music · şarkı / liste")
+                    : t("Spotify · şarkı / liste / albüm")))
                 : t("Mevcut müziği çal")}
           </span>
         </button>
@@ -1467,7 +1470,13 @@ export default function App() {
       {editing && (
         <RuleEditor
           rule={editing}
-          spotify={targetsSpotify(draft)}
+          source={
+            targetsSpotify(draft)
+              ? "spotify"
+              : draft.targetPlayer === "browser:music.youtube.com"
+                ? "youtubeMusic"
+                : null
+          }
           busy={busy}
           lastApp={status.lastContext}
           onClose={() => setEditing(null)}
@@ -1500,7 +1509,7 @@ export default function App() {
 
 function RuleEditor({
   rule,
-  spotify,
+  source,
   busy,
   lastApp,
   onClose,
@@ -1508,7 +1517,7 @@ function RuleEditor({
   onDelete,
 }: {
   rule: Rule;
-  spotify: boolean;
+  source: TrackSource | null;
   busy: boolean;
   lastApp?: Snapshot["status"]["context"] | null;
   onClose: () => void;
@@ -1518,6 +1527,12 @@ function RuleEditor({
   const [value, setValue] = useState(rule);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const linkDetails = useRef<HTMLDetailsElement>(null);
+  const savedSource =
+    value.action.kind === "play" &&
+    value.action.playlist?.startsWith("https://music.youtube.com/")
+      ? "youtubeMusic"
+      : "spotify";
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
@@ -1534,11 +1549,20 @@ function RuleEditor({
           : { ...value.matcher, value: value.matcher.value.trim() },
       action:
         value.action.kind === "play"
-          ? { kind: "play", playlist: value.action.playlist?.trim() || null }
+          ? { ...value.action, playlist: value.action.playlist?.trim() || null }
           : value.action,
     };
     const issue = validateRule(next);
     if (issue) {
+      if (
+        next.action.kind === "play" &&
+        next.action.playlist &&
+        validateMusicLink(next.action.playlist) === issue &&
+        linkDetails.current
+      ) {
+        linkDetails.current.open = true;
+        linkDetails.current.querySelector("input")?.focus();
+      }
       setError(issue);
       return;
     }
@@ -1687,30 +1711,74 @@ function RuleEditor({
             </select>
           </label>
           {value.action.kind === "play" && (
-            <label className="field">
-              {" "}
-              {t("Müzik bağlantısı")}{" "}
-              <span className="optional">{t("isteğe bağlı")}</span>
-              <input
-                placeholder={t("Boş bırak: mevcut müziği devam ettir")}
-                value={value.action.playlist ?? ""}
-                onChange={(e) =>
-                  setValue({
-                    ...value,
-                    action: { kind: "play", playlist: e.target.value || null },
-                  })
-                }
-              />
-              <small>
-                {spotify
-                  ? t(
-                      "Spotify şarkı, liste, albüm veya YouTube Music şarkı, liste, radyo, mix bağlantısı yapıştır. Bağlantı seçili müzik kaynağıyla eşleştiğinde kullanılır.",
-                    )
-                  : t(
-                      "YouTube Music şarkı, liste, radyo veya mix bağlantısı yapıştır. Ayarlar’da YouTube Music kaynağı ve güncel tarayıcı eklentisi seçili olmalı. Spotify bağlantıları da kaydedilebilir.",
-                    )}
-              </small>
-            </label>
+            <>
+              {source && (
+                <TrackPicker
+                  key={source}
+                  source={source}
+                  selected={
+                    source === savedSource ? value.action.trackLabel : undefined
+                  }
+                  onSelect={(track) => {
+                    if (linkDetails.current) linkDetails.current.open = false;
+                    setValue({
+                      ...value,
+                      action: track
+                        ? {
+                            kind: "play",
+                            playlist: track.url,
+                            trackLabel: [track.title, track.artist]
+                              .filter(Boolean)
+                              .join(" · "),
+                          }
+                        : { kind: "play", playlist: null },
+                    });
+                    setError("");
+                  }}
+                />
+              )}
+              {value.action.trackLabel && source !== savedSource && (
+                <p className="application-hint">
+                  {value.action.trackLabel} ·{" "}
+                  {t("Bu şarkı başka bir müzik kaynağına ait.")}
+                </p>
+              )}
+              <details className="application-manual" ref={linkDetails}>
+                <summary>
+                  {value.action.playlist?.trim()
+                    ? t("Bağlantıyı düzenle")
+                    : t("Bağlantı yapıştır")}
+                </summary>
+                <label className="field">
+                  {" "}
+                  {t("Müzik bağlantısı")}{" "}
+                  <span className="optional">{t("isteğe bağlı")}</span>
+                  <input
+                    placeholder={t("Boş bırak: mevcut müziği devam ettir")}
+                    value={value.action.playlist ?? ""}
+                    onChange={(e) => {
+                      setError("");
+                      setValue({
+                        ...value,
+                        action: {
+                          kind: "play",
+                          playlist: e.target.value || null,
+                        },
+                      });
+                    }}
+                  />
+                  <small>
+                    {source === "spotify"
+                      ? t(
+                          "Spotify şarkı, liste, albüm veya YouTube Music şarkı, liste, radyo, mix bağlantısı yapıştır. Bağlantı seçili müzik kaynağıyla eşleştiğinde kullanılır.",
+                        )
+                      : t(
+                          "YouTube Music şarkı, liste, radyo veya mix bağlantısı yapıştır. Ayarlar’da YouTube Music kaynağı ve güncel tarayıcı eklentisi seçili olmalı. Spotify bağlantıları da kaydedilebilir.",
+                        )}
+                  </small>
+                </label>
+              </details>
+            </>
           )}
           <label className="field">
             {" "}

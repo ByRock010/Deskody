@@ -1020,6 +1020,7 @@ mod tests {
         };
         settings.rules.truncate(1);
         settings.rules[0].action = Action::Play {
+            track_label: None,
             playlist: Some("spotify:playlist:1234567890123456789012".into()),
         };
         let harness = Harness::new(settings);
@@ -1121,6 +1122,7 @@ mod tests {
         settings.rules.truncate(1);
         settings.rules[0].name = "Özel çalışma listem".into();
         settings.rules[0].action = Action::Play {
+            track_label: None,
             playlist: Some("spotify:playlist:1234567890123456789012".into()),
         };
         let harness = Harness::new(settings);
@@ -1228,6 +1230,7 @@ mod tests {
         };
         settings.rules.truncate(2);
         settings.rules[0].action = Action::Play {
+            track_label: None,
             playlist: Some("spotify:playlist:1234567890123456789012".into()),
         };
         let rule = settings.rules[0].id.clone();
@@ -1371,6 +1374,7 @@ mod tests {
         };
         settings.rules.truncate(1);
         settings.rules[0].action = Action::Play {
+            track_label: None,
             playlist: Some("spotify:playlist:1234567890123456789012".into()),
         };
         let harness = Harness::new(settings);
@@ -1385,7 +1389,10 @@ mod tests {
         harness.service.save(next.clone()).await.unwrap();
         harness.wait(|s| s.settings == next && harness.input.lock().unwrap().calls.len() == 2);
         assert_eq!(harness.input.lock().unwrap().calls.last().unwrap(), "pause");
-        next.rules[0].action = Action::Play { playlist: None };
+        next.rules[0].action = Action::Play {
+            playlist: None,
+            track_label: None,
+        };
         harness.service.save(next.clone()).await.unwrap();
         harness.wait(|s| s.settings == next && harness.input.lock().unwrap().calls.len() == 3);
         assert_eq!(
@@ -1409,6 +1416,7 @@ mod tests {
         let target =
             "https://music.youtube.com/watch?v=LkoXilp7FPY&list=PLDRwTTP8arJ9NSwCujKB7dYA_2fVCNnDg";
         settings.rules[0].action = Action::Play {
+            track_label: None,
             playlist: Some(target.into()),
         };
         let harness = Harness::new(settings);

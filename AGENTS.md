@@ -32,6 +32,7 @@ If documentation conflicts with code, investigate and correct it rather than cop
 | React entry | [src/main.tsx](src/main.tsx): main app or `?panel=tray` |
 | Main interface | [src/App.tsx](src/App.tsx): overview, rule editor, settings, activity |
 | Application picker | [src/ApplicationPicker.tsx](src/ApplicationPicker.tsx); native discovery in [src-tauri/src/applications.rs](src-tauri/src/applications.rs) |
+| Song picker | [src/TrackPicker.tsx](src/TrackPicker.tsx), [src-tauri/src/search.rs](src-tauri/src/search.rs) and the Spotify adapters |
 | Windows/Linux quick panel | [src/TrayPanel.tsx](src/TrayPanel.tsx), [src/tray.css](src/tray.css) |
 | Shared media UI | [src/MediaControls.tsx](src/MediaControls.tsx), [src/media.css](src/media.css): cover, timeline, targeted transport in main/tray |
 | Artwork | [src-tauri/src/artwork.rs](src-tauri/src/artwork.rs): bounded CDN allowlist/cache; Windows thumbnails are local data URIs |
@@ -69,6 +70,7 @@ The worker publishes `Snapshot { settings, status, permissions, players }` throu
 The native macOS menu invokes the same service and receives a private JSON snapshot with translations.
 
 - Keep Rust serde contracts, TypeScript types, IPC callers and fixtures aligned. Register new commands in `desktop.rs`; do not grant broad shell/filesystem capabilities to the frontend.
+- `search_tracks` is a read-only exception to the command queue. Check the requested source against committed settings, run bounded searches off the worker, discard stale UI results and never start playback. macOS uses the running Spotify CLI, Web API mode uses the existing OAuth connection, and YouTube Music uses its unofficial public song catalogue without browser cookies. Stream validated search covers separately via the per-request `covers` IPC channel, keyed by track URL. Keep them out of settings and the playback artwork queue. Only the validated `playlist` target drives playback. Optional `Action::Play.trackLabel` is display data cleared on manual link edits.
 - The serial worker owns native handles and media decisions. Avoid blocking OS/network work in React or on the AppKit main thread; AppKit UI work belongs on the main thread. Native deployment-version guards use `NSProcessInfo`; Clang `@available` can introduce runtime helpers missing from the final Rust link.
 - Quick changes operate on **current committed settings**, not an old full snapshot. Publish committed state before acknowledging a successful save. Preserve unrelated dirty forms in the main window.
 - Settings writes are validated and atomic. Do not silently replace corrupt configs or erase users' rules to fix a migration.
@@ -131,6 +133,7 @@ Use `CARGO_NET_OFFLINE=true` only when dependencies are already cached. If brows
 | Rules/fades/URL validation | `npm run test:rust`; shared corpora in `tests/fixtures/`; frontend validation tests |
 | Media controls | `src/MediaControls.test.ts`, `tests/tray.spec.ts`, `tests/extension.spec.ts`; Rust transport/artwork tests; native menu tests |
 | Browser extension/YTM | `npm run extension:build`; `tests/extension.spec.ts`; real account/PWA acceptance when applicable |
+| Song search | Rust search/config tests, `tests/app.spec.ts`. Optional read-only live checks via `npm run test:rust -- search::tests::live_ -- --ignored` need network access and a signed-in running Spotify on macOS. |
 | macOS Spotify | Rust Spotify tests; `python3 scripts/test-native-spotify.py` |
 | OS adapters/build config | Full desktop Clippy/build for affected OS; cross-checks are useful but do not prove runtime behavior |
 

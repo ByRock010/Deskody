@@ -1,3 +1,13 @@
+# Rule song search — 2026-12-13
+
+- Follow-up UI change on the same date: the manual link field starts collapsed, closes on song selection and reopens on invalid link submission. The 28 unit tests and 17 app/language Playwright tests passed. Rebuilt the macOS app, backed up the previous installation and verified the installed signature, binary equality, single running instance and unchanged settings and pairing files.
+
+- On macOS, the production search functions returned matching title and artist for a public example query using the running Spotify desktop CLI and the anonymous YouTube Music catalogue. Both produced links accepted for the selected source. The live checks also downloaded and validated the first cover from each service. Reproduce with `npm run test:rust -- search::tests::live_ -- --ignored`. These checks issue no playback commands.
+- `npm run check` passed with 28 unit tests. The 71 offline Rust tests, desktop Clippy, Rustfmt, native Spotify resolver test and 28 Playwright app/language/tray tests passed. UI tests simulate catalogue responses at the IPC boundary and cover stale results, keyboard and mouse selection, persistence, error recovery and manual replacement. The picker tests use generated PNG fixtures to check early, delayed and stale cover delivery, unchanged row height and no saved image data. A broken image leaves the fallback icon and selection usable.
+- Built the local ad-hoc signed macOS app. No real playback test. Spotify Web API response parsing used fixtures. No Windows or Linux runtime test.
+
+---
+
 # Version preparation — 0.1.15 / 2026-11-18
 
 - App metadata aligned to **0.1.15** in `package.json`, both root package-lock entries, the Deskody Cargo package/lock entry and `tauri.conf.json`. The UI derives its version from the package. Deskody Bridge remains independently versioned at **0.1.9**.

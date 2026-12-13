@@ -91,10 +91,19 @@ pub fn validate(settings: &Settings) -> Result<()> {
             }
         }
         if let Action::Play {
-            playlist: Some(uri),
+            playlist,
+            track_label,
         } = &rule.action
         {
-            media_uri(uri)?;
+            if let Some(uri) = playlist {
+                media_uri(uri)?;
+            }
+            if track_label
+                .as_ref()
+                .is_some_and(|label| playlist.is_none() || !valid_text(label, 1024))
+            {
+                return Err(err("Şarkı etiketi geçersiz."));
+            }
         }
     }
     Ok(())
@@ -367,6 +376,7 @@ mod tests {
             );
             let mut settings = Settings::default();
             settings.rules[0].action = Action::Play {
+                track_label: None,
                 playlist: Some(uri.into()),
             };
             validate(&settings).unwrap();
@@ -409,6 +419,7 @@ mod tests {
             );
             let mut settings = Settings::default();
             settings.rules[0].action = Action::Play {
+                track_label: None,
                 playlist: Some(input.into()),
             };
             store.save(&settings).unwrap();
@@ -421,6 +432,28 @@ mod tests {
         for input in corpus["invalid"].as_array().unwrap() {
             assert!(spotify_uri(input.as_str().unwrap()).is_err(), "{input}");
         }
+    }
+    #[test]
+    fn song_label_is_optional_bounded_and_saved_with_its_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let mut settings = Settings::default();
+        let action = |track_label: &str| Action::Play {
+            playlist: Some("https://music.youtube.com/watch?v=abcdefghijk".into()),
+            track_label: Some(track_label.into()),
+        };
+        settings.rules[0].action = action("Şarkı · Artist");
+        store.save(&settings).unwrap();
+        let saved = serde_json::to_value(store.load().unwrap()).unwrap();
+        assert_eq!(saved["rules"][0]["action"]["trackLabel"], "Şarkı · Artist");
+        assert!(saved["rules"][1]["action"].get("trackLabel").is_none());
+        settings.rules[0].action = action(&"x".repeat(1025));
+        assert!(validate(&settings).is_err());
+        settings.rules[0].action = Action::Play {
+            playlist: None,
+            track_label: Some("Unknown".into()),
+        };
+        assert!(validate(&settings).is_err());
     }
     #[test]
     fn settings_roundtrip_and_corrupt_file_is_preserved() {

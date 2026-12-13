@@ -11,6 +11,7 @@ pub mod model;
 pub mod platform;
 pub mod process;
 pub mod runtime;
+pub mod search;
 pub mod spotify;
 #[cfg(target_os = "macos")]
 pub mod spotify_desktop;

@@ -11,9 +11,7 @@ unsafe extern "C" {
     fn mo_free(pointer: *mut c_char);
 }
 
-pub fn play(uri: &str) -> Result<()> {
-    // Validate before running any command, even when called outside the engine.
-    let uri = spotify_uri(uri)?;
+fn cli_path() -> Result<String> {
     let mut pointer = std::ptr::null_mut();
     let code = unsafe { mo_spotify_cli_path(&mut pointer) };
     match code {
@@ -22,11 +20,34 @@ pub fn play(uri: &str) -> Result<()> {
         -43 => return Err(err("Spotify’ın bu sürümünde arka plan kontrol aracı yok. Spotify masaüstü uygulamasını güncelleyip yeniden açın.")),
         _ => return Err(err(format!("Spotify arka plan kontrol aracı bulunamadı ({code})"))),
     }
-    let path = unsafe {
+    unsafe {
         let path = CStr::from_ptr(pointer).to_str().map(str::to_owned);
         mo_free(pointer);
-        path.map_err(|_| err("Spotify uygulama yolu okunamadı"))?
-    };
+        path.map_err(|_| err("Spotify uygulama yolu okunamadı"))
+    }
+}
+
+pub fn search(query: &str) -> Result<String> {
+    // Never interpret a search term as a CLI flag.
+    if query.starts_with('-') {
+        return Err(err("Spotify araması kısa çizgiyle başlayamaz."));
+    }
+    process::run(
+        &cli_path()?,
+        &[
+            "search", query, "--type", "track", "--limit", "8", "--format", "json",
+        ],
+        Duration::from_secs(6),
+    )
+    .map_err(|_| {
+        err("Spotify’da arama yapılamadı. Spotify’ı güncelleyip giriş yaptığından emin ol.")
+    })
+}
+
+pub fn play(uri: &str) -> Result<()> {
+    // Validate before running any command, even when called outside the engine.
+    let uri = spotify_uri(uri)?;
+    let path = cli_path()?;
     play_with(&uri, |args| {
         process::run(&path, args, Duration::from_secs(4))
             .map_err(|e| err(format!("Spotify arka plan komutu başarısız: {e}")))

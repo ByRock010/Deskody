@@ -29,7 +29,7 @@ Yalnızca arayüzü görmek için `npm run dev`. Web önizlemesi müzik kontrol 
 
 1. Spotify masaüstü uygulamasını açıp bir parça seçin.
 2. **Ayarlar → Sistem izinleri** bölümünden macOS Erişilebilirlik iznini verin. Spotify/tarayıcı erişiminde macOS Automation onayını tamamlayın. İzin değişince **Yenile** düğmesini kullanın. macOS bazen uygulamanın yeniden açılmasını ister.
-3. **Kurallarım** bölümünde uygulama veya dosya bağlamını, eylemi ve isteğe bağlı müzik bağlantısını seçin. **Kuralı uygula** doğrudan kaydeder ve çalışan motora iletir. Kural anahtarları ve silme işlemi de doğrudan kaydedilir. Genel ayarlar ve içe aktarma için **Değişiklikleri kaydet** kullanılır.
+3. **Kurallarım** bölümünde uygulama veya dosya bağlamını, eylemi ve isteğe bağlı olarak şarkıyı veya müzik bağlantısını seçin. **Kuralı uygula** doğrudan kaydeder ve çalışan motora iletir. Kural anahtarları ve silme işlemi de doğrudan kaydedilir. Genel ayarlar ve içe aktarma için **Değişiklikleri kaydet** kullanılır.
 4. **Genel bakış** ekranındaki otomasyonu açın. Varsayılan olarak kapalıdır.
 
 Boş liste alanı mevcut müziği devam ettirir. PDF, VS Code, Terminal, Xcode ve Windows Terminal kuralları hazır gelir; kendi listelerinizi eşleştirin. Kural uygulama alanında yerel uygulama adı veya tam uygulama kimliği kullanabilirsiniz.
@@ -39,6 +39,17 @@ Otomasyon açıkken **Ayarlar → Otomasyon davranışı → Başka medya çalar
 macOS'taki `Code` / `com.microsoft.VSCode`, Windows'taki `Code.exe` ve Linux'taki `code`, `Visual Studio Code` koşuluyla eşleşir. **Kural durumu** alanı son çalışma uygulamasını, kimliğini, dosya/sekme bilgisini, kontrol edilen oynatıcıyı ve son kural olayını gösterir. Düzenleyicide **Son algılanan uygulamayı kullan** ile kesin uygulama kimliğini alabilirsiniz. Bu tanılama verileri yalnızca bellekte tutulur.
 
 **Müzik bağlantısı** alanı Spotify şarkı/liste/albüm ve YouTube Music şarkı/liste/radyo/mix bağlantılarını kabul eder. **Diğer oynatıcılar** listesinden Spotify seçilirse de Spotify liste komutları uygulanır; YouTube Music veya Apple Music seçiliyken Spotify bağlantıları korunur ve mevcut müzik kontrol edilir. Otomasyon yalnızca seçili oynatıcıya komut verir; Spotify kapalıyken açık YouTube Music'e kendiliğinden geçmez.
+
+### Kural için şarkı arama
+
+**Ayarlar** bölümünde Spotify veya YouTube Music’i müzik kaynağı olarak kaydedin. Masaüstü uygulamasında kuralı açıp **Müziği çal** seçeneğini seçin. **Şarkı ara** alanına şarkı veya sanatçı adından en az iki karakter yazın. Şarkı ve sanatçı adları hemen görünür. Albüm kapakları ayrıca yüklenir. Kapak bulunamazsa müzik simgesi görünür. Bir sonuca tıklayın ya da ↑/↓ ve Enter ile seçin. Şarkı seçtiğinizde bağlantı alanı kapalı kalır ve çalan müzik değişmez. **Kuralı uygula** ile bağlantı ve şarkı bilgileri kaydedilir.
+
+Şarkıyı bulamazsanız veya bir çalma listesi kullanmak isterseniz aramanın altındaki **Bağlantı yapıştır** bölümünü açın. Bağlantı varsa **Bağlantıyı düzenle** seçeneğini kullanın. Bölümü kapattığınızda bağlantı korunur.
+
+- **Spotify** araması macOS’ta açık ve oturum açılmış Spotify uygulamasını kullanır. Spotify Web API etkinse bağlı hesabı kullanır. Windows ve Linux’ta şarkı aramak için bu bağlantı gerekir.
+- **YouTube Music** araması herkese açık katalogda çerez kullanmadan yapılır. Sonuçlar kişisel kitaplığınızdan farklı olabilir. Bu resmî olmayan arayüz değişebilir. Oynatma için eşleştirilmiş Deskody Bridge ve açık bir YouTube Music sekmesi veya PWA gerekir.
+
+Yazmaya kısa bir ara verdiğinizde Deskody arama metnini seçili servise iletir. Arama geçmişi tutmaz. Bağlantıyı elle değiştirirseniz şarkı etiketi kaldırılır.
 
 ## Platform yetenekleri
 
@@ -115,7 +126,7 @@ Mevcut tek uygulamalı kurallar aynen okunur. Çoklu seçimde 1–64 uygulama sa
 
 Uygulama ve tarayıcı eklentisi en az 0.1.4 olmalı. Eklentiyi yüklediğiniz dizinin dosyaları güncellendikten sonra `chrome://extensions` üzerindeki **Yeniden yükle** düğmesine basın; açık YouTube Music sekmesini/PWA penceresini de yenileyin. Eşleştirme anahtarı değişmez. İngilizce Chrome arayüzünde düğme **Reload** olarak görünür; macOS dilini veya Apple Events JavaScript ayarını değiştirmek gerekmez. Eski sürüm sesi sıfırda bırakmışsa YouTube Music sesini bir kez istediğiniz seviyeye getirin; yeni sürüm bu seviyeyi korur.
 
-**Ayarlar → Diğer oynatıcılar → YouTube Music** seçin. Kural düzenleyicisindeki **Müzik bağlantısı** alanına aşağıdakilerden birini yapıştırıp **Kuralı uygula** düğmesine basın:
+**Ayarlar → Diğer oynatıcılar → YouTube Music** seçin. Kural düzenleyicisinde **Bağlantı yapıştır** veya **Bağlantıyı düzenle** bölümünü açın. Aşağıdaki örneklerden birini yapıştırıp **Kuralı uygula** düğmesine basın:
 
 - Şarkı ve liste: `https://music.youtube.com/watch?v=LkoXilp7FPY&list=PLDRwTTP8arJ9NSwCujKB7dYA_2fVCNnDg`
 - Yalnızca şarkı: `https://music.youtube.com/watch?v=LkoXilp7FPY`
@@ -244,7 +255,7 @@ Gerçek Spotify/Apple Music hesapları, macOS TCC izinleri ve fiziksel Windows/L
 
 Varsayılan yol işletim sisteminin uygulama ayar dizinidir (`dev.musicoptimizer.desktop`). `DESKODY_CONFIG_DIR` ortam değişkeniyle ayrı bir ayar dizini seçilebilir; testlerde kullanıcı ayarlarını etkilemeden çalıştırmak içindir. OAuth token'ları bu override'dan bağımsız olarak sistem güvenli deposundadır.
 
-Ayarlar geçici dosya + fsync + atomik değiştirme ile kaydedilir. Bozuk veya bilinmeyen sürümlü ayarlar otomatik olarak silinmez; otomasyon kapalı başlar ve hata görünür. Kullanıcı kaydettiğinde dosya yenilenir. En fazla 100 kural kabul edilir. Son 40 etkinlik yalnızca bellektedir; aktif pencere başlığı ve temizlenmiş URL diske yazılmaz. Medya kontrolleri veya kompakt notch görünürken Deskody, izin verilen Spotify/YouTube kapak CDN’lerinden görsel isteyebilir. İndirmeler boyut ve süreyle sınırlıdır, yönlendirme izlemez ve yalnızca bellekte önbelleğe alınır. Görsel sağlayıcı normal ağ metadatasını görebilir; kurallar ve aktif uygulama/tarayıcı bağlamı bu isteklere eklenmez. İsteğe bağlı Spotify Web API ayrıca kimliği doğrulanmış istekler yapar.
+Ayarlar geçici dosya + fsync + atomik değiştirme ile kaydedilir. Bozuk veya bilinmeyen sürümlü ayarlar otomatik olarak silinmez; otomasyon kapalı başlar ve hata görünür. Kullanıcı kaydettiğinde dosya yenilenir. En fazla 100 kural kabul edilir. Son 40 etkinlik yalnızca bellektedir; aktif pencere başlığı ve temizlenmiş URL diske yazılmaz. Şarkı arama sonuçları, medya kontrolleri veya kompakt notch görünürken Deskody, izin verilen Spotify/YouTube kapak CDN’lerinden görsel isteyebilir. İndirmeler boyut ve süreyle sınırlıdır, yönlendirme izlemez ve yalnızca bellekte önbelleğe alınır. Görsel sağlayıcı normal ağ metadatasını görebilir; kurallar ve aktif uygulama/tarayıcı bağlamı bu isteklere eklenmez. İsteğe bağlı Spotify Web API ayrıca kimliği doğrulanmış istekler yapar.
 
 
 ### macOS sistem menüsü (0.1.9)

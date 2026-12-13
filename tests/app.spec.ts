@@ -4,6 +4,7 @@ const { version } = JSON.parse(
 );
 import { test, expect } from "@playwright/test";
 import { defaultSettings } from "../src/settings";
+import type { SearchCover } from "../src/types";
 
 // Existing Turkish users keep their chosen language and their own rule names.
 test.beforeEach(async ({ page }) => {
@@ -58,6 +59,8 @@ test("playlist remains editable with another source and persists on Apply", asyn
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   const dialog = page.getByRole("dialog");
   const input = dialog.getByLabel("Müzik bağlantısı", { exact: false });
+  await expect(input).toBeHidden();
+  await dialog.getByText("Bağlantı yapıştır", { exact: true }).click();
   await expect(input).toBeEditable();
   await input.fill(
     "https://open.spotify.com/playlist/1234567890123456789012?si=test",
@@ -70,6 +73,8 @@ test("playlist remains editable with another source and persists on Apply", asyn
   await page.reload();
   await page.getByRole("button", { name: "Kurallarım" }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
+  await expect(input).toBeHidden();
+  await dialog.getByText("Bağlantıyı düzenle", { exact: true }).click();
   await expect(input).toHaveValue(
     "https://open.spotify.com/playlist/1234567890123456789012?si=test",
   );
@@ -106,7 +111,18 @@ test("Spotify shared track link saves and survives reopening the rule", async ({
   await page.getByRole("button", { name: "Kurallarım" }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Müzik bağlantısı", { exact: false }).fill(link);
+  const input = dialog.getByLabel("Müzik bağlantısı");
+  await expect(input).toBeHidden();
+  await dialog.getByText("Bağlantı yapıştır", { exact: true }).press("Enter");
+  await input.fill("invalid");
+  await dialog.getByText("Bağlantıyı düzenle", { exact: true }).click();
+  await expect(input).toBeHidden();
+  await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(input).toBeFocused();
+  await input.fill(link);
+  await dialog.getByText("Bağlantıyı düzenle", { exact: true }).click();
+  await expect(input).toBeHidden();
   await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
@@ -170,6 +186,7 @@ test("the user's YouTube Music watch-plus-playlist link is accepted and persiste
   const dialog = page.getByRole("dialog");
   const url =
     "https://music.youtube.com/watch?v=LkoXilp7FPY&list=PLDRwTTP8arJ9NSwCujKB7dYA_2fVCNnDg";
+  await dialog.getByText("Bağlantı yapıştır", { exact: true }).click();
   await dialog.getByLabel("Müzik bağlantısı", { exact: false }).fill(url);
   await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
   await expect(dialog).toHaveCount(0);
@@ -210,6 +227,7 @@ test("search and select multiple installed apps, persist, edit and retain missin
   await expect(
     dialog.getByRole("button", { name: "Visual Studio Code seçimini kaldır" }),
   ).toBeVisible();
+  await dialog.getByText("Bağlantı yapıştır", { exact: true }).click();
   await dialog
     .getByLabel("Müzik bağlantısı", { exact: false })
     .fill("https://music.youtube.com/watch?v=LkoXilp7FPY");
@@ -241,4 +259,205 @@ test("search and select multiple installed apps, persist, edit and retain missin
     "com.microsoft.VSCode",
   ]);
   expect(stored.action.playlist).toContain("LkoXilp7FPY");
+});
+
+test("Spotify search ignores late results and saves just the selected track and label", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const path = "/src/bridge.ts";
+    const { api } = await import(path);
+    const cover = (sky: string, sun: string) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 80;
+      const ctx = canvas.getContext("2d")!;
+      const gradient = ctx.createLinearGradient(0, 0, 0, 80);
+      gradient.addColorStop(0, sky);
+      gradient.addColorStop(1, sun);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 80, 80);
+      ctx.fillStyle = sun;
+      ctx.beginPath();
+      ctx.arc(40, 36, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#192330";
+      for (let x = 0; x < 80; x += 4)
+        ctx.fillRect(x, 47 + Math.sin(x) * 9, 4, 50);
+      return canvas.toDataURL();
+    };
+    const first = "https://open.spotify.com/track/1234567890123456789012";
+    const second = "https://open.spotify.com/track/abcdefghijklmnopqrstuv";
+    api.searchTracks = async (
+      source: string,
+      query: string,
+      onCover: (event: SearchCover) => void,
+    ) => {
+      if (source !== "spotify") throw new Error("Wrong source");
+      if (query === "old")
+        return new Promise((resolve) => {
+          Object.assign(window, {
+            finishOld: () => {
+              onCover({
+                urls: [second],
+                artwork: "data:image/png;base64,invalid",
+              });
+              resolve([{ title: "Old", artist: "Old", url: "old" }]);
+            },
+          });
+        });
+      // Covers can arrive on either side of the search response.
+      onCover({ urls: [second], artwork: cover("#281942", "#ffa264") });
+      Object.assign(window, {
+        finishCover: () =>
+          onCover({ urls: [first], artwork: cover("#10204f", "#64e1ec") }),
+      });
+      return [
+        {
+          title: "Midnight",
+          artist: "City Lights",
+          url: first,
+        },
+        {
+          title: "Midnight (Live)",
+          artist: "Ayarlar",
+          url: second,
+        },
+      ];
+    };
+  });
+  const open = async () => {
+    await page.getByRole("button", { name: "Kurallarım" }).click();
+    await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
+  };
+  await open();
+  const dialog = page.getByRole("dialog");
+  const search = dialog.getByRole("combobox", {
+    name: "Şarkı veya sanatçı ara",
+  });
+  const link = dialog.getByLabel("Müzik bağlantısı");
+  await expect(link).toBeHidden();
+  await search.fill("old");
+  await page.waitForFunction(() => "finishOld" in window);
+  await search.fill("midnight");
+  await expect(dialog.getByRole("listbox").getByRole("option")).toHaveCount(2);
+  const rows = dialog.getByRole("listbox").getByRole("option");
+  await expect(rows.first().locator("img")).toHaveCount(0);
+  const initialHeight = await rows.first().evaluate((el) => el.clientHeight);
+  expect(initialHeight).toBeLessThanOrEqual(60);
+  await page.evaluate(() => {
+    (window as any).finishOld();
+    (window as any).finishCover();
+  });
+  for (const row of [rows.first(), rows.last()]) {
+    await expect(row.locator("img")).toHaveJSProperty("naturalWidth", 80);
+    await expect(row.locator("img")).toBeVisible();
+  }
+  expect(await rows.first().evaluate((el) => el.clientHeight)).toBe(
+    initialHeight,
+  );
+  await search.press("ArrowDown");
+  await search.press("ArrowDown");
+  await expect(
+    dialog.getByRole("option", { selected: true, name: /Midnight/ }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/song-search.png" });
+  await search.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect(link).toBeHidden();
+  await expect(link).toHaveValue(
+    "https://open.spotify.com/track/abcdefghijklmnopqrstuv",
+  );
+  await expect(search).toHaveValue("");
+  await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(
+    await page.evaluate(() => localStorage.getItem("deskody-preview-v1")),
+  ).not.toContain("data:image");
+  await page.reload();
+  await open();
+  await expect(dialog.getByText("Midnight (Live) · Ayarlar")).toBeVisible();
+  await dialog
+    .getByRole("button", { name: /Midnight .*seçimini kaldır/ })
+    .click();
+  await expect(link).toHaveValue("");
+  await search.fill("test");
+  await expect(dialog.getByRole("status")).toContainText(
+    "masaüstü uygulamasını aç",
+  );
+  await search.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(search).toHaveValue("");
+  await dialog.getByLabel("Müzik ne yapsın?").selectOption("pause");
+  await expect(search).toHaveCount(0);
+});
+
+test("YouTube Music search uses the selected service, supports retry and manual replacement", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const path = "/src/bridge.ts";
+    const { api } = await import(path);
+    let retry = false;
+    api.searchTracks = async (
+      source: string,
+      query: string,
+      onCover: (event: SearchCover) => void,
+    ) => {
+      if (source !== "youtubeMusic") throw new Error("Wrong source");
+      if (query === "empty") return [];
+      if (!retry) {
+        retry = true;
+        throw new Error("Şarkı araması tamamlanamadı.");
+      }
+      onCover({
+        urls: ["https://music.youtube.com/watch?v=abcdefghijk"],
+        artwork: "data:image/png;base64,broken",
+      });
+      return [
+        {
+          title: "Bir Şarkı",
+          artist: "Bir Sanatçı",
+          url: "https://music.youtube.com/watch?v=abcdefghijk",
+        },
+      ];
+    };
+  });
+  await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
+  await page.getByRole("button", { name: "Diğer oynatıcılar" }).click();
+  await page
+    .getByLabel("Kontrol edilecek oynatıcı")
+    .selectOption("browser:music.youtube.com");
+  await page.getByRole("button", { name: "Değişiklikleri kaydet" }).click();
+  await page.getByLabel("Uygulama dili").selectOption("en");
+  await page.getByRole("button", { name: /^My rules/ }).click();
+  await page.getByRole("button", { name: "Edit Ders çalışma" }).click();
+  const dialog = page.getByRole("dialog");
+  const search = dialog.getByLabel("Search for a song or artist");
+  const link = dialog.getByLabel("Music link");
+  const original = "https://music.youtube.com/watch?v=ZYXWVUTSRQP";
+  await search.fill("empty");
+  await expect(dialog.getByRole("status")).toContainText("No songs found");
+  await expect(link).toBeHidden();
+  await dialog.getByText("Paste a link", { exact: true }).click();
+  await link.fill(original);
+  await search.fill("şarkı");
+  await expect(dialog.getByRole("status")).toContainText("Could not complete");
+  await expect(link).toHaveValue(original);
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  const song = dialog.getByRole("option", { name: /Bir Şarkı/ });
+  await expect(song.locator("img")).toHaveJSProperty("hidden", true);
+  await expect(song.locator("svg")).toBeVisible();
+  await song.click();
+  await expect(link).toBeHidden();
+  await expect(link).toHaveValue(
+    "https://music.youtube.com/watch?v=abcdefghijk",
+  );
+  await expect(dialog.getByText("Bir Şarkı · Bir Sanatçı")).toBeVisible();
+  await dialog.getByText("Edit link", { exact: true }).click();
+  await link.fill(original);
+  await expect(dialog.getByText("Bir Şarkı · Bir Sanatçı")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Apply rule" }).click();
+  await expect(dialog).toHaveCount(0);
 });

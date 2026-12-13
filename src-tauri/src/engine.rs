@@ -149,7 +149,7 @@ pub fn evaluate_rules(settings: &Settings, context: &Context) -> Decision {
                 reason: rule.name.clone(),
                 rule_id: Some(rule.id.clone()),
             },
-            Action::Play { playlist } => Decision::Play {
+            Action::Play { playlist, .. } => Decision::Play {
                 rule_id: rule.id.clone(),
                 name: rule.name.clone(),
                 playlist: playlist
@@ -230,7 +230,10 @@ mod tests {
                         aliases: vec![],
                     },
                 ]),
-                action: Action::Play { playlist: None },
+                action: Action::Play {
+                    playlist: None,
+                    track_label: None,
+                },
             }],
             ..Settings::default()
         };
@@ -389,6 +392,7 @@ mod tests {
         let mut s = settings();
         s.provider = Provider::System;
         s.rules[0].action = Action::Play {
+            track_label: None,
             playlist: Some("spotify:playlist:1234567890123456789012".into()),
         };
         crate::config::validate(&s).unwrap();
@@ -451,6 +455,7 @@ mod tests {
         let uri = "spotify:playlist:1234567890123456789012";
         s.rules.truncate(1);
         s.rules[0].action = Action::Play {
+            track_label: None,
             playlist: Some(uri.into()),
         };
         for id in [

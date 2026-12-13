@@ -11,8 +11,19 @@ export type Matcher =
       value: string;
     }
   | { kind: "apps"; value: InstalledApplication[] };
+export type TrackSource = "spotify" | "youtubeMusic";
+export interface SearchCover {
+  urls: string[];
+  artwork: string;
+}
+export interface TrackResult {
+  title: string;
+  artist: string;
+  url: string;
+}
 export type Action =
-  { kind: "pause" } | { kind: "play"; playlist: string | null };
+  | { kind: "pause" }
+  | { kind: "play"; playlist: string | null; trackLabel?: string };
 export interface Rule {
   id: string;
   name: string;

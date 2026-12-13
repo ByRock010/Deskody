@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     collections::VecDeque,
     io::Read,
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -44,6 +44,58 @@ pub fn data_uri(bytes: &[u8]) -> Option<String> {
     };
     Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
+
+// Called only by background threads. Share the connection pool and apply the
+// same redirect, size and file-type checks to player art and search covers.
+fn download(url: &str, limit: usize) -> Option<String> {
+    static CLIENT: OnceLock<Option<reqwest::blocking::Client>> = OnceLock::new();
+    if !allowed_url(url) {
+        return None;
+    }
+    let client = CLIENT
+        .get_or_init(|| {
+            reqwest::blocking::Client::builder()
+                .timeout(Duration::from_secs(4))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .ok()
+        })
+        .as_ref()?;
+    let response = client.get(url).send().ok()?;
+    if !response.status().is_success()
+        || response.content_length().is_some_and(|n| n > limit as u64)
+    {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    response
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > limit {
+        return None;
+    }
+    data_uri(&bytes)
+}
+
+// Keep catalogue traffic out of the player's queue and cache.
+pub fn search_cover(url: &str) -> Option<String> {
+    static COVERS: Mutex<Entries> = Mutex::new(VecDeque::new());
+    {
+        let mut entries = COVERS.lock().ok()?;
+        entries.retain(|(_, at, _)| at.elapsed() < Duration::from_secs(300));
+        if let Some(entry) = entries.iter().find(|e| e.0 == url) {
+            return entry.2.clone();
+        }
+    }
+    let image = download(url, 256 * 1024);
+    let mut entries = COVERS.lock().ok()?;
+    if entries.len() >= 24 {
+        entries.pop_front();
+    }
+    entries.push_back((url.into(), Instant::now(), image.clone()));
+    image
+}
 type Entries = VecDeque<(String, Instant, Option<String>)>;
 pub struct ArtworkCache {
     requests: mpsc::SyncSender<String>,
@@ -60,33 +112,8 @@ impl ArtworkCache {
         let entries = Arc::new(Mutex::new(Entries::new()));
         let output = entries.clone();
         std::thread::spawn(move || {
-            let client = reqwest::blocking::Client::builder()
-                .timeout(Duration::from_secs(4))
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .ok();
             while let Ok(url) = receiver.recv() {
-                let image = (|| {
-                    let response = client
-                        .as_ref()?
-                        .get(&url)
-                        .send()
-                        .ok()?
-                        .error_for_status()
-                        .ok()?;
-                    if response
-                        .content_length()
-                        .is_some_and(|n| n > MAX_BYTES as u64)
-                    {
-                        return None;
-                    }
-                    let mut bytes = Vec::new();
-                    response
-                        .take((MAX_BYTES + 1) as u64)
-                        .read_to_end(&mut bytes)
-                        .ok()?;
-                    data_uri(&bytes)
-                })();
+                let image = download(&url, MAX_BYTES);
                 if let Ok(mut cache) = output.lock() {
                     if let Some(entry) = cache.iter_mut().find(|e| e.0 == url) {
                         entry.2 = image;

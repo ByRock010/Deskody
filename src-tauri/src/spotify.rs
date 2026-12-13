@@ -229,6 +229,9 @@ fn open_browser(url: &str) -> Result<()> {
 
 pub struct WithSpotify {
     pub native: Box<dyn Platform>,
+    web: WebApi,
+}
+struct WebApi {
     client: Option<Client>,
     tokens: Option<Tokens>,
     client_id: String,
@@ -236,10 +239,9 @@ pub struct WithSpotify {
     retry_after: Instant,
     cached: Option<(Instant, Vec<Player>)>,
 }
-impl WithSpotify {
-    pub fn new(native: Box<dyn Platform>) -> Self {
+impl WebApi {
+    fn new() -> Self {
         Self {
-            native,
             client: None,
             tokens: None,
             client_id: String::new(),
@@ -287,6 +289,8 @@ impl WithSpotify {
                 .map_err(network)?;
             let tokens = token_response(response, Some(refresh))?;
             store(&self.client_id, &tokens)?;
+            // A second client (search or playback) must pick up a rotated refresh token.
+            self.revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
             self.tokens = Some(tokens);
         }
         Ok(self
@@ -352,7 +356,9 @@ impl WithSpotify {
         if code == 204 {
             Ok(None)
         } else {
-            response.json().map(Some).map_err(network)
+            serde_json::from_reader(std::io::BufReader::new(response.take(2 * 1024 * 1024)))
+                .map(Some)
+                .map_err(|_| err("Spotify ağına bağlanılamadı veya yanıt geçersiz; bağlantınızı kontrol edin"))
         }
     }
     fn web_players(&mut self, settings: &Settings) -> Result<Vec<Player>> {
@@ -449,6 +455,41 @@ impl WithSpotify {
         self.cached = Some((Instant::now(), players.clone()));
         Ok(players)
     }
+}
+
+// Independent of the automation worker and its player cache. Keep Retry-After
+// across searches without keeping another copy of credentials between requests.
+pub fn search(id: &str, query: &str) -> Result<serde_json::Value> {
+    static RETRY: Mutex<Option<Instant>> = Mutex::new(None);
+    check_client_id(id)?;
+    let mut web = WebApi::new();
+    web.client_id = id.into();
+    let params = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([("type", "track"), ("limit", "8"), ("q", query)])
+        .finish();
+    if let Some(until) = *RETRY
+        .lock()
+        .map_err(|_| err("Şarkı araması tamamlanamadı."))?
+    {
+        web.retry_after = until;
+    }
+    let result = web.request(reqwest::Method::GET, &format!("search?{params}"), None);
+    if web.retry_after > Instant::now() {
+        let mut retry = RETRY
+            .lock()
+            .map_err(|_| err("Şarkı araması tamamlanamadı."))?;
+        *retry = (*retry).max(Some(web.retry_after));
+    }
+    result?.ok_or_else(|| err("Şarkı araması tamamlanamadı."))
+}
+
+impl WithSpotify {
+    pub fn new(native: Box<dyn Platform>) -> Self {
+        Self {
+            native,
+            web: WebApi::new(),
+        }
+    }
     fn device(player: &str) -> Result<&str> {
         player
             .strip_prefix("spotify:web:")
@@ -475,7 +516,7 @@ impl Platform for WithSpotify {
         if settings.provider != Provider::Spotify || !settings.spotify_web {
             return self.native.players(settings);
         }
-        let mut players = self.web_players(settings)?;
+        let mut players = self.web.web_players(settings)?;
         players.extend(
             self.native
                 .players(settings)
@@ -491,31 +532,31 @@ impl Platform for WithSpotify {
         }
         let id = Self::device(player)?;
         let body = playback_body(uri)?;
-        self.request(
+        self.web.request(
             reqwest::Method::PUT,
             &format!("me/player/play?device_id={id}"),
             body,
         )?;
-        self.cached = None;
+        self.web.cached = None;
         Ok(())
     }
     fn pause(&mut self, player: &str) -> Result<()> {
         if !player.starts_with("spotify:web:") {
             return self.native.pause(player);
         }
-        self.request(
+        self.web.request(
             reqwest::Method::PUT,
             &format!("me/player/pause?device_id={}", Self::device(player)?),
             None,
         )?;
-        self.cached = None;
+        self.web.cached = None;
         Ok(())
     }
     fn volume(&mut self, player: &str, value: f64) -> Result<()> {
         if !player.starts_with("spotify:web:") {
             return self.native.volume(player, value);
         }
-        self.request(
+        self.web.request(
             reqwest::Method::PUT,
             &format!(
                 "me/player/volume?device_id={}&volume_percent={}",
@@ -524,7 +565,7 @@ impl Platform for WithSpotify {
             ),
             None,
         )?;
-        self.cached = None;
+        self.web.cached = None;
         Ok(())
     }
     fn transport(&mut self, player: &str, action: &TransportAction) -> Result<()> {
@@ -543,6 +584,7 @@ impl Platform for WithSpotify {
             ),
             TransportAction::Seek { position, track_id } => {
                 let state = self
+                    .web
                     .request(reqwest::Method::GET, "me/player", None)?
                     .unwrap_or_default();
                 if state["item"]["uri"].as_str() != Some(track_id)
@@ -559,8 +601,8 @@ impl Platform for WithSpotify {
                 )
             }
         };
-        self.request(method, &path, None)?;
-        self.cached = None;
+        self.web.request(method, &path, None)?;
+        self.web.cached = None;
         Ok(())
     }
     fn media_key(&mut self) -> Result<()> {

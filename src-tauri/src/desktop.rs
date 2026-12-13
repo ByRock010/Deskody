@@ -318,6 +318,71 @@ fn toggle_panel(app: &tauri::AppHandle, rect: Option<tauri::Rect>) -> tauri::Res
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+struct SearchCover {
+    urls: Vec<String>,
+    artwork: String,
+}
+
+#[tauri::command]
+async fn search_tracks(
+    covers: tauri::ipc::Channel<SearchCover>,
+    source: crate::search::Source,
+    query: String,
+    service: State<'_, Service>,
+) -> Result<Vec<crate::search::Track>, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LATEST: AtomicU64 = AtomicU64::new(0);
+    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let permit = SLOTS
+        .try_acquire()
+        .map_err(|_| "Arama devam ediyor. Biraz sonra tekrar dene.")?;
+    let settings = service.get().map_err(|e| e.to_string())?.settings;
+    let generation = LATEST.fetch_add(1, Ordering::Relaxed) + 1;
+    let tracks = tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        crate::search::search(&settings, source, &query)
+    })
+    .await
+    .map_err(|_| "Şarkı araması tamamlanamadı.")?
+    .map_err(|e| e.to_string())?;
+
+    // Return text immediately. Albums shared by several results need one download.
+    let mut seen = std::collections::HashSet::new();
+    for image in tracks.iter().filter_map(|t| t.cover.as_ref()) {
+        if !seen.insert(image) {
+            continue;
+        }
+        let urls = tracks
+            .iter()
+            .filter(|t| t.cover.as_ref() == Some(image))
+            .map(|t| t.url.clone())
+            .collect();
+        let image = image.clone();
+        let channel = covers.clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(permit) = DOWNLOADS.acquire().await else {
+                return;
+            };
+            if generation != LATEST.load(Ordering::Relaxed) {
+                return;
+            }
+            tauri::async_runtime::spawn_blocking(move || {
+                let _permit = permit;
+                if let Some(artwork) = crate::artwork::search_cover(&image) {
+                    if generation == LATEST.load(Ordering::Relaxed) {
+                        let _ = channel.send(SearchCover { urls, artwork });
+                    }
+                }
+            })
+            .await
+            .ok();
+        });
+    }
+    Ok(tracks)
+}
+
 #[tauri::command]
 async fn list_applications() -> Result<Vec<crate::model::InstalledApplication>, String> {
     tauri::async_runtime::spawn_blocking(crate::applications::list)
@@ -412,6 +477,7 @@ pub fn run() {
             quit_app,
             get_snapshot,
             list_applications,
+            search_tracks,
             save_settings,
             request_permission,
             media_action,

@@ -62,7 +62,16 @@ pub enum Matcher {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Action {
     Pause,
-    Play { playlist: Option<String> },
+    Play {
+        playlist: Option<String>,
+        /// Display only. Playback and rule decisions always use the validated target.
+        #[serde(
+            default,
+            rename = "trackLabel",
+            skip_serializing_if = "Option::is_none"
+        )]
+        track_label: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -152,7 +161,10 @@ impl Default for Settings {
                 enabled: true,
                 priority: 50,
                 matcher: Matcher::App(app.into()),
-                action: Action::Play { playlist: None },
+                action: Action::Play {
+                    playlist: None,
+                    track_label: None,
+                },
             });
         }
         rules.push(Rule {
@@ -161,7 +173,10 @@ impl Default for Settings {
             enabled: true,
             priority: 60,
             matcher: Matcher::FileExtension("pdf".into()),
-            action: Action::Play { playlist: None },
+            action: Action::Play {
+                playlist: None,
+                track_label: None,
+            },
         });
         Self {
             version: 1,

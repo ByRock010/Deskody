@@ -29,7 +29,7 @@ Use `npm run dev` for a browser-only UI preview. The preview cannot control musi
 
 1. Open the Spotify desktop app, sign in and select a track, or set up YouTube Music using the browser extension below.
 2. Open **Settings → System permissions** and grant macOS Accessibility access. Approve Automation requests for the selected player/browser. Refresh after changing permissions; macOS may require restarting Deskody.
-3. In **My rules**, choose the applications or document/browser condition, action and optional music link. **Apply rule** saves immediately. Rule switches and deletion also save immediately; general settings and imported rules use **Save changes**.
+3. In **My rules**, choose the applications or document/browser condition, action and optional song or music link. **Apply rule** saves immediately. Rule switches and deletion also save immediately; general settings and imported rules use **Save changes**.
 4. Enable automation in **Overview** or the menu bar. It is off by default.
 
 An empty music link resumes the selected player's current music. Starter rules cover PDF documents, VS Code, Terminal, Xcode and Windows Terminal. Match your own playlists to these rules or create new ones.
@@ -39,6 +39,17 @@ With automation on, **Settings → Automation behavior → Pause when other medi
 **Music link** accepts Spotify tracks, playlists and albums, plus YouTube Music songs, playlists, radio and mixes. Links are only used with their matching music source. Deskody controls the selected player; it does not silently switch to YouTube Music when Spotify is closed.
 
 The rule status area shows the latest work application, its identifier, document/tab details, controlled player and last rule event. This diagnostic context stays in memory. VS Code aliases such as `Code`, `Code.exe` and `com.microsoft.VSCode` are recognized.
+
+### Find a song for a rule
+
+Save Spotify or YouTube Music as your source in **Settings**. In the desktop rule editor, select **Play music** and type at least two characters of a song or artist name in **Search songs**. Results show the title and artist immediately. Album covers load separately, with a music icon for unavailable images. Click a result or use ↑/↓ and Enter. Selecting a song keeps the link field collapsed and leaves playback unchanged. **Apply rule** saves the link and song label.
+
+If you can’t find a song or want to use a playlist, expand **Paste a link** below the search box. For a rule that already has a link, choose **Edit link**. Collapsing the field keeps its value.
+
+- **Spotify** uses the running, signed-in Spotify app on macOS. With Spotify Web API enabled it uses your connected account instead. Windows and Linux require that connection for song search.
+- **YouTube Music** searches the public catalogue without cookies. Results can differ from your personalized library. This unofficial interface may change. Playback still needs the paired Deskody Bridge and an open YouTube Music tab or PWA.
+
+After a short typing pause Deskody sends the query to the selected service. It keeps no search history. Editing the link manually clears the song label.
 
 ### Select multiple applications
 
@@ -163,7 +174,7 @@ npm run extension:build
 - Enable and save **Browser bridge** in Deskody. Reveal the pairing key and copy it into the extension options.
 - Refresh `music.youtube.com`, manually play once, then choose **Other players → YouTube Music · browser extension** in Deskody.
 
-Paste a YouTube Music link into a rule, for example:
+In the rule editor, expand **Paste a link** or **Edit link** to enter a YouTube Music link. Supported examples include
 
 ```text
 https://music.youtube.com/watch?v=LkoXilp7FPY&list=PLDRwTTP8arJ9NSwCujKB7dYA_2fVCNnDg
@@ -268,6 +279,6 @@ Real accounts, macOS TCC permissions and physical Windows/Linux desktop sessions
 
 Settings use the OS application configuration directory under `dev.musicoptimizer.desktop`. `DESKODY_CONFIG_DIR` selects a separate directory for testing; legacy `MUSIC_OPTIMIZER_CONFIG_DIR` remains supported with lower precedence. OAuth credentials are stored separately in the OS credential store.
 
-Writes use a temporary file, fsync and atomic replacement. Corrupt or unknown-version settings are not silently deleted: automation starts disabled with an error, and saving replaces the file. Up to 100 rules are accepted. Only the latest 40 activity events are kept in memory; active window titles and sanitized URLs are not written to disk. While media controls or the compact notch are visible, Deskody may request album artwork from allowlisted Spotify/YouTube artwork CDNs. Downloads have a size/time limit, follow no redirects and are cached only in memory. These requests expose the usual network metadata to the artwork provider; rules and active-app/browser context are not included. Optional Spotify Web API makes its own authenticated requests.
+Writes use a temporary file, fsync and atomic replacement. Corrupt or unknown-version settings are not silently deleted: automation starts disabled with an error, and saving replaces the file. Up to 100 rules are accepted. Only the latest 40 activity events are kept in memory; active window titles and sanitized URLs are not written to disk. When showing song search results, media controls or the compact notch, Deskody may request album artwork from allowlisted Spotify/YouTube artwork CDNs. Downloads have a size/time limit, follow no redirects and are cached only in memory. These requests expose the usual network metadata to the artwork provider; rules and active-app/browser context are not included. Optional Spotify Web API makes its own authenticated requests.
 
 The app is **Deskody**, the extension **Deskody Bridge**, the macOS bundle `Deskody.app` and executable `deskody`. The displayed version comes directly from `package.json`. Legacy bundle identifiers, configuration paths, Spotify keyring service, Firefox extension ID and internal bridge events are intentionally retained so existing permissions, settings and pairing survive updates.

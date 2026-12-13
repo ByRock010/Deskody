@@ -168,3 +168,18 @@ describe("multiple application rules", () => {
       ).toThrow();
   });
 });
+
+it("preserves bounded display labels for selected songs on import", () => {
+  const rule = defaultSettings().rules[0];
+  const action = {
+    kind: "play" as const,
+    playlist: "https://music.youtube.com/watch?v=abcdefghijk",
+    trackLabel: "Şarkı · Artist",
+  };
+  const parse = (a: unknown) =>
+    parseImport(JSON.stringify([{ ...rule, action: a }]));
+  expect(parse(action)[0].action).toEqual(action);
+  expect(() => parse({ ...action, playlist: null })).toThrow();
+  for (const trackLabel of [false, "x".repeat(1025), "a\nb"])
+    expect(() => parse({ ...action, trackLabel })).toThrow();
+});
