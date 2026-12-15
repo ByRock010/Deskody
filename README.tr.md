@@ -4,6 +4,12 @@
 
 Tauri v2 + Rust + React/TypeScript ile geliştirilmiş, macOS öncelikli menü çubuğu uygulaması. Aktif uygulama, dosya ve tarayıcı bağlamından müzik kuralları üretir. Pencereyi kapatmak uygulamayı gizler; menü çubuğundaki **Çıkış** tamamen kapatır.
 
+## macOS için indir
+
+Apple Silicon ve Intel Mac’ler için [Deskody 0.1.18 Universal DMG](https://github.com/ByRock010/Deskody/releases/download/v0.1.18/Deskody_macOS_universal.dmg) dosyasını indirin. DMG’yi açın, **Deskody** simgesini **Uygulamalar** klasörüne sürükleyin ve oradan çalıştırın. macOS ilk açılışı engellerse [Apple’ın noter onayı olmayan uygulamalar için açılış adımlarını](https://support.apple.com/tr-tr/102445) izleyin.
+
+YouTube Music için isteğe bağlı [Chromium tarayıcıları için Deskody Bridge 0.1.9 ZIP](https://github.com/ByRock010/Deskody/releases/download/v0.1.18/Deskody-Bridge-0.1.9-Chromium.zip) dosyasını indirin. ZIP’i açın, **Deskody Bridge** klasörünü tarayıcının eklenti yöneticisinden yükleyin ve [eşleştirme adımlarını](#tarayıcı-eklentisi) izleyin.
+
 ## Dil
 
 Deskody ilk açılışta **İngilizce** başlar. **Settings → Language → App language** bölümünden **Türkçe** seçebilirsiniz. Türkçe arayüzde bu alan **Ayarlar → Dil → Uygulama dili** olarak görünür.

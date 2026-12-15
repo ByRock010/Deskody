@@ -4,6 +4,12 @@
 
 Music that follows your focus. Deskody is a macOS-first menu bar app built with Tauri v2, Rust and React/TypeScript, with Windows and Linux adapters. It follows your active application, document or browser tab and applies your music rules. Closing the main window keeps Deskody running; **Quit** in the menu bar exits it.
 
+## Download for macOS
+
+Download [Deskody 0.1.18 for macOS (Universal DMG)](https://github.com/ByRock010/Deskody/releases/download/v0.1.18/Deskody_macOS_universal.dmg). Open it, drag **Deskody** into **Applications**, then launch it from there. The build supports Apple Silicon and Intel Macs. If macOS blocks the first launch, follow [Apple’s steps for opening an app that hasn’t been notarized](https://support.apple.com/en-us/102445).
+
+For YouTube Music, download the optional [Deskody Bridge 0.1.9 ZIP for Chromium browsers](https://github.com/ByRock010/Deskody/releases/download/v0.1.18/Deskody-Bridge-0.1.9-Chromium.zip). Extract it and load the **Deskody Bridge** folder in your browser’s extension manager, then follow the [pairing instructions](#browser-extension-and-youtube-music).
+
 ## Language
 
 Deskody starts in **English** by default, independently of the operating system language. Choose **Settings → Language → App language → Türkçe** to use Turkish. In Turkish, the same setting is **Ayarlar → Dil → Uygulama dili**.
