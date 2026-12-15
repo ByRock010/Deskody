@@ -9,7 +9,13 @@ fn main() {
             .flag("-fobjc-arc")
             .flag("-mmacosx-version-min=12.0")
             .compile("deskody_native");
-        for framework in ["Cocoa", "ApplicationServices", "CoreAudio", "QuartzCore"] {
+        for framework in [
+            "Cocoa",
+            "ApplicationServices",
+            "CoreAudio",
+            "ImageIO",
+            "QuartzCore",
+        ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         println!("cargo:rerun-if-changed=native/macos.m");

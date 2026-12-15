@@ -83,7 +83,10 @@ rule and flow control. Move away to collapse it; returning during the short clos
 grace keeps it open. After pressing collapse, move away and return to reopen.
 Using it leaves your current application and Space in place.
 
-The compact state shows a cover and playback indicator alongside the camera by default.
+The compact state shows a cover and seven thin playback bars alongside the camera.
+When tracks change, both notch views keep the previous cover visible briefly while
+artwork loads, then crossfade to the new one. The compact bars change color with the
+cover. If artwork stays unavailable, the notch fades to a music note and neutral bars.
 Turn off **Show now playing when collapsed** in Settings → Deskody Notch to hide
 these wings; hovering still opens the controls. These preferences save immediately
 and survive restarts. The expanded layout is compact, with a gently damped opening
@@ -93,22 +96,23 @@ notched display when available and recalculates placement when displays change.
 Reduce Motion is respected; sleep/session suspension stops hover observation.
 
 On macOS 14.2 or later, turn on **Settings → Deskody Notch → Sync bars to music**
-to make the four bars respond to bass through treble. Start local Spotify or
-Apple Music playback and allow system audio access when macOS asks. For YouTube
+to make the thin bars respond to bass through treble, including quieter sounds.
+Start local Spotify or Apple Music playback and allow system audio access when macOS asks. For YouTube
 Music, also choose the browser paired with Deskody Bridge under **YouTube Music
 browser**. The browser shares audio across tabs, so other tabs can affect the bars.
 
 This option is off by default. Deskody processes levels locally without using the
 microphone, saving audio or sending it anywhere. Live bars settle when there is
 no signal, including when permission is unavailable. Spotify Web API devices are
-unsupported. Turn the option off to restore the original animation.
+unsupported. Turn the option off to return to the decorative animation.
 
 By default, the notch appears only on desktop Spaces, including after upgrading an
-existing installation. Enable **Settings → Deskody Notch → Show in fullscreen apps**
-to also show it above fullscreen applications. This saves immediately without
-interrupting playback. When enabled, Space changes retain the notch's stationary
-surface and open/collapsed state. Seeking previews the time while dragging and keeps
-the requested position while the player confirms it.
+existing installation. Switching Spaces preserves its open or collapsed state.
+Enable **Settings → Deskody Notch → Show in fullscreen apps**
+to keep it visible in fullscreen Spaces and fixed during the Spaces swipe animation
+on supported macOS versions. This saves immediately without interrupting playback.
+Seeking previews the time while dragging and keeps the requested position while the
+player confirms it.
 
 Enable or disable it in **Settings → Deskody Notch** or **Show notch** in the menu
 bar menu. The preference saves immediately and survives restarts. Spotify and

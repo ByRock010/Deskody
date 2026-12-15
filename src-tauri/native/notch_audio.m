@@ -5,13 +5,16 @@
 #include <stdatomic.h>
 #include <math.h>
 
-// Three two-pole Butterworth crossovers. Split at 700 Hz, then split each half
-// again. Keep channels independent so opposite-phase stereo doesn't disappear.
+// A tree of two-pole Butterworth crossovers. Keep channels independent so
+// opposite-phase stereo doesn't disappear.
+enum { DNSplitCount = DNBandCount - 1 };
+// Leaves in frequency order. The last branch stays wide to cover the treble.
+static const int dnBandLeaves[DNBandCount] = {7, 8, 9, 10, 11, 12, 6};
 typedef struct { float g, gain; } DNCrossover;
 typedef struct { float s1, s2; } DNFilter;
 typedef struct {
-    DNCrossover split[3];
-    DNFilter state[2][3];
+    DNCrossover split[DNSplitCount];
+    DNFilter state[2][DNSplitCount];
     float power[DNBandCount];
     UInt32 frames, window;
     _Atomic(float) peak[DNBandCount];
@@ -19,16 +22,18 @@ typedef struct {
 } DNAnalyzer;
 
 static void dnConfigure(DNAnalyzer *a, double rate) {
-    const double cutoffs[] = {700, 160, 3200};
-    for (int i = 0; i < 3; ++i) {
+    // Breadth-first order: split the spectrum in half, then split each child.
+    const double cutoffs[DNSplitCount] = {900, 190, 3800, 85, 410, 1850};
+    for (int i = 0; i < DNSplitCount; ++i) {
         float g = tan(M_PI * cutoffs[i] / rate);
         a->split[i] = (DNCrossover){g, 1 / (1 + g * (g + M_SQRT2))};
     }
-    a->window = round(rate * .015);
+    a->window = round(rate * .012);
     a->frames = 0;
     memset(a->state, 0, sizeof(a->state));
     memset(a->power, 0, sizeof(a->power));
-    for (int i = 0; i < DNBandCount; ++i) atomic_store(&a->peak[i], 0);
+    // A negative peak means no analysis window arrived since the display read.
+    for (int i = 0; i < DNBandCount; ++i) atomic_store(&a->peak[i], -1);
     atomic_store(&a->received, false);
 }
 
@@ -41,7 +46,7 @@ static inline void dnSplit(DNCrossover c, DNFilter *f, float x, float *low, floa
 }
 
 // HAL real-time thread. No allocation, locks, ObjC messages, UI or IPC. Publish
-// only peak 15 ms RMS values since the last display tick, never sample buffers.
+// only peak 12 ms RMS values since the last display tick, never sample buffers.
 static OSStatus dnAnalyze(AudioDeviceID device, const AudioTimeStamp *now,
                           const AudioBufferList *input, const AudioTimeStamp *inputTime,
                           AudioBufferList *output, const AudioTimeStamp *outputTime, void *context) {
@@ -63,11 +68,14 @@ static OSStatus dnAnalyze(AudioDeviceID device, const AudioTimeStamp *now,
         for (int channel = 0; channel < 2; ++channel) {
             float x = (channel ? right : left)[frame * stride];
             DNFilter *state = a->state[channel];
-            float low, high, band[DNBandCount];
-            dnSplit(a->split[0], &state[0], isfinite(x) ? fmaxf(-1, fminf(x, 1)) : 0, &low, &high);
-            dnSplit(a->split[1], &state[1], low, &band[0], &band[1]);
-            dnSplit(a->split[2], &state[2], high, &band[2], &band[3]);
-            for (int i = 0; i < DNBandCount; ++i) a->power[i] += band[i] * band[i];
+            float spectrum[DNSplitCount + DNBandCount];
+            spectrum[0] = isfinite(x) ? fmaxf(-1, fminf(x, 1)) : 0;
+            for (int i = 0; i < DNSplitCount; ++i)
+                dnSplit(a->split[i], &state[i], spectrum[i], &spectrum[2*i+1], &spectrum[2*i+2]);
+            for (int i = 0; i < DNBandCount; ++i) {
+                float sample = spectrum[dnBandLeaves[i]];
+                a->power[i] += sample * sample;
+            }
         }
         if (++a->frames < a->window) continue;
         for (int i = 0; i < DNBandCount; ++i) {
@@ -83,14 +91,16 @@ static OSStatus dnAnalyze(AudioDeviceID device, const AudioTimeStamp *now,
 }
 
 static DNLevels dnRead(DNAnalyzer *a, DNLevels previous) {
-    // A soft knee leaves headroom for drum hits. Compensate for the lower
-    // energy of upper bands. A missing buffer decays like silence.
-    const float gain[] = {1, 1.25, 1.8, 2.5};
+    // Lift quiet details while leaving loud peaks room to move. Upper bands
+    // typically have less energy. Bridge a late buffer with a gentler decay.
+    const float gain[DNBandCount] = {1, 1.05f, 1.15f, 1.35f, 1.6f, 1.9f, 2.3f};
     for (int i = 0; i < DNBandCount; ++i) {
-        float rms = atomic_exchange(&a->peak[i], 0);
-        float target = rms < .0001f ? 0 : 1 - 1 / (1 + 12 * gain[i] * rms);
+        float rms = atomic_exchange(&a->peak[i], -1);
+        float energy = 10 * gain[i] * fmaxf(0, rms - .0002f);
+        float target = sqrtf(energy / (1 + energy));
         float value = previous.band[i];
-        value += (target - value) * (target > value ? .85f : .27f);
+        float release = rms < 0 ? .24f : .36f;
+        value += (target - value) * (target > value ? .9f : release);
         previous.band[i] = value < .001f ? 0 : value;
     }
     return previous;

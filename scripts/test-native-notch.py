@@ -14,7 +14,8 @@ host_binary = root / '.tools/native-menu-test'
 binary.parent.mkdir(exist_ok=True)
 for source, output in [('native-notch.m', binary), ('native-menu.m', host_binary)]:
     subprocess.run(['clang', '-fobjc-arc', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror',
-                    '-framework', 'Cocoa', '-framework', 'QuartzCore', '-framework', 'CoreAudio', '-framework', 'ApplicationServices',
+                    '-framework', 'Cocoa', '-framework', 'QuartzCore', '-framework', 'CoreAudio',
+                    '-framework', 'ImageIO', '-framework', 'ApplicationServices',
                     str(root / 'tests' / source), '-o', str(output)],
                    env={**os.environ, 'DEVELOPER_DIR': '/Library/Developer/CommandLineTools'}, check=True, cwd=root)
 subprocess.run([str(binary)], check=True, timeout=30, cwd=root)

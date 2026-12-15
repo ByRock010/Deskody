@@ -1,7 +1,59 @@
 #import <Cocoa/Cocoa.h>
+#import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
+#import <dlfcn.h>
 #import "notch.h"
 #import "notch_audio.h"
+
+// An app-owned Space keeps the overlay out of the desktop swipe's sliding
+// surfaces. Resolve the WindowServer SPI at runtime so AppKit remains the fallback.
+static struct {
+    int (*connection)(void);
+    uint64_t (*create)(int, int, CFDictionaryRef);
+    void (*setLevel)(int, uint64_t, int);
+    void (*show)(int, CFArrayRef);
+    void (*hide)(int, CFArrayRef);
+    void (*destroy)(int, uint64_t);
+    void (*addWindows)(int, CFArrayRef, CFArrayRef);
+    CFArrayRef (*copyMembership)(int, int, CFArrayRef);
+} dnOverlayAPI;
+
+static void dnDestroyOverlaySpace(uint64_t space) {
+    if (!space) return;
+    int connection = dnOverlayAPI.connection();
+    dnOverlayAPI.hide(connection, (__bridge CFArrayRef)@[@(space)]);
+    dnOverlayAPI.destroy(connection, space);
+}
+
+static uint64_t dnPinWindow(NSWindow *window) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dnOverlayAPI.connection = dlsym(RTLD_DEFAULT, "SLSMainConnectionID");
+        dnOverlayAPI.create = dlsym(RTLD_DEFAULT, "CGSSpaceCreate");
+        dnOverlayAPI.setLevel = dlsym(RTLD_DEFAULT, "CGSSpaceSetAbsoluteLevel");
+        dnOverlayAPI.show = dlsym(RTLD_DEFAULT, "CGSShowSpaces");
+        dnOverlayAPI.hide = dlsym(RTLD_DEFAULT, "CGSHideSpaces");
+        dnOverlayAPI.destroy = dlsym(RTLD_DEFAULT, "CGSSpaceDestroy");
+        dnOverlayAPI.addWindows = dlsym(RTLD_DEFAULT, "CGSAddWindowsToSpaces");
+        dnOverlayAPI.copyMembership = dlsym(RTLD_DEFAULT, "CGSCopySpacesForWindows");
+    });
+    if (!dnOverlayAPI.connection || !dnOverlayAPI.create || !dnOverlayAPI.setLevel || !dnOverlayAPI.show
+        || !dnOverlayAPI.hide || !dnOverlayAPI.destroy || !dnOverlayAPI.addWindows || !dnOverlayAPI.copyMembership
+        || window.windowNumber <= 0) return 0;
+    int connection = dnOverlayAPI.connection();
+    // One makes this an app-owned overlay rather than a desktop Space.
+    uint64_t space = dnOverlayAPI.create(connection, 1, NULL);
+    if (!space) return 0;
+    NSArray *spaces = @[@(space)], *windows = @[@(window.windowNumber)];
+    dnOverlayAPI.setLevel(connection, space, 0);
+    dnOverlayAPI.show(connection, (__bridge CFArrayRef)spaces);
+    dnOverlayAPI.addWindows(connection, (__bridge CFArrayRef)windows, (__bridge CFArrayRef)spaces);
+    // Include system and user Space memberships when checking the request.
+    NSArray *membership = CFBridgingRelease(dnOverlayAPI.copyMembership(connection, 0xf, (__bridge CFArrayRef)windows));
+    if ([membership containsObject:@(space)]) return space;
+    dnDestroyOverlaySpace(space);
+    return 0;
+}
 
 static NSString *dnText(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
 static NSString *dnL(NSDictionary *snapshot, NSString *key) {
@@ -10,6 +62,70 @@ static NSString *dnL(NSDictionary *snapshot, NSString *key) {
     return value.length ? value : key;
 }
 static NSImage *dnSymbol(NSString *name) { return [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]; }
+static CGFloat dnBarHeight(CGFloat level) { return 1.5 + 15 * level; }
+static NSColor *dnDefaultBarColor(void) { return [NSColor colorWithSRGBRed:.9 green:.9 blue:.9 alpha:1]; }
+static const NSTimeInterval dnArtworkFade = .26;
+static const NSTimeInterval dnArtworkGrace = 5;
+static CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
+static CGImageRef dnCoverImage(NSString *artwork) {
+    if (artwork.length >= 1500000 || !([artwork hasPrefix:@"data:image/png;base64,"]
+        || [artwork hasPrefix:@"data:image/jpeg;base64,"] || [artwork hasPrefix:@"data:image/webp;base64,"])) return NULL;
+    NSUInteger start = NSMaxRange([artwork rangeOfString:@","]);
+    NSData *data = [[NSData alloc] initWithBase64EncodedString:[artwork substringFromIndex:start] options:0];
+    if (!data.length) return NULL;
+    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (!source) return NULL;
+    NSDictionary *options = @{
+        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @160,
+        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
+    };
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    return thumbnail;
+}
+
+static NSColor *dnCoverTint(CGImageRef thumbnail) {
+    enum { SampleSize = 24, HueCount = 12 };
+    uint8_t pixels[SampleSize * SampleSize * 4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels, SampleSize, SampleSize, 8, SampleSize * 4,
+        space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!context) return nil;
+    CGContextDrawImage(context, CGRectMake(0, 0, SampleSize, SampleSize), thumbnail);
+    CGContextRelease(context);
+
+    // Vote by hue so contrasting cover colors don't mix into gray.
+    struct { CGFloat weight, r, g, b; } hues[HueCount] = {0};
+    NSUInteger opaque = 0;
+    for (NSUInteger i = 0; i < sizeof(pixels); i += 4) {
+        CGFloat alpha = pixels[i+3];
+        if (alpha < 204) continue;
+        opaque++;
+        CGFloat r = pixels[i] / alpha, g = pixels[i+1] / alpha, b = pixels[i+2] / alpha;
+        CGFloat hi = MAX(r, MAX(g, b)), lo = MIN(r, MIN(g, b)), chroma = hi - lo;
+        if (chroma < .08 || hi < .12) continue;
+        CGFloat hue = hi == r ? (g-b)/chroma : hi == g ? 2+(b-r)/chroma : 4+(r-g)/chroma;
+        if (hue < 0) hue += 6;
+        NSUInteger bin = (NSUInteger)(hue * HueCount / 6) % HueCount;
+        CGFloat weight = chroma * (.55 + .45 * chroma / hi);
+        hues[bin].weight += weight;
+        hues[bin].r += r * weight;
+        hues[bin].g += g * weight;
+        hues[bin].b += b * weight;
+    }
+    NSUInteger best = 0;
+    for (NSUInteger i = 1; i < HueCount; ++i)
+        if (hues[i].weight > hues[best].weight) best = i;
+    if (hues[best].weight <= MAX(1, opaque * .015)) return nil;
+    CGFloat r = hues[best].r / hues[best].weight, g = hues[best].g / hues[best].weight;
+    CGFloat b = hues[best].b / hues[best].weight;
+    CGFloat scale = .56 * .92 / MAX(r, MAX(g, b));
+    // Keep even dark cover colors legible on the black notch.
+    return [NSColor colorWithSRGBRed:.44+r*scale green:.44+g*scale blue:.44+b*scale alpha:1];
+}
 static NSString *dnTime(double value) {
     if (!isfinite(value) || value < 0) return @"—:—";
     NSInteger s = (NSInteger)value;
@@ -67,6 +183,92 @@ static CGPathRef dnPath(CGRect r) {
 @implementation DeskodyNotchDecoration
 - (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
+@interface DeskodyNotchCover : DeskodyNotchDecoration
+@property(readonly, strong) CALayer *artwork;
+- (instancetype)initWithFrame:(NSRect)frame cornerRadius:(CGFloat)radius;
+- (void)showImage:(CGImageRef)image animated:(BOOL)animate timing:(CAMediaTimingFunction *)timing;
+- (void)finishArtworkAnimation;
+@end
+@implementation DeskodyNotchCover
+- (instancetype)initWithFrame:(NSRect)frame cornerRadius:(CGFloat)radius {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.wantsLayer = YES;
+    self.layer.cornerRadius = radius;
+    self.layer.masksToBounds = YES;
+
+    NSImageView *placeholder = [[NSImageView alloc] initWithFrame:self.bounds];
+    placeholder.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    placeholder.image = dnSymbol(@"music.note");
+    placeholder.imageScaling = NSImageScaleProportionallyUpOrDown;
+    placeholder.contentTintColor = [NSColor colorWithWhite:1 alpha:.45];
+    [placeholder setAccessibilityElement:NO];
+    [self addSubview:placeholder];
+
+    NSView *overlay = [[DeskodyNotchDecoration alloc] initWithFrame:self.bounds];
+    overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    overlay.wantsLayer = YES;
+    [self addSubview:overlay positioned:NSWindowAbove relativeTo:placeholder];
+    _artwork = [CALayer layer];
+    _artwork.frame = overlay.bounds;
+    _artwork.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+    _artwork.opacity = 0;
+    [overlay.layer addSublayer:_artwork];
+    return self;
+}
+- (void)finishArtworkAnimation {
+    [self.artwork removeAnimationForKey:@"artworkOpacity"];
+    CALayer *current = self.artwork.sublayers.lastObject;
+    [current removeAnimationForKey:@"artworkImage"];
+    self.artwork.sublayers = current && self.artwork.opacity > 0 ? @[current] : nil;
+}
+- (void)showImage:(CGImageRef)image animated:(BOOL)animate timing:(CAMediaTimingFunction *)timing {
+    CALayer *artwork = self.artwork;
+    float fromOpacity = (artwork.presentationLayer ?: artwork).opacity;
+    float toOpacity = image ? 1 : 0;
+    if (!animate) [self finishArtworkAnimation];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (image) {
+        CALayer *incoming = [CALayer layer];
+        incoming.frame = artwork.bounds;
+        incoming.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+        incoming.backgroundColor = NSColor.blackColor.CGColor;
+        incoming.contentsGravity = kCAGravityResizeAspect;
+        incoming.contents = (__bridge id)image;
+        if (animate && artwork.sublayers.count && (artwork.opacity > 0 || fromOpacity > 0)) {
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fade.fromValue = @0;
+            fade.toValue = @1;
+            fade.duration = dnArtworkFade;
+            fade.timingFunction = timing;
+            [artwork addSublayer:incoming];
+            // Older covers stay underneath until the incoming one is opaque.
+            // A second change can start over this blend without a brightness jump.
+            [CATransaction setCompletionBlock:^{
+                if (incoming.superlayer != artwork) return;
+                for (CALayer *older in [artwork.sublayers copy]) {
+                    if (older == incoming) break;
+                    [older removeFromSuperlayer];
+                }
+            }];
+            [incoming addAnimation:fade forKey:@"artworkImage"];
+        } else artwork.sublayers = @[incoming];
+    } else if (!animate) artwork.sublayers = nil;
+    if (!image && animate) [CATransaction setCompletionBlock:^{
+        if (artwork.opacity == 0) artwork.sublayers = nil;
+    }];
+    artwork.opacity = toOpacity;
+    if (animate && fromOpacity != toOpacity) {
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @(fromOpacity);
+        fade.toValue = @(toOpacity);
+        fade.duration = dnArtworkFade;
+        fade.timingFunction = timing;
+        [artwork addAnimation:fade forKey:@"artworkOpacity"];
+    }
+    [CATransaction commit];
+}
+@end
 @interface DeskodyNotchButton : NSButton
 @property(strong) NSTrackingArea *hoverArea;
 @end
@@ -96,6 +298,7 @@ static CGPathRef dnPath(CGRect r) {
 @property DeskodyMenuAction callback;
 @property(strong) NSDictionary *snapshot;
 @property(strong) DeskodyNotchPanel *panel;
+@property uint64_t overlaySpace;
 @property(strong) NSScreen *screen;
 @property(strong) DeskodyNotchView *root;
 @property(strong) NSView *body;
@@ -110,8 +313,8 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) NSTextField *duration;
 @property(strong) NSTextField *errorLabel;
 @property(strong) NSTextField *contextLabel;
-@property(strong) NSImageView *cover;
-@property(strong) NSImageView *miniCover;
+@property(strong) DeskodyNotchCover *cover;
+@property(strong) DeskodyNotchCover *miniCover;
 @property(strong) NSButton *previous;
 @property(strong) NSButton *play;
 @property(strong) NSButton *next;
@@ -131,7 +334,9 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) NSTimer *spaceTimer;
 @property(strong) NSTimer *visibilityTimer;
 @property(strong) NSTimer *closeTimer;
+@property(strong) NSTimer *artworkTimer;
 @property(copy) NSString *artworkSource;
+@property(copy) NSString *displayedArtwork;
 @property(copy) NSString *localError;
 @property(strong) NSDictionary *pendingSeek;
 @property BOOL expanded;
@@ -213,19 +418,17 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.body.wantsLayer = YES; [clipped addSubview:self.body];
     self.compact = [[DeskodyNotchDecoration alloc] initWithFrame:clipped.bounds];
     self.compact.wantsLayer = YES; [clipped addSubview:self.compact];
-    self.cover = [[NSImageView alloc] initWithFrame:NSMakeRect(24, 8, 56, 56)];
-    self.cover.imageScaling = NSImageScaleProportionallyUpOrDown;
-    self.cover.wantsLayer = YES; self.cover.layer.cornerRadius = 12; self.cover.layer.masksToBounds = YES;
+    self.cover = [[DeskodyNotchCover alloc] initWithFrame:NSMakeRect(24, 8, 56, 56) cornerRadius:12];
+    [self.cover setAccessibilityElement:YES];
+    [self.cover setAccessibilityRole:NSAccessibilityImageRole];
     [self.body addSubview:self.cover];
-    self.miniCover = [[NSImageView alloc] initWithFrame:NSZeroRect];
-    self.miniCover.imageScaling = NSImageScaleProportionallyUpOrDown;
-    self.miniCover.wantsLayer = YES; self.miniCover.layer.cornerRadius = 5; self.miniCover.layer.masksToBounds = YES;
+    self.miniCover = [[DeskodyNotchCover alloc] initWithFrame:NSZeroRect cornerRadius:5];
     [self.compact addSubview:self.miniCover];
+    self.displayedArtwork = @"";
     NSMutableArray *bars = [NSMutableArray new];
     for (NSUInteger i=0; i<DNBandCount; i++) {
-        CALayer *bar = [CALayer layer]; bar.backgroundColor = [NSColor colorWithWhite:.9 alpha:1].CGColor;
-        bar.transform = CATransform3DMakeScale(1, .3, 1);
-        bar.cornerRadius = 1.5; [self.compact.layer addSublayer:bar]; [bars addObject:bar];
+        CALayer *bar = [CALayer layer]; bar.backgroundColor = dnDefaultBarColor().CGColor;
+        [self.compact.layer addSublayer:bar]; [bars addObject:bar];
     }
     self.bars = bars;
     self.sourceLabel = dnLabel(self.body, NSMakeRect(96, 8, 315, 13), 10, NO);
@@ -296,20 +499,35 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     }
     self.panel.collectionBehavior = behavior;
 }
+- (BOOL)panelIsOnScreen {
+    // An overlay Space stays visible even when AppKit reports that its panel
+    // is not a member of the current desktop or fullscreen Space.
+    return self.panel.visible && (self.overlaySpace || self.panel.onActiveSpace);
+}
 - (void)reconcileInteraction {
     if (!self.enabled || self.suspended || !self.screen) return;
-    if (self.panel.visible && (self.showFullscreen || self.panel.onActiveSpace)) {
+    if ([self panelIsOnScreen]) {
         [self startInteraction];
         [self syncMedia];
     } else [self stopInteraction];
 }
-- (void)refreshVisibility {
+- (void)showPanel {
     if (!self.enabled || self.suspended || !self.screen) return;
+    // AppKit handles desktop/fullscreen membership while the panel stays ordered in.
     if (!self.panel.visible) [self.panel orderFrontRegardless];
+    if (self.showFullscreen && !self.overlaySpace) self.overlaySpace = dnPinWindow(self.panel);
+    [self spaceChanged:nil];
+}
+- (void)hidePanel {
+    [self.panel orderOut:nil];
+    [self finishArtworkAnimations];
+    if (self.artworkTimer) [self presentArtwork:NULL tint:nil source:@""];
+    dnDestroyOverlaySpace(self.overlaySpace);
+    self.overlaySpace = 0;
+}
+- (void)refreshInteraction {
     [self reconcileInteraction];
-    // Active-Space membership is asynchronous after ordering/changing collection behavior.
-    // Leave the panel ordered in: AppKit excludes it from fullscreen, and it can rejoin
-    // desktop Spaces without activation. Ordering it out here prevents that migration.
+    // Active-Space membership is asynchronous after ordering or switching Spaces.
     [self.visibilityTimer invalidate];
     __weak DeskodyNotchHost *weakSelf = self;
     self.visibilityTimer = [NSTimer scheduledTimerWithTimeInterval:.08 repeats:NO block:^(NSTimer *timer) {
@@ -319,12 +537,19 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         [host reconcileInteraction];
     }];
 }
-- (void)layoutOnScreen:(NSScreen *)screen {
-    self.screen = screen;
-    self.notchSize = dnNotchSize(screen);
+- (BOOL)layoutOnScreen:(NSScreen *)screen reset:(BOOL)reset {
+    NSSize notchSize = dnNotchSize(screen);
     CGFloat width = MIN(464, screen.frame.size.width - 32);
+    NSRect frame = NSMakeRect(NSMidX(screen.frame)-width/2, NSMaxY(screen.frame)-notchSize.height-280, width, notchSize.height+280);
+    BOOL sameGeometry = self.screen && NSEqualSizes(self.notchSize, notchSize)
+        && self.screen.safeAreaInsets.top == screen.safeAreaInsets.top
+        && self.screen.backingScaleFactor == screen.backingScaleFactor
+        && NSEqualRects(self.panel.frame, frame);
+    self.screen = screen;
+    if (sameGeometry && !reset) return NO;
+    self.notchSize = notchSize;
     // Compact/expanded content is constrained to desktop-size displays; NSPanel has no webview.
-    [self.panel setFrame:NSMakeRect(NSMidX(screen.frame)-width/2, NSMaxY(screen.frame)-self.notchSize.height-280, width, self.notchSize.height+280) display:NO];
+    [self.panel setFrame:frame display:NO];
     [self.root setFrame:NSMakeRect(0, 0, width, self.notchSize.height+280)];
     self.shape.frame = self.root.bounds; self.clip.frame = self.root.bounds;
     CGFloat center = width/2;
@@ -334,14 +559,22 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.glow.frame = self.openedRect;
     CGFloat miniSize = MIN(22, self.notchSize.height-8);
     self.miniCover.frame = NSMakeRect(center-self.notchSize.width/2-29, (self.notchSize.height-miniSize)/2, miniSize, miniSize);
-    // Frame depends on the current scale. Keep unscaled bounds stable across display changes.
+    // Center the waveform in the existing 36-point wing and align its thin edges.
+    CGFloat backingScale = screen.backingScaleFactor;
+    CGFloat barWidth = floor(1.5 * backingScale) / backingScale;
+    CGFloat spacing = 3;
+    CGFloat start = center + self.notchSize.width/2 + (36 - barWidth - (self.bars.count - 1)*spacing)/2;
     for (NSUInteger i=0; i<self.bars.count; i++) {
-        self.bars[i].bounds = CGRectMake(0, 0, 2.5, 12);
-        self.bars[i].position = CGPointMake(center+self.notchSize.width/2+10.25+i*4, self.notchSize.height/2);
+        CGFloat x = round((start + i*spacing) * backingScale) / backingScale;
+        CALayer *bar = self.bars[i];
+        bar.bounds = CGRectMake(0, 0, barWidth, dnBarHeight(0));
+        bar.position = CGPointMake(x + barWidth/2, self.notchSize.height/2);
+        bar.cornerRadius = barWidth/2;
     }
     self.collapse.frame = NSMakeRect(width-58, 3, 30, self.notchSize.height-5);
     self.open.frame = NSMakeRect(28, 3, 30, self.notchSize.height-5);
     [self setExpanded:NO animated:NO];
+    return YES;
 }
 - (void)updateClosedRect {
     CGFloat wings = self.showNowPlaying ? 36 : 0;
@@ -378,35 +611,35 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     NSScreen *screen = nil;
     for (NSScreen *candidate in NSScreen.screens) if (candidate.safeAreaInsets.top > 0) { screen = candidate; break; }
     screen = screen ?: NSScreen.screens.firstObject;
-    if (!screen) { [self stopInteraction]; self.screen = nil; [self.panel orderOut:nil]; return; }
-    [self layoutOnScreen:screen];
-    [self spaceChanged:nil];
+    if (!screen) {
+        [self stopInteraction]; [self setExpanded:NO animated:NO];
+        self.screen = nil; [self hidePanel]; return;
+    }
+    if ([self layoutOnScreen:screen reset:notification == nil]) [self showPanel];
 }
 - (void)suspend:(NSNotification *)notification {
     [self.spaceTimer invalidate]; self.spaceTimer = nil;
     [self.visibilityTimer invalidate]; self.visibilityTimer = nil;
-    self.suspended = YES; [self stopInteraction]; [self.panel orderOut:nil];
+    self.suspended = YES; [self stopInteraction]; [self setExpanded:NO animated:NO]; [self hidePanel];
 }
 - (void)wake:(NSNotification *)notification { self.suspended = NO; [self screenChanged:nil]; }
 - (void)spaceChanged:(NSNotification *)notification {
     [self.spaceTimer invalidate]; self.spaceTimer = nil;
-    self.hoverSuppressed = NO;
-    // Fullscreen opt-in keeps the same stationary surface and hover state throughout
-    // Space swipes; do not collapse or reorder it at the transition notification.
-    if (!self.showFullscreen) [self setExpanded:NO animated:NO];
-    [self refreshVisibility];
     if (!self.enabled || self.suspended || !self.screen) return;
+    // Keep the window and its shape in place, even if membership briefly changes.
+    [self refreshInteraction];
     // WindowServer may still be completing its Space transition at notification time.
     __weak DeskodyNotchHost *weakSelf = self;
     self.spaceTimer = [NSTimer scheduledTimerWithTimeInterval:.65 repeats:NO block:^(NSTimer *timer) {
         (void)timer;
         DeskodyNotchHost *host = weakSelf;
         host.spaceTimer = nil;
-        [host refreshVisibility];
+        [host refreshInteraction];
     }];
 }
 - (void)accessibilityChanged:(NSNotification *)notification {
     self.reducedMotion = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    if (self.reducedMotion) [self finishArtworkAnimations];
     [self setExpanded:self.expanded animated:NO];
 }
 - (void)startInteraction {
@@ -427,13 +660,18 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         return event;
     }];
     [self updateCompactObservation];
+    [self updateProgressObservation];
+    if (self.expanded) [self updatePointer:NSEvent.mouseLocation];
 }
 - (void)stopInteraction {
     if (self.globalMonitor) [NSEvent removeMonitor:self.globalMonitor];
     if (self.localMonitor) [NSEvent removeMonitor:self.localMonitor];
     self.globalMonitor = nil; self.localMonitor = nil;
     [self.compactTimer invalidate]; self.compactTimer = nil;
-    [self setExpanded:NO animated:NO];
+    [self updateProgressObservation];
+    [self.hoverTimer invalidate]; self.hoverTimer = nil;
+    [self.closeTimer invalidate]; self.closeTimer = nil;
+    [self syncBarsForSource:nil decorative:NO];
     self.panel.ignoresMouseEvents = YES;
 }
 - (NSPoint)localPoint:(NSPoint)global {
@@ -448,7 +686,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         && NSEvent.pressedMouseButtons == 0;
 }
 - (void)updatePointer:(NSPoint)point {
-    if (!self.enabled || self.suspended || !self.panel.visible || !self.panel.onActiveSpace) return;
+    if (!self.enabled || self.suspended || ![self panelIsOnScreen]) return;
     self.lastPointer = point;
     NSPoint local = [self localPoint:point];
     BOOL sameScreen = [self containsPointerOnScreen:point];
@@ -481,7 +719,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
                 DeskodyNotchHost *host = weakSelf;
                 NSPoint pointer = NSEvent.mouseLocation;
                 host.lastPointer = pointer;
-                if (host.enabled && !host.suspended && host.panel.visible && host.panel.onActiveSpace
+                if (host.enabled && !host.suspended && [host panelIsOnScreen]
                     && !host.hoverSuppressed && [host canHoverAt:pointer]) [host setExpanded:YES animated:YES];
                 host.hoverTimer = nil;
             }];
@@ -560,24 +798,33 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         [self.compact.layer removeAllAnimations];
     }
     CGPathRelease(path);
-    [self.progressTimer invalidate]; self.progressTimer = nil;
+    [self updateProgressObservation];
     if (expanded) {
-        __weak DeskodyNotchHost *weakSelf = self;
-        self.progressTimer = [NSTimer timerWithTimeInterval:.12 repeats:YES block:^(NSTimer *timer) {
-        (void)timer;
-            DeskodyNotchHost *host = weakSelf;
-            [host syncTimeline];
-            if (NSDate.timeIntervalSinceReferenceDate-host.lastObserve > 2.5) {
-                host.lastObserve = NSDate.timeIntervalSinceReferenceDate;
-                host.callback("observe", "", false);
-            }
-        }];
-        [NSRunLoop.mainRunLoop addTimer:self.progressTimer forMode:NSRunLoopCommonModes];
-        self.lastObserve = NSDate.timeIntervalSinceReferenceDate;
-        if (changed) self.callback("observe", "", false);
+        if (changed && self.progressTimer) {
+            self.lastObserve = NSDate.timeIntervalSinceReferenceDate;
+            self.callback("observe", "", false);
+        }
         [self updatePointer:self.lastPointer];
     } else self.panel.ignoresMouseEvents = YES;
     [self syncMedia];
+}
+- (void)updateProgressObservation {
+    if (!self.expanded || !self.globalMonitor) {
+        [self.progressTimer invalidate]; self.progressTimer = nil;
+        return;
+    }
+    if (self.progressTimer) return;
+    __weak DeskodyNotchHost *weakSelf = self;
+    self.progressTimer = [NSTimer timerWithTimeInterval:.12 repeats:YES block:^(NSTimer *timer) {
+        (void)timer;
+        DeskodyNotchHost *host = weakSelf;
+        [host syncTimeline];
+        if (NSDate.timeIntervalSinceReferenceDate-host.lastObserve > 2.5) {
+            host.lastObserve = NSDate.timeIntervalSinceReferenceDate;
+            host.callback("observe", "", false);
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.progressTimer forMode:NSRunLoopCommonModes];
 }
 - (NSDictionary *)player {
     id player = self.snapshot[@"status"][@"player"];
@@ -663,32 +910,95 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         NSRect rect = self.openedRect; rect.size.height = desiredHeight; self.openedRect = rect;
         if (self.expanded) { [self setExpanded:YES animated:NO]; return; }
     }
-    NSString *artwork = dnText(player[@"artwork"]);
-    if (!self.artworkSource || ![artwork isEqual:self.artworkSource]) {
-        self.artworkSource = artwork;
-        NSImage *image = nil;
-        if (artwork.length < 1500000 && ([artwork hasPrefix:@"data:image/png;base64,"] || [artwork hasPrefix:@"data:image/jpeg;base64,"] || [artwork hasPrefix:@"data:image/webp;base64,"])) {
-            NSData *data = [[NSData alloc] initWithBase64EncodedString:[[artwork componentsSeparatedByString:@","] lastObject] options:0];
-            if (data) image = [[NSImage alloc] initWithData:data];
-        }
-        self.cover.image = self.miniCover.image = image ?: dnSymbol(@"music.note");
-        self.cover.contentTintColor = self.miniCover.contentTintColor = image ? nil : [NSColor colorWithWhite:1 alpha:.45];
-        [self.cover setAccessibilityLabel:dnL(self.snapshot, @"Albüm kapağı")];
-    }
+    [self updateArtwork:dnText(player[@"artwork"])];
+    [self.cover setAccessibilityLabel:dnL(self.snapshot, @"Albüm kapağı")];
     self.miniCover.toolTip = self.titleLabel.stringValue;
-    BOOL animate = playing && self.showNowPlaying && !self.expanded && !self.reducedMotion && self.enabled && !self.suspended && self.panel.visible && (self.showFullscreen || self.panel.onActiveSpace) && self.globalMonitor;
+    BOOL animate = playing && self.showNowPlaying && !self.expanded && !self.reducedMotion && self.enabled
+        && !self.suspended && self.globalMonitor && [self panelIsOnScreen];
     BOOL live = [self.snapshot[@"settings"][@"notchLiveAudio"] isEqual:@YES];
     NSString *source = animate && live ? dnAudioSource(self.snapshot[@"settings"], status) : nil;
     [self syncBarsForSource:source decorative:animate && !live];
     [self syncTimeline];
 }
+- (void)updateArtwork:(NSString *)artwork {
+    if ([artwork isEqual:self.artworkSource]) return;
+    self.artworkSource = artwork;
+    if ([artwork isEqual:self.displayedArtwork]) {
+        [self.artworkTimer invalidate]; self.artworkTimer = nil;
+        return;
+    }
+    // Artwork is delivered separately from track metadata. Keep the outgoing
+    // cover and tint through brief gaps, with one deadline even across skips.
+    __weak DeskodyNotchHost *weakSelf = self;
+    if (self.displayedArtwork.length && !self.artworkTimer) {
+        if (self.enabled && !self.suspended && [self panelIsOnScreen]) {
+            self.artworkTimer = [NSTimer timerWithTimeInterval:dnArtworkGrace repeats:NO block:^(NSTimer *timer) {
+                (void)timer;
+                [weakSelf presentArtwork:NULL tint:nil source:@""];
+            }];
+            [NSRunLoop.mainRunLoop addTimer:self.artworkTimer forMode:NSRunLoopCommonModes];
+        } else [self presentArtwork:NULL tint:nil source:@""];
+    }
+    if (!artwork.length) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        CGImageRef image = dnCoverImage(artwork);
+        if (!image) return;
+        NSColor *tint = dnCoverTint(image);
+        id thumbnail = CFBridgingRelease(image);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            DeskodyNotchHost *host = weakSelf;
+            if ([host.artworkSource isEqual:artwork])
+                [host presentArtwork:(__bridge CGImageRef)thumbnail tint:tint source:artwork];
+        });
+    });
+}
+- (void)finishArtworkAnimations {
+    [self.cover finishArtworkAnimation];
+    [self.miniCover finishArtworkAnimation];
+    for (CALayer *bar in self.bars) [bar removeAnimationForKey:@"artworkTint"];
+}
+- (void)presentArtwork:(CGImageRef)image tint:(NSColor *)tint source:(NSString *)source {
+    [self.artworkTimer invalidate]; self.artworkTimer = nil;
+    if ([source isEqual:self.displayedArtwork]) return;
+    self.displayedArtwork = source;
+
+    BOOL animate = self.enabled && !self.suspended
+        && !self.reducedMotion && [self panelIsOnScreen];
+    BOOL animateCompact = animate && !self.expanded && self.showNowPlaying;
+    CAMediaTimingFunction *timing = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [self.cover showImage:image animated:animate && self.expanded timing:timing];
+    [self.miniCover showImage:image animated:animateCompact timing:timing];
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    NSColor *color = tint ?: dnDefaultBarColor();
+    for (CALayer *bar in self.bars) {
+        if (!animateCompact) [bar removeAnimationForKey:@"artworkTint"];
+        if (CGColorEqualToColor(bar.backgroundColor, color.CGColor)) continue;
+        id from = (__bridge id)(bar.presentationLayer ?: bar).backgroundColor;
+        bar.backgroundColor = color.CGColor;
+        if (animateCompact) {
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"backgroundColor"];
+            fade.fromValue = from;
+            fade.toValue = (__bridge id)color.CGColor;
+            fade.duration = dnArtworkFade;
+            fade.timingFunction = timing;
+            [bar addAnimation:fade forKey:@"artworkTint"];
+        }
+    }
+    [CATransaction commit];
+}
 - (void)drawLevels:(DNLevels)levels {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (NSUInteger i = 0; i < DNBandCount; ++i) {
-        CGFloat scale = .3 + .85 * levels.band[i];
-        if (self.bars[i].transform.m22 != scale)
-            self.bars[i].transform = CATransform3DMakeScale(1, scale, 1);
+        CALayer *bar = self.bars[i];
+        CGRect bounds = bar.bounds;
+        CGFloat height = dnBarHeight(levels.band[i]);
+        if (bounds.size.height != height) {
+            bounds.size.height = height;
+            bar.bounds = bounds;
+        }
     }
     [CATransaction commit];
 }
@@ -703,9 +1013,14 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
             CALayer *bar = self.bars[i];
             [bar removeAnimationForKey:@"playing"];
             if (decorative) {
-                CAKeyframeAnimation *pulse = [CAKeyframeAnimation animationWithKeyPath:@"transform.scale.y"];
-                pulse.values = @[@.3, @.85, @.45, @1, @.3]; pulse.duration = .9+i*.13;
-                pulse.repeatCount = HUGE_VALF; pulse.beginTime = CACurrentMediaTime()+i*.1;
+                // Stagger the peaks and phases to give the decorative mode its own rhythm.
+                CGFloat peak = .53 + .08*((i*3)%5);
+                CAKeyframeAnimation *pulse = [CAKeyframeAnimation animationWithKeyPath:@"bounds.size.height"];
+                pulse.values = @[@(dnBarHeight(.06)), @(dnBarHeight(peak)), @(dnBarHeight(.19)),
+                    @(dnBarHeight(peak*.67)), @(dnBarHeight(.06))];
+                pulse.duration = .7 + .09*(i%4);
+                pulse.repeatCount = HUGE_VALF;
+                pulse.timeOffset = .08*i;
                 [bar addAnimation:pulse forKey:@"playing"];
             }
         }
@@ -729,7 +1044,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     }
     if (self.audioTimer) return;
     __weak DeskodyNotchHost *weakSelf = self;
-    self.audioTimer = [NSTimer timerWithTimeInterval:1.0/30 repeats:YES block:^(NSTimer *timer) {
+    self.audioTimer = [NSTimer timerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) {
         (void)timer;
         DeskodyNotchHost *host = weakSelf;
         [host drawLevels:host.audio.levels];
@@ -744,14 +1059,16 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     BOOL fullscreenChanged = showFullscreen != self.showFullscreen;
     self.showFullscreen = showFullscreen;
     self.snapshot = snapshot;
+    if (compactChanged) [self updateClosedRect];
     if (fullscreenChanged) {
         // WindowServer retains fullscreen eligibility on an existing NSPanel even after
         // collectionBehavior changes. Recreate only the window; keep its content and
         // shared service state. This also applies the preference in the current Space.
         [self stopInteraction];
+        [self setExpanded:NO animated:NO];
         DeskodyNotchPanel *old = self.panel;
         NSRect frame = old.frame;
-        [old orderOut:nil];
+        [self hidePanel];
         old.contentView = nil;
         [self createPanelWithFrame:frame];
         self.panel.contentView = self.root;
@@ -765,13 +1082,11 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         else {
             [self.spaceTimer invalidate]; self.spaceTimer = nil;
             [self.visibilityTimer invalidate]; self.visibilityTimer = nil;
-            [self stopInteraction]; [self.panel orderOut:nil];
+            [self stopInteraction]; [self setExpanded:NO animated:NO]; [self hidePanel];
         }
     } else if (fullscreenChanged) {
-        if (compactChanged) [self updateClosedRect];
-        [self spaceChanged:nil];
+        [self showPanel];
     } else if (compactChanged) {
-        [self updateClosedRect];
         [self updateCompactObservation];
         [self setExpanded:self.expanded animated:YES];
     }
@@ -823,7 +1138,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [self stopInteraction];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
-    [self.panel orderOut:nil]; [self.panel close];
+    [self hidePanel]; [self.panel close];
 }
 @end
 

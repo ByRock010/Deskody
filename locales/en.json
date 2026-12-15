@@ -496,7 +496,7 @@
   "Aktif kural yok": "No active rule",
   "macOS 14.2+ ve sistem sesi izni gerekir. Mikrofon kullanılmaz.": "Requires macOS 14.2+ and system audio permission. Does not use the microphone.",
   "Çubukları müzikle eşleştir": "Sync bars to music",
-  "Baslardan tizlere dört ses aralığını gösterir. macOS 14.2+ ve sistem sesi izni gerekir. Ses kaydedilmez.": "Shows four frequency bands from bass to treble. Requires macOS 14.2+ and system audio permission. No audio is saved.",
+  "Baslardan tizlere yedi frekans bandını gösterir. macOS 14.2+ ve sistem sesi izni gerekir. Ses kaydedilmez.": "Shows seven frequency bands from bass to treble. Requires macOS 14.2+ and system audio permission. No audio is saved.",
   "Canlı gösterge için yerel Spotify uygulamasını seç.": "Select local Spotify playback to use live bars.",
   "YouTube Music tarayıcısı": "YouTube Music browser",
   "Tarayıcı seç": "Select a browser",

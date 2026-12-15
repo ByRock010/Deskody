@@ -1,3 +1,91 @@
+# Deskody 0.1.18 version alignment — 2026-12-15
+
+- Aligned the app version in the npm, Cargo and Tauri metadata. The production
+  frontend build, Vitest, locked Rust tests and locked macOS desktop check passed
+  with 0.1.18.
+
+---
+
+# Expanded notch artwork transition — 2026-12-15
+
+- The AppKit fixture kept the enlarged cover visible while replacement artwork
+  loaded, faded to the incoming cover, removed the outgoing layer after the fade,
+  and faded to the music note when the loading deadline elapsed. The compact
+  cover was ready when the panel collapsed again.
+- The native notch and menu suites, language preference checks, Vitest and core
+  Rust tests passed.
+- Built and installed the signed local bundle. Verified one running instance
+  with matching settings and browser pairing files.
+
+---
+
+# Notch artwork and tint transitions — 2026-12-15
+
+- The native notch fixture held the outgoing cover and tint through delayed
+  artwork and consecutive skips, crossfaded both on delivery, released the
+  outgoing artwork layer after the fade, and faded to the note and neutral bars
+  when the deadline elapsed. Inspected the compact render with the cover loaded.
+- The native notch and menu suites, language preference checks, Vitest and core
+  Rust tests passed.
+- Built and installed the signed macOS bundle. Verified one running instance
+  with settings and browser pairing files matching their pre-installation contents.
+
+---
+
+# Album-tinted notch waveform — 2026-12-15
+
+- Native fixtures verified seven distinct audio bands, the seven-bar layout,
+  tint from the current cover, a readable tint from a dark replacement cover,
+  and neutral bars when artwork is unavailable. The notch and menu suites passed.
+- Frontend, Rust, bilingual settings and desktop Clippy checks passed. Installed
+  the signed local build and verified one running instance with matching settings
+  and browser pairing files.
+
+---
+
+# Eight-band notch waveform — 2026-12-15
+
+- Native fixtures verified eight narrow bars, separate frequency responses in
+  stereo, the highest bands on a 16 kHz input, visible quiet signals, quick
+  attacks, and a return to dot-sized resting bars. The native notch and menu
+  suites passed, including the fullscreen overlay and Reduce Motion.
+- The bilingual settings checks, frontend and Rust tests and the macOS bundle
+  build passed. The updated local app was installed and running with matching
+  settings and browser pairing files. Audio response checks used generated tones.
+
+---
+
+# Notch during physical Spaces swipes — 2026-12-15
+
+- On macOS 27.2.1, a narrow in-memory screen sample compared test panels during
+  physical trackpad swipes in both directions. The panel in an app-owned overlay
+  Space stayed visible in every sampled swipe frame. The standard AppKit fullscreen
+  panel dropped out during the transition.
+- The native notch suite passed with overlay membership required, including
+  fullscreen exclusion in desktop-only mode, hover, media controls and teardown.
+  The native menu suite and the signed local app build passed.
+- Replaced the installed 0.1.17 with this build. Verified that the running notch
+  was on screen in its own overlay Space and that both settings and browser
+  pairing files matched their pre-installation contents.
+
+---
+
+# Notch continuity across Spaces — 2026-12-15
+
+- The native notch fixture passed with default settings in a regular desktop
+  Space and with fullscreen opt-in in another app's fullscreen Space. Space
+  notifications kept the same panel, open controls, ongoing morph and explicit
+  collapse. The fullscreen fixture verified continued exclusion by default.
+- The native menu suite, eight Playwright language and preference tests, 28
+  Vitest tests, 71 offline Rust tests and the macOS desktop build passed.
+  Physical trackpad swipes were outside this run.
+- Installed the local 0.1.17 app over 0.1.16 after moving the previous bundle
+  to the local backup directory. Verified the installed signature and binary,
+  one running instance, and matching settings and browser pairing files before
+  and after startup.
+
+---
+
 # Version preparation — 0.1.16 / 2026-12-13
 
 - Aligned Deskody's app version across the frontend, Rust and Tauri manifests

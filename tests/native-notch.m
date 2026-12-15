@@ -35,6 +35,11 @@ static void action(const char *name, const char *payload, bool enabled) {
         deskody_notch_result(failed ? "Test: save failed" : NULL);
     });
 }
+static NSString *coverDataURI(NSImage *image) {
+    NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    return [@"data:image/png;base64," stringByAppendingString:[png base64EncodedStringWithOptions:0]];
+}
 static NSString *coverFixture(void) {
     NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(200,200)];
     [image lockFocus];
@@ -48,9 +53,18 @@ static NSString *coverFixture(void) {
     }
     [@"NIGHT DRIVE" drawAtPoint:NSMakePoint(23,170) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:16 weight:NSFontWeightBold], NSForegroundColorAttributeName:NSColor.whiteColor}];
     [image unlockFocus];
-    NSBitmapImageRep *bitmap = [NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
-    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    return [@"data:image/png;base64," stringByAppendingString:[png base64EncodedStringWithOptions:0]];
+    return coverDataURI(image);
+}
+static NSString *tealCoverFixture(void) {
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(24,24)];
+    [image lockFocus];
+    [[NSColor colorWithSRGBRed:.04 green:.35 blue:.4 alpha:1] setFill];
+    NSRectFill(NSMakeRect(0,0,24,24));
+    [image unlockFocus];
+    return coverDataURI(image);
+}
+static NSColor *barTint(void) {
+    return [[NSColor colorWithCGColor:notchHost.bars.firstObject.backgroundColor] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
 }
 static void capture(NSString *path) {
     NSBitmapImageRep *image = [notchHost.root bitmapImageRepForCachingDisplayInRect:notchHost.root.bounds];
@@ -145,7 +159,9 @@ static NSPoint inside(void) {
             self.foreground, NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier]);
     switch (self.stage++) {
         case 0: {
-            check(notchHost.panel.visible && notchHost.panel.onActiveSpace, @"notch visible in current Space");
+            check([notchHost panelIsOnScreen], @"notch visible in current Space");
+            if (getenv("DESKODY_TEST_REQUIRE_OVERLAY") && notchHost.showFullscreen)
+                check(notchHost.overlaySpace != 0, @"fullscreen notch joins its own stationary overlay Space");
             check(!notchHost.expanded && notchHost.panel.ignoresMouseEvents && !notchHost.progressTimer, @"collapsed notch passes clicks through and has no fast timer");
             check(notchHost.globalMonitor && notchHost.localMonitor && notchHost.compactTimer, @"mouse-only observation installed without keyboard hooks");
             check(fabs(NSMidX(notchHost.panel.frame)-NSMidX(notchHost.screen.frame)) < .1, @"notch centered on its screen in points");
@@ -155,6 +171,14 @@ static NSPoint inside(void) {
                 @"pointer on adjacent display above cannot trigger hover");
             check(notchHost.body.frame.origin.y > notchHost.notchSize.height, @"expanded media stays below camera safe area");
             checkCollapsedEdge();
+            CALayer *firstBar = notchHost.bars.firstObject, *lastBar = notchHost.bars.lastObject;
+            CGFloat rightWing = NSMidX(notchHost.root.bounds) + notchHost.notchSize.width/2;
+            check(notchHost.bars.count == 7 && firstBar.bounds.size.width <= 1.5
+                && firstBar.bounds.size.height == 1.5 && firstBar.position.x > rightWing
+                && lastBar.position.x + lastBar.bounds.size.width/2 < NSMaxX(notchHost.closedRect),
+                @"seven narrow bars have a dot-sized resting shape within the compact wing");
+            NSColor *tint = barTint();
+            check(tint.redComponent > tint.greenComponent + .15, @"resting waveform uses the warm artwork tint");
             capture(@"/tmp/deskody-notch-compact.png");
             check(!notchHost.audio && !notchHost.audioTimer, @"legacy settings never request audio access");
             fixture[@"settings"][@"notchLiveAudio"] = @YES;
@@ -168,13 +192,14 @@ static NSPoint inside(void) {
                 FixtureNotchAudio *meter = notchHost.audio;
                 [notchHost.audioTimer fire];
                 check(meter && notchHost.audioTimer && ![notchHost.bars[0] animationForKey:@"playing"]
-                    && notchHost.bars[1].transform.m22 > notchHost.bars[0].transform.m22,
+                    && notchHost.audioTimer.timeInterval < .02
+                    && notchHost.bars[3].bounds.size.height > notchHost.bars[0].bounds.size.height,
                     @"live heights replace the decorative loop");
                 [notchHost syncMedia];
                 check(notchHost.audio == meter, @"repeated snapshots preserve the active meter");
                 notchHost.reducedMotion = YES;
                 [notchHost syncMedia];
-                check(meter.didStop && !notchHost.audioTimer && notchHost.bars[1].transform.m22 == .3,
+                check(meter.didStop && !notchHost.audioTimer && notchHost.bars[3].bounds.size.height == 1.5,
                     @"Reduce Motion disposes live audio and resets the bars");
                 notchHost.reducedMotion = NO;
                 [notchHost syncMedia];
@@ -193,7 +218,10 @@ static NSPoint inside(void) {
             check(notchHost.expanded && notchHost.progressTimer && !notchHost.panel.ignoresMouseEvents, @"hover expands native controls without activation");
             move(inside());
             check(notchHost.seek.enabled && notchHost.next.enabled && notchHost.previous.enabled, @"media capabilities enable native controls");
-            check(notchHost.cover.image && !notchHost.cover.contentTintColor, @"artwork decoded locally");
+            check(notchHost.cover.artwork.sublayers.lastObject.contents && notchHost.cover.artwork.opacity == 1
+                && NSEqualSizes(notchHost.cover.artwork.bounds.size, NSMakeSize(56, 56))
+                && NSEqualSizes(notchHost.miniCover.artwork.bounds.size, notchHost.miniCover.bounds.size),
+                @"both cover sizes display the same decoded artwork locally");
             check(notchHost.openedRect.size.height-notchHost.notchSize.height <= 172, @"expanded layout is vertically compact");
             check(notchHost.shape.shadowOpacity > 0, @"expanded controls retain their shadow");
             CAKeyframeAnimation *morph = (CAKeyframeAnimation *)[notchHost.shape animationForKey:@"morph"];
@@ -282,15 +310,17 @@ static NSPoint inside(void) {
             fixture[@"settings"][@"notchEnabled"] = @NO; publish();
             break;
         case 9:
-            check(!notchHost.panel.visible && !notchHost.globalMonitor && !notchHost.localMonitor && !notchHost.compactTimer, @"disabled setting removes panel, monitors and polling timer");
+            check(!notchHost.panel.visible && !notchHost.overlaySpace && !notchHost.globalMonitor
+                && !notchHost.localMonitor && !notchHost.compactTimer, @"disabled setting removes panel, overlay Space and observation");
             move(NSMakePoint(NSMidX(notchHost.screen.frame), NSMinY(notchHost.screen.frame)+80));
             fixture[@"settings"][@"notchEnabled"] = @YES; publish();
             break;
-        case 10:
+        case 10: {
             check(notchHost.panel.visible && !notchHost.expanded,
                 [NSString stringWithFormat:@"reenabling restores collapsed notch (visible=%d, expanded=%d)", notchHost.panel.visible, notchHost.expanded]);
             [notchHost suspend:nil];
-            check(!notchHost.panel.visible && !notchHost.compactTimer && !notchHost.globalMonitor, @"sleep/session suspension releases observation");
+            check(!notchHost.panel.visible && !notchHost.overlaySpace && !notchHost.compactTimer
+                && !notchHost.globalMonitor, @"sleep/session suspension releases overlay Space and observation");
             [notchHost wake:nil];
             check(notchHost.panel.visible && !notchHost.expanded, @"wake restores geometry without expanding");
             notchHost.reducedMotion = YES;
@@ -300,11 +330,24 @@ static NSPoint inside(void) {
             fixture[@"status"][@"player"][@"canNext"] = @NO;
             [notchHost applySnapshot:fixture];
             check(!notchHost.seek.enabled && !notchHost.next.enabled, @"unsupported controls disabled");
+            DeskodyNotchPanel *panel = notchHost.panel;
+            uint64_t space = notchHost.overlaySpace;
+            NSTimer *progress = notchHost.progressTimer;
+            NSRect frame = panel.frame;
             [notchHost spaceChanged:nil];
-            check(notchHost.panel.onActiveSpace && notchHost.expanded == notchHost.showFullscreen,
-                @"fullscreen opt-in preserves the notch surface on Space changes; desktop-only mode collapses");
+            [notchHost screenChanged:[NSNotification notificationWithName:NSApplicationDidChangeScreenParametersNotification object:NSApp]];
+            check(notchHost.panel == panel && [notchHost panelIsOnScreen] && notchHost.overlaySpace == space && NSEqualRects(panel.frame, frame)
+                && notchHost.expanded && progress && notchHost.progressTimer == progress,
+                @"Space changes and unchanged display geometry preserve the same open panel and timeline");
+            [notchHost stopInteraction];
+            check(notchHost.expanded && panel.ignoresMouseEvents && !notchHost.progressTimer && !notchHost.compactTimer,
+                @"pausing interaction during a Space change leaves the panel shape open");
+            [notchHost spaceChanged:nil];
+            check(notchHost.panel == panel && notchHost.expanded && notchHost.progressTimer && !panel.ignoresMouseEvents,
+                @"returning to an eligible Space restores open controls in place");
             [notchHost setExpanded:NO animated:NO];
             break;
+        }
         case 11: {
             fixture[@"settings"][@"notchNowPlaying"] = @NO;
             [notchHost applySnapshot:fixture];
@@ -321,7 +364,9 @@ static NSPoint inside(void) {
             check(notchHost.expanded && notchHost.play.enabled, @"hover controls still work with collapsed indicator disabled");
             move(inside());
             [notchHost setExpanded:NO animated:YES];
+            [notchHost spaceChanged:nil];
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,80*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                check([notchHost.shape animationForKey:@"morph"] != nil, @"Space changes leave an in-progress hover animation intact");
                 CGPathRef presentation = ((CAShapeLayer *)notchHost.shape.presentationLayer).path;
                 check(presentation != NULL, @"closing has intermediate presentation geometry");
                 CGRect before = CGPathGetBoundingBox(presentation);
@@ -344,13 +389,106 @@ static NSPoint inside(void) {
             move(NSMakePoint(NSMidX(notchHost.screen.frame), NSMaxY(notchHost.screen.frame)));
             [notchHost setExpanded:YES animated:NO];
             [notchHost collapsePressed:nil];
+            [notchHost spaceChanged:nil];
             [notchHost updatePointer:NSEvent.mouseLocation];
-            check(!notchHost.hoverTimer && !notchHost.expanded, @"explicit collapse stays closed while pointer remains in hover area");
+            check(!notchHost.hoverTimer && !notchHost.expanded, @"explicit collapse stays closed across a Space change while the pointer remains over it");
+            id cover = notchHost.miniCover.artwork.sublayers.lastObject.contents;
+            NSColor *tint = barTint();
+            fixture[@"status"][@"player"][@"trackId"] = @"track-b";
+            [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
+            [notchHost applySnapshot:fixture];
+            NSTimer *deadline = notchHost.artworkTimer;
+            fixture[@"status"][@"player"][@"trackId"] = @"track-c";
+            [notchHost applySnapshot:fixture];
+            check(deadline && notchHost.artworkTimer == deadline && notchHost.miniCover.artwork.sublayers.lastObject.contents == cover
+                && notchHost.miniCover.artwork.opacity == 1 && [barTint() isEqual:tint],
+                @"missing artwork during rapid skips holds the old cover and tint without restarting the deadline");
+            break;
+        }
+        case 15: {
+            id oldTint = (__bridge id)notchHost.bars.firstObject.backgroundColor;
+            check(notchHost.artworkTimer && notchHost.miniCover.artwork.opacity == 1,
+                @"slow artwork delivery leaves the old cover visible");
+            fixture[@"status"][@"player"][@"artwork"] = tealCoverFixture();
+            [notchHost applySnapshot:fixture];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                CABasicAnimation *tint = (CABasicAnimation *)[notchHost.bars.firstObject animationForKey:@"artworkTint"];
+                CAAnimation *cover = [notchHost.miniCover.artwork.sublayers.lastObject animationForKey:@"artworkImage"];
+                check(!notchHost.artworkTimer && notchHost.miniCover.artwork.sublayers.count == 2
+                    && cover && tint && cover.duration == tint.duration,
+                    [NSString stringWithFormat:@"the new cover and its tint animate together (waiting=%d layers=%lu cover=%d tint=%d)",
+                        notchHost.artworkTimer != nil, (unsigned long)notchHost.miniCover.artwork.sublayers.count, cover != nil, tint != nil]);
+                NSColorSpace *space = NSColorSpace.sRGBColorSpace;
+                NSColor *previous = [[NSColor colorWithCGColor:(__bridge CGColorRef)oldTint] colorUsingColorSpace:space];
+                NSColor *from = [[NSColor colorWithCGColor:(__bridge CGColorRef)tint.fromValue] colorUsingColorSpace:space];
+                check(from && fabs(from.redComponent - previous.redComponent) < .02
+                    && fabs(from.greenComponent - previous.greenComponent) < .02
+                    && fabs(from.blueComponent - previous.blueComponent) < .02,
+                    @"the tint fade begins at the outgoing cover color");
+            });
+            break;
+        }
+        case 16: {
+            NSColor *tint = barTint();
+            check(notchHost.miniCover.artwork.sublayers.count == 1
+                && tint.blueComponent > tint.redComponent + .2 && tint.greenComponent > .7,
+                @"a new dark cover yields a bright tint with its own hue");
+            [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
+            [notchHost applySnapshot:fixture];
+            check(notchHost.artworkTimer && notchHost.miniCover.artwork.opacity == 1, @"the next loading gap keeps the new cover");
+            [notchHost.artworkTimer fire];
+            NSColor *neutral = barTint();
+            check(!notchHost.artworkTimer && notchHost.miniCover.artwork.opacity == 0
+                && [notchHost.miniCover.artwork animationForKey:@"artworkOpacity"]
+                && fabs(neutral.redComponent - neutral.blueComponent) < .01,
+                @"the artwork deadline fades to the note and neutral bars");
+            fixture[@"status"][@"player"][@"artwork"] = tealCoverFixture();
+            [notchHost applySnapshot:fixture];
+            break;
+        }
+        case 17: {
+            move(inside());
+            [notchHost setExpanded:YES animated:NO];
+            CALayer *cover = notchHost.cover.artwork;
+            id previous = cover.sublayers.lastObject.contents;
+            fixture[@"status"][@"player"][@"trackId"] = @"track-d";
+            [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
+            [notchHost applySnapshot:fixture];
+            check(notchHost.expanded && notchHost.artworkTimer && previous
+                && cover.opacity == 1 && cover.sublayers.lastObject.contents == previous,
+                @"the expanded cover stays visible while the new track's art loads");
+            break;
+        }
+        case 18: {
+            CALayer *cover = notchHost.cover.artwork;
+            check(notchHost.artworkTimer && cover.opacity == 1, @"the expanded panel retains its cover through delayed art");
+            fixture[@"status"][@"player"][@"artwork"] = coverFixture();
+            [notchHost applySnapshot:fixture];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                check(!notchHost.artworkTimer && notchHost.expanded && cover.sublayers.count == 2
+                    && [cover.sublayers.lastObject animationForKey:@"artworkImage"],
+                    @"the expanded cover crossfades over the previous art");
+                check(notchHost.miniCover.artwork.sublayers.count == 1
+                    && ![notchHost.miniCover.artwork.sublayers.lastObject animationForKey:@"artworkImage"],
+                    @"the hidden compact cover is ready for the next collapse");
+            });
+            break;
+        }
+        case 19: {
+            check(notchHost.cover.artwork.sublayers.count == 1, @"the expanded fade releases its outgoing layer");
+            [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
+            [notchHost applySnapshot:fixture];
+            [notchHost.artworkTimer fire];
+            check(notchHost.cover.artwork.opacity == 0 && [notchHost.cover.artwork animationForKey:@"artworkOpacity"],
+                @"the expanded panel fades to the music note when the cover never arrives");
+            [notchHost accessibilityChanged:nil];
+            [notchHost setExpanded:NO animated:NO];
             fixture[@"settings"][@"notchFullscreen"] = @NO;
             [notchHost applySnapshot:fixture];
             break;
         }
-        case 15: {
+        case 20: {
+            check(!notchHost.overlaySpace, @"desktop-only notch uses AppKit Space membership");
             if (self.expected) {
                 check(!notchHost.panel.onActiveSpace && !notchHost.globalMonitor && !notchHost.compactTimer && !notchHost.progressTimer,
                     @"disabling fullscreen visibility removes controls and observation immediately");
@@ -368,12 +506,13 @@ static NSPoint inside(void) {
             }
             break;
         }
-        case 16: {
-            if (self.expected) check(notchHost.panel.onActiveSpace && notchHost.globalMonitor && notchHost.compactTimer,
+        case 21: {
+            if (self.expected) check([notchHost panelIsOnScreen] && notchHost.globalMonitor && notchHost.compactTimer,
                 @"fullscreen opt-in restores controls in place without changing focus");
             DeskodyNotchHost *host = notchHost;
             deskody_notch_destroy();
-            check(!host.globalMonitor && !host.localMonitor && !host.compactTimer && !host.progressTimer && !host.panel.visible, @"teardown releases native resources");
+            check(!host.globalMonitor && !host.localMonitor && !host.compactTimer && !host.progressTimer
+                && !host.panel.visible && !host.overlaySpace, @"teardown releases native resources");
             move(self.originalPointer);
             check(mediaCommands == 5, @"only explicit test controls produced media commands");
             [self.timer invalidate]; [NSApp terminate:nil];

@@ -224,6 +224,7 @@ test("live notch bars require opt-in and visible compact controls", async ({
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const live = page.getByRole("switch", { name: "Sync bars to music" });
+  await expect(page.getByText(/Shows seven frequency bands/)).toBeVisible();
   const compact = page.getByRole("switch", {
     name: "Show now playing when collapsed",
   });
@@ -242,6 +243,7 @@ test("live notch bars require opt-in and visible compact controls", async ({
   await expect(fade).toHaveValue("600");
   await compact.click();
   await page.getByLabel("App language").selectOption("tr");
+  await expect(page.getByText(/yedi frekans bandını/)).toBeVisible();
   const translated = page.getByRole("switch", {
     name: "Çubukları müzikle eşleştir",
   });

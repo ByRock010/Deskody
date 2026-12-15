@@ -1,7 +1,7 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
-enum { DNBandCount = 4 };
+enum { DNBandCount = 7 };
 typedef struct { float band[DNBandCount]; } DNLevels;
 
 NSString *dnAudioSource(NSDictionary *settings, NSDictionary *status);

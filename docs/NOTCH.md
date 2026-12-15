@@ -7,8 +7,16 @@ not create a notch window; their existing quick panel is unchanged.
 ## Interaction and visual design
 
 - A compact black silhouette joins the physical camera notch, with a small cover
-  and four bars at its sides. By default the bars animate while playing.
-  **Sync bars to music** replaces this loop with measured levels.
+  on the left and seven narrow, center-aligned bars on the right. The bars rest
+  as dots and use a bright accent from the current cover. Deskody decodes a bounded
+  thumbnail and samples its accent off the main thread. The visible artwork
+  crossfades over 260 ms in either view. In the compact view the bar color changes
+  with the cover. Reduce Motion makes both updates immediate.
+  Brief artwork gaps hold the previous image and tint for up to five seconds across
+  repeated track changes. The music note and neutral tint appear after that deadline.
+  Neutral covers also use a neutral tint. Late results for superseded covers are ignored.
+  By default, the bars animate with staggered peaks while playing.
+  **Sync bars to music** drives their height with measured levels.
   `Show now playing when collapsed` defaults on. Turning it off hides both wings,
   restores the physical notch width and stops compact polling/decoration animation;
   hover-to-open remains available.
@@ -55,9 +63,11 @@ rest. There is no system-wide fallback.
 
 A serial queue creates and disposes the tap and its private aggregate device.
 The existing five-second compact timer checks for process, output or stream
-changes. The audio callback filters stereo independently at 160, 700 and 3200 Hz,
-publishing only four 15 ms RMS peaks through atomics. AppKit reads them at 30 Hz
-with fast attack and slower decay. No samples enter Rust, settings or IPC.
+changes. The audio callback filters each stereo channel into seven bands with
+six crossovers from bass to treble. Only 12 ms RMS peaks are published through atomics.
+AppKit reads them up to 60 times per second and uses a fast attack, a gentler decay
+for late buffers and a nonlinear response that gives quiet signals more visible movement.
+No samples enter Rust, settings or IPC.
 Expansion, pause, Reduce Motion, suspension and hiding the bars stop measurement.
 This remains independent of interruption detection and media polling.
 
@@ -74,13 +84,24 @@ than Clang `@available`, avoiding an availability-runtime symbol that the Rust
 release linker does not supply. Changing fullscreen eligibility recreates only the NSPanel,
 retaining the content views and shared service state: WindowServer retains the old
 eligibility when merely changing an existing panel's collection behavior.
-Space changes reconcile interaction/observation against
-active-Space membership and recheck after the WindowServer transition settles. Sleep,
-display sleep and session suspension stop observation; wake recomputes geometry
-and restores the collapsed state. With fullscreen opt-in, Space changes retain the
-same stationary panel and expansion state without reordering it; desktop-only mode
-collapses controls and stops interaction outside desktop Spaces. WindowServer still
-owns the compositing/animation of a physical Space swipe.
+Space changes keep the stationary panel ordered in and preserve its open or collapsed
+shape in both fullscreen preference modes. Interaction and observation pause while
+the panel is off the active Space and resume when it rejoins. Short rechecks allow
+active-Space membership to settle. Display notifications with unchanged notch
+geometry also preserve the shape. Sleep, display sleep and session suspension stop
+observation. Wake recomputes geometry and restores the collapsed state.
+
+With fullscreen enabled, Deskody also adds its panel to an app-owned WindowServer
+overlay Space. The compositor draws this Space independently of the desktops sliding
+past each other. The private SkyLight functions are resolved at runtime and panel
+membership is verified. AppKit collection behavior remains the fallback when the
+functions or membership are unavailable. The overlay's confirmed membership also
+keeps hover, media observation and hit testing available when AppKit reports that the
+panel is outside the current desktop or fullscreen Space. Disabling fullscreen
+visibility, hiding the feature, sleeping or quitting releases the overlay Space.
+Desktop-only mode relies on AppKit to exclude the panel from fullscreen Spaces.
+The app-owned overlay technique is also described in the
+[SketchyBar Spaces discussion](https://github.com/FelixKratz/SketchyBar/issues/594).
 
 Public `NSScreen.safeAreaInsets` and `auxiliaryTopLeftArea` / `auxiliaryTopRightArea`
 measure the camera area in points. Choose a notched display when connected; otherwise
@@ -133,6 +154,8 @@ movement is event-driven. Artwork uses the existing bounded background cache. Se
 ## Research and verification
 
 Behavior inspiration: [Boring Notch](https://github.com/TheBoredTeam/boring.notch).
+The two compact wings and fine waveform draw on iPhone's
+[Dynamic Island compact presentation](https://developer.apple.com/design/human-interface-guidelines/live-activities#Compact).
 The implementation here is original AppKit code and reuses Deskody's existing media
 engine. Relevant Apple APIs:
 
@@ -149,13 +172,15 @@ Run `python3 scripts/test-native-notch.py` in a logged-in macOS GUI session. It 
 fixture metadata and controlled pointer positions in a real native host, temporarily
 moving/restoring the cursor, then repeats
 in another process's fullscreen Space. It checks default fullscreen exclusion,
-opt-in/off without focus changes, top-edge hover at several synthetic display sizes
-and origins, explicit-collapse suppression, hover/exit hysteresis, hit testing,
+opt-in/off without focus changes, panel and hover state across Space notifications,
+top-edge hover at several synthetic display sizes and origins, hover/exit hysteresis, hit testing,
 collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,
 suspension, Reduce Motion and teardown. It does not play music or change user settings.
+Set `DESKODY_TEST_REQUIRE_OVERLAY=1` to also require the app-owned Space on a macOS
+version with verified support for the WindowServer functions.
 `tests/native-notch-audio.m` feeds synthetic tones and silence through the real
 analyzer and substitutes a fixture for device access in the host. Live TCC grants,
 protected media and device routing still require manual testing with a bundled app.
-The test briefly creates a fullscreen fixture. Physical display hot-plug, system sleep,
-actual pointer-device latency and simultaneous third-party notch overlays still need
-manual device acceptance. Do not run overlapping native GUI integration tests.
+The test briefly creates a fullscreen fixture. Physical desktop swipes, display hot-plug,
+system sleep, pointer-device latency and simultaneous third-party notch overlays still
+need manual device acceptance. Do not run overlapping native GUI integration tests.

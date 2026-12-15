@@ -157,8 +157,11 @@ uzaklaştırınca küçülür; kısa kapanma gecikmesinde geri dönerseniz açı
 Küçült düğmesine bastıktan sonra yeniden açmak için fareyi uzaklaştırıp geri getirin.
 Kontrolleri kullanmak mevcut uygulamanızı veya Space’inizi değiştirmez.
 
-Kapalı halde kamera yanında küçük kapak ve oynatma göstergesi varsayılan olarak
-görünür. **Ayarlar → Deskody Notch → Kapalı notch’ta çalan müziği göster** ile
+Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.
+Parça değiştiğinde hem açık hem kapalı notch, yeni kapak yüklenirken önceki kapağı
+kısa süre gösterir. Yeni kapak yumuşakça görünür ve kapalı notch’taki çubuklar da
+kapağın rengine geçer. Kapak gelmezse gösterge müzik notasına ve nötr çubuklara geçer.
+**Ayarlar → Deskody Notch → Kapalı notch’ta çalan müziği göster** ile
 bunları gizleyebilirsiniz; fareyle açılan kontroller çalışmaya devam eder. Bu
 tercihler hemen kaydedilir ve yeniden açılışta hatırlanır. Açık panel daha kompakt
 bir yerleşim, yumuşak açılma ve kademeli kapanma geçişi kullanır. Çentiksiz
@@ -167,7 +170,8 @@ bağlantısı değişince konum yeniden hesaplanır. Hareketi Azalt ayarına uya
 uyku/oturum askıya alınırken fare takibi durur.
 
 macOS 14.2 ve üzeri sürümlerde **Ayarlar → Deskody Notch → Çubukları müzikle eşleştir**
-seçeneğini açın. Dört çubuk soldan sağa baslardan tizlere kadar müziğe tepki verir.
+seçeneğini açın. Yedi ince çubuk, daha hafif sesler de dahil olmak üzere baslardan
+tizlere kadar müziğe tepki verir.
 Spotify masaüstü uygulamasında veya Apple Music’te müzik başlatın ve macOS istediğinde
 sistem sesi izni verin. YouTube Music kullanıyorsanız **YouTube Music tarayıcısı**
 alanından Deskody Bridge ile eşleştirdiğiniz tarayıcıyı da seçin. Aynı tarayıcının
@@ -176,14 +180,15 @@ diğer sekmelerinden gelen ses çubukları etkileyebilir.
 Bu özellik varsayılan olarak kapalıdır. Deskody sesi cihazda işler, mikrofonu
 kullanmaz, sesi kaydetmez veya başka bir yere göndermez. İzin yoksa veya ses
 alınamıyorsa çubuklar hareketsiz kalır. Spotify Web API cihazları desteklenmez.
-Seçeneği kapatarak önceki animasyona dönebilirsiniz.
+Seçeneği kapatarak normal çubuk animasyonuna dönebilirsiniz.
 
 Notch, mevcut kurulumları güncelledikten sonra da varsayılan olarak yalnızca masaüstü
-Space’lerinde görünür. **Ayarlar → Deskody Notch → Tam ekran uygulamalarda göster**
-ile tam ekran uygulamaların üzerinde de görünmesini sağlayabilirsiniz. Bu tercih
-müziği kesmeden hemen kaydedilir. Açıkken Space değişimleri notch’un sabit yüzeyini
-ve açık/kapalı durumunu korur. Sarma sırasında süre canlı önizlenir; oynatıcı
-onaylayana kadar seçilen konum korunur.
+Space’lerinde görünür. Space değiştirirken açık ya da kapalı durumunu korur.
+**Ayarlar → Deskody Notch → Tam ekran uygulamalarda göster**
+ile notch’u tam ekran Space’lerinde gösterebilir ve desteklenen macOS sürümlerinde
+kaydırma animasyonu boyunca ekranda sabit tutabilirsiniz. Bu tercih müziği kesmeden
+hemen kaydedilir. Sarma sırasında süre canlı önizlenir ve oynatıcı onaylayana kadar
+seçilen konum korunur.
 
 **Ayarlar → Deskody Notch** veya menü çubuğundaki **Notch’u göster** ile açıp
 kapatabilirsiniz. Tercih hemen kaydedilir ve sonraki açılışlarda hatırlanır. Spotify

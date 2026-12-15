@@ -959,7 +959,7 @@ export default function App() {
                       <strong>{t("Çubukları müzikle eşleştir")}</strong>
                       <p>
                         {t(
-                          "Baslardan tizlere dört ses aralığını gösterir. macOS 14.2+ ve sistem sesi izni gerekir. Ses kaydedilmez.",
+                          "Baslardan tizlere yedi frekans bandını gösterir. macOS 14.2+ ve sistem sesi izni gerekir. Ses kaydedilmez.",
                         )}
                       </p>
                       {snapshot.settings.spotifyWeb &&
