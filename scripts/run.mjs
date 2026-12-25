@@ -13,7 +13,11 @@ if (existsSync(toolchains)) {
   ))
     paths.push(join(toolchains, name, "bin"));
 }
-env.PATH = [...paths, env.PATH].join(delimiter);
+// Windows names it "Path". This copy is case-sensitive, unlike process.env, and a
+// second "PATH" entry would replace the original for child processes.
+const pathKey =
+  Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+env[pathKey] = [...paths, env[pathKey]].filter(Boolean).join(delimiter);
 // A project-local dependency cache is optional; normal machines use their Cargo home.
 if (!env.CARGO_HOME && existsSync(resolve(".tools/cargo/registry")))
   env.CARGO_HOME = resolve(".tools/cargo");
