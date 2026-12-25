@@ -235,9 +235,9 @@ impl Service {
         self.cancel.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         let queue = self.tx.clone();
-        if tokio::task::spawn_blocking(move || queue.send(Command::Shutdown(Some(tx))))
+        if tokio::task::spawn_blocking(move || queue.send(Command::Shutdown(Some(tx))).is_ok())
             .await
-            .is_ok_and(|r| r.is_ok())
+            .unwrap_or(false)
         {
             let _ = rx.await;
         }
