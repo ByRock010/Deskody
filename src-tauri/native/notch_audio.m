@@ -90,20 +90,45 @@ static OSStatus dnAnalyze(AudioDeviceID device, const AudioTimeStamp *now,
     return noErr;
 }
 
-static DNLevels dnRead(DNAnalyzer *a, DNLevels previous) {
-    // Lift quiet details while leaving loud peaks room to move. Upper bands
-    // typically have less energy. Bridge a late buffer with a gentler decay.
+// Display history per band, in decibels. Main thread only.
+typedef struct {
+    DNLevels levels;
+    float average[DNBandCount], deviation[DNBandCount];
+} DNMeter;
+
+// A fixed loudness curve pins every bar near the top in dense, limited music.
+// Place each bar by how far its band departs from its own recent average, in
+// units of its usual variation. Absolute level only sets the resting height.
+// Called once per display tick, up to 60 times per second.
+static DNLevels dnRead(DNAnalyzer *a, DNMeter *meter) {
+    // Upper bands typically have less energy.
     const float gain[DNBandCount] = {1, 1.05f, 1.15f, 1.35f, 1.6f, 1.9f, 2.3f};
     for (int i = 0; i < DNBandCount; ++i) {
-        float rms = atomic_exchange(&a->peak[i], -1);
-        float energy = 10 * gain[i] * fmaxf(0, rms - .0002f);
-        float target = sqrtf(energy / (1 + energy));
-        float value = previous.band[i];
-        float release = rms < 0 ? .24f : .36f;
-        value += (target - value) * (target > value ? .9f : release);
-        previous.band[i] = value < .001f ? 0 : value;
+        float rms = atomic_exchange(&a->peak[i], -1), level = rms * gain[i];
+        float target = 0, value = meter->levels.band[i];
+        // Silence rests the bar but keeps its history for the next note.
+        if (level > .0008f) {
+            float decibels = 20 * log10f(level);
+            if (!meter->deviation[i]) {
+                // Show the first note as a rise.
+                meter->average[i] = decibels - 5;
+                meter->deviation[i] = 4;
+            }
+            float change = fmaxf(-14, fminf(14, decibels - meter->average[i]));
+            float rest = .15f + .35f * sqrtf(10 * level / (1 + 10 * level));
+            // The minimum deviation keeps steady tones from magnifying ripple.
+            float offset = tanhf(.55f * change / fmaxf(1.5f, meter->deviation[i]));
+            target = rest + offset * (offset > 0 ? 1 - rest : rest);
+            // Settle into a louder section in 0.8 s and a quieter one in 1.2 s.
+            meter->average[i] += change / (60 * (change > 0 ? .8f : 1.2f));
+            meter->deviation[i] += (fabsf(change) - meter->deviation[i]) / (60 * 3);
+        }
+        // Bridge a late buffer with a gentler decay.
+        float release = rms < 0 ? .12f : .18f;
+        value += (target - value) * (target > value ? .5f : release);
+        meter->levels.band[i] = value < .001f ? 0 : value;
     }
-    return previous;
+    return meter->levels;
 }
 
 // Match both the committed target and the current player. A settings save can
@@ -168,7 +193,7 @@ static dispatch_queue_t dnAudioQueue(void) {
 
 @implementation DeskodyNotchAudio {
     DNAnalyzer _analyzer;
-    DNLevels _display;
+    DNMeter _meter;
     atomic_bool _stopped;
     // Only the audio setup queue touches the HAL handles and process list.
     NSArray<NSNumber *> *_processes;
@@ -261,8 +286,7 @@ static dispatch_queue_t dnAudioQueue(void) {
 }
 
 - (DNLevels)levels {
-    _display = dnRead(&_analyzer, _display);
-    return _display;
+    return dnRead(&_analyzer, &_meter);
 }
 
 - (void)stop {

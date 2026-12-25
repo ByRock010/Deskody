@@ -18,15 +18,65 @@ static void feedTone(DNAnalyzer *analyzer, double sampleRate, double hz, float a
 static DNLevels tone(double sampleRate, double hz, float amplitude, BOOL planar) {
     DNAnalyzer analyzer = {0};
     dnConfigure(&analyzer, sampleRate);
-    DNLevels result = {0};
+    DNMeter meter = {0};
     for (int block = 0; block < 20; ++block) {
         feedTone(&analyzer, sampleRate, hz, amplitude, planar, block);
-        if (block % 4 == 3) result = dnRead(&analyzer, result);
+        if (block % 4 == 3) dnRead(&analyzer, &meter);
     }
-    return result;
+    return meter.levels;
+}
+
+// Loud, limited music: a full arrangement driven into soft clipping. Skip the
+// first five seconds, then measure how much the bars still move and differ.
+static void testDenseMix(void) {
+    DNAnalyzer analyzer = {0};
+    dnConfigure(&analyzer, 48000);
+    DNMeter meter = {0};
+    const int warmup = 5 * 60, ticks = 11 * 60;
+    double sum[DNBandCount] = {0}, squares[DNBandCount] = {0}, spread = 0, pinned = 0;
+    uint32_t random = 1;
+    long position = 0;
+    for (int tick = 1; tick <= ticks; ++tick) {
+        while ((position + 512) * 60 <= tick * 48000L) {
+            float data[1024];
+            for (int i = 0; i < 512; ++i) {
+                double t = (position + i) / 48000.0, beat = fmod(t, .5), offbeat = fmod(t + .5, 1), hat = fmod(t, .25);
+                random = random * 1664525 + 1013904223;
+                double noise = random / 2147483648.0 - 1, chord = 0;
+                for (int k = 1; k < 12; ++k) chord += (sin(2*M_PI*110*k*t + k) + sin(2*M_PI*164.8*k*t)) / k;
+                double mix = 1.1 * exp(-beat*14) * sin(2*M_PI*48*beat) + (.8*exp(-offbeat*16) + .35*exp(-hat*40) + .25) * noise
+                    + .35*chord + .6*sin(2*M_PI*55*t);
+                data[2*i] = data[2*i+1] = .7 * tanh(2.2 * mix);
+            }
+            struct { UInt32 count; AudioBuffer buffers[1]; } input = {1, {{2, sizeof(data), data}}};
+            dnAnalyze(0, NULL, (AudioBufferList *)&input, NULL, NULL, NULL, &analyzer);
+            position += 512;
+        }
+        DNLevels levels = dnRead(&analyzer, &meter);
+        if (tick <= warmup) continue;
+        float low = 1, high = 0;
+        for (int i = 0; i < DNBandCount; ++i) {
+            float value = levels.band[i];
+            sum[i] += value; squares[i] += value * value;
+            low = fminf(low, value); high = fmaxf(high, value);
+            pinned += value > .8f;
+        }
+        spread += high - low;
+    }
+    double count = ticks - warmup, average = 0, movement = 0;
+    for (int i = 0; i < DNBandCount; ++i) {
+        double mean = sum[i] / count;
+        average += mean / DNBandCount;
+        movement += sqrt(fmax(0, squares[i] / count - mean * mean)) / DNBandCount;
+    }
+    spread /= count; pinned /= count * DNBandCount;
+    check(average > .3 && average < .65 && movement > .08 && spread > .2 && pinned < .1,
+        [NSString stringWithFormat:@"loud dense music keeps bars moving apart below the ceiling (average=%.2f movement=%.2f spread=%.2f pinned=%.0f%%)",
+            average, movement, spread, pinned * 100]);
 }
 
 static void testBands(void) {
+    testDenseMix();
     const double hz[DNBandCount] = {50, 130, 280, 610, 1300, 2700, 8500};
     for (int i = 0; i < DNBandCount; ++i) {
         DNLevels stereo = tone(48000, hz[i], .15, NO);
@@ -49,11 +99,12 @@ static void testBands(void) {
     dnConfigure(&burst, 48000);
     feedTone(&burst, 48000, 610, .15, NO, 0);
     feedTone(&burst, 48000, 610, .15, NO, 1);
-    DNLevels onset = dnRead(&burst, (DNLevels){0});
-    check(onset.band[3] > .5, @"a short note moves its bar by the first display update");
-    DNLevels tail = dnRead(&burst, onset);
+    DNMeter meter = {0};
+    DNLevels onset = dnRead(&burst, &meter);
+    check(onset.band[3] > .3, @"a short note moves its bar by the first display update");
+    DNLevels tail = dnRead(&burst, &meter);
     check(tail.band[3] < onset.band[3] && tail.band[3] > .7 * onset.band[3], @"a late buffer decays smoothly");
-    for (int i = 0; i < 30; ++i) tail = dnRead(&burst, tail);
+    for (int i = 0; i < 60; ++i) tail = dnRead(&burst, &meter);
     check(tail.band[3] == 0 && tone(44100, 60, 0, YES).band[0] == 0, @"silence settles at rest");
     NSString *yt = @"browser:music.youtube.com";
     NSMutableDictionary *settings = [@{@"provider":@"system", @"targetPlayer":yt, @"browserBridge":@YES} mutableCopy];

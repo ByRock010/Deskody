@@ -65,8 +65,14 @@ A serial queue creates and disposes the tap and its private aggregate device.
 The existing five-second compact timer checks for process, output or stream
 changes. The audio callback filters each stereo channel into seven bands with
 six crossovers from bass to treble. Only 12 ms RMS peaks are published through atomics.
-AppKit reads them up to 60 times per second and uses a fast attack, a gentler decay
-for late buffers and a nonlinear response that gives quiet signals more visible movement.
+AppKit reads them up to 60 times per second. Each bar shows how far its band departs
+from its own recent average in decibels, scaled by the band's usual variation. The
+average settles in about a second (0.8 s rising, 1.2 s falling). Absolute level only
+raises the resting height, so quiet and loud passages remain distinguishable. A fixed
+loudness curve pinned every bar near the top in dense, limited music. Sustained steady
+sound rests around mid-height or lower. Attack is quick, with a slower release and a
+gentler decay for late buffers. The history-relative scale is inspired by
+[projectM's loudness tracking](https://github.com/projectM-visualizer/projectm/blob/master/src/libprojectM/Audio/Loudness.cpp).
 No samples enter Rust, settings or IPC.
 Expansion, pause, Reduce Motion, suspension and hiding the bars stop measurement.
 This remains independent of interruption detection and media polling.
@@ -183,7 +189,7 @@ collapsed edge alignment, transport payloads, focus preservation, disabled capab
 suspension, Reduce Motion and teardown. It does not play music or change user settings.
 Set `DESKODY_TEST_REQUIRE_OVERLAY=1` to also require the app-owned Space on a macOS
 version with verified support for the WindowServer functions.
-`tests/native-notch-audio.m` feeds synthetic tones and silence through the real
+`tests/native-notch-audio.m` feeds synthetic tones, a dense limited mix and silence through the real
 analyzer and substitutes a fixture for device access in the host. Live TCC grants,
 protected media and device routing still require manual testing with a bundled app.
 The test briefly creates a fullscreen fixture. Physical desktop swipes, display hot-plug,
