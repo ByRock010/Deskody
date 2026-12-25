@@ -66,15 +66,16 @@ Algılama aralığı 750–10000 ms, varsayılan 1500 ms'dir. Aktif olmayan otom
 
 ## IPC sözleşmesi
 
-| Komut                | Girdi                                                               | Çıktı                                                 |
-| -------------------- | ------------------------------------------------------------------- | ----------------------------------------------------- |
-| `get_snapshot`       | —                                                                   | `Snapshot { settings, status, permissions, players }` |
-| `save_settings`      | `{ settings: Settings }`                                            | Doğrulanıp atomik kaydedilmiş `Settings`              |
-| `request_permission` | `{ kind: "accessibility" \| "automation" \| "spotify" \| "browser" \| "audio" \| "settings" \| "settingsAutomation" \| "settingsAudio" }`           | `Permissions`                                         |
-| `media_action`       | `{ action: "play" \| "pause" \| "mediaKey" \| "resumeAutomation" }` | `void`                                                |
-| `refresh_status`     | —                                                                   | `void`; worker taraması istenir                       |
-| `get_pairing_token`  | —                                                                   | Yerel tarayıcı eşleştirme anahtarı                    |
-| `spotify_connect`    | `{ disconnect: boolean }`                                           | Sistem tarayıcısında OAuth veya yerel kimliği silme   |
+| Komut                | Girdi                                                                                                                                     | Çıktı                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `get_snapshot`       | —                                                                                                                                         | `Snapshot { settings, status, permissions, players }` |
+| `save_settings`      | `{ settings: Settings }`                                                                                                                  | Doğrulanıp atomik kaydedilmiş `Settings`              |
+| `request_permission` | `{ kind: "accessibility" \| "automation" \| "spotify" \| "browser" \| "audio" \| "settings" \| "settingsAutomation" \| "settingsAudio" }` | `Permissions`                                         |
+| `media_action`       | `{ action: "play" \| "pause" \| "mediaKey" \| "resumeAutomation" }`                                                                       | `void`                                                |
+| `refresh_status`     | —                                                                                                                                         | `void`; worker taraması istenir                       |
+| `get_pairing_token`  | —                                                                                                                                         | Yerel tarayıcı eşleştirme anahtarı                    |
+| `download_extension` | —                                                                                                                                         | Bu sürümün Bridge ZIP’ini tarayıcıda açar             |
+| `spotify_connect`    | `{ disconnect: boolean }`                                                                                                                 | Sistem tarayıcısında OAuth veya yerel kimliği silme   |
 
 `deskody://status` olayı `Snapshot` yayınlar. React StrictMode ve unmount sırasında dinleyici kaldırılır. Form taslağı canlı olaylarla ezilmez. Event payload'ı kendi sunucusundan uzaktan bir sayfaya gönderilmez; Tauri yalnızca paketlenmiş frontend'i yükler. Shell/fs/opener gibi genel frontend eklenti yetkileri verilmemiştir. Rust command'ları kullanıcı girdisini ayrıca doğrular; yalnızca capabilities dosyasına güvenilmez.
 

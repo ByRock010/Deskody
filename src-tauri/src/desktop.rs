@@ -432,6 +432,16 @@ fn get_pairing_token(service: State<'_, Service>) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn download_extension() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::browser::download_url().and_then(|url| crate::spotify::open_browser(&url))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn spotify_connect(disconnect: bool, service: State<'_, Service>) -> Result<(), String> {
     let id = service
         .get()
@@ -489,6 +499,7 @@ pub fn run() {
             media_action,
             refresh_status,
             get_pairing_token,
+            download_extension,
             spotify_connect
         ])
         .setup(|app| {

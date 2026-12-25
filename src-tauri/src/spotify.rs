@@ -203,7 +203,7 @@ pub fn logout(id: &str) -> Result<()> {
     REVISION.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }
-fn open_browser(url: &str) -> Result<()> {
+pub fn open_browser(url: &str) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         crate::process::run("/usr/bin/open", &[url], Duration::from_secs(3))?;

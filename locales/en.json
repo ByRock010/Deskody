@@ -176,9 +176,6 @@
   "BAĞLI DEĞİL": "DISCONNECTED",
   "Sekmeleri müziğinle eşleştir": "Connect your tabs to your music",
   "Firefox/Chromium sekmeleri ve YouTube Music kontrolü.": "Firefox/Chromium tabs and YouTube Music control.",
-  "Tarayıcıda geliştirici modunu açıp": "Enable developer mode in your browser and load the",
-  "browser-extension": "browser-extension",
-  "klasörünü paketlenmemiş eklenti olarak yükle.": "folder as an unpacked extension.",
   "Bu ayarı kaydet. Eşleştirme anahtarını eklentinin ayarlarına yapıştır.": "Save this setting. Paste the pairing key into the extension’s settings.",
   "YouTube Music için müzik kaynağından eklenti oynatıcısını seç.": "For YouTube Music, select the extension player as your music source.",
   "Eşleştirme anahtarını göster": "Show pairing key",
@@ -563,8 +560,6 @@
   "Kuruluma başla": "Start setup",
   "Kuralı kaydet": "Save rule",
   "Denemeden devam et": "Continue without trying",
-  "Deskody Bridge eklentisini indirip tarayıcına yükle.": "Download the Deskody Bridge extension and add it to your browser.",
-  "Eşleştirme anahtarını eklentinin ayarlarına yapıştır.": "Paste the pairing key into the extension’s settings.",
   "Anahtarı kopyala": "Copy key",
   "YouTube Music’i açıp bir şarkı başlat.": "Open YouTube Music and start a song.",
   "Örnek masaüstü": "Example desktop",
@@ -595,5 +590,10 @@
   "Bu izin kapalı. Sistem Ayarları’nda Deskody’yi açabilirsin.": "This permission is off. You can turn Deskody on in System Settings.",
   "Sistem Ayarları’nı aç": "Open System Settings",
   "Yeniden sor": "Ask again",
-  "Bunu atla": "Skip this"
+  "Bunu atla": "Skip this",
+  "Eklentiyi indir": "Download the extension",
+  "ve inen ZIP dosyasını aç.": "and open the ZIP file.",
+  "Chrome, Edge veya Brave’de": "In Chrome, Edge or Brave, open",
+  "sayfasını aç. Geliştirici modunu aç, “Paketlenmemiş öğe yükle” ile Deskody Bridge klasörünü seç.": "and turn on Developer mode. Choose “Load unpacked” and select the Deskody Bridge folder.",
+  "ve eklentinin simgesine tıklayıp yapıştır.": "then click the extension’s icon and paste it."
 }

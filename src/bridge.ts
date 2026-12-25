@@ -129,6 +129,8 @@ export const api = {
   refresh: (): Promise<void> =>
     desktop ? invoke("refresh_status") : Promise.resolve(),
   token: (): Promise<string> => invoke("get_pairing_token"),
+  /** Opens the package of this release in the browser, which downloads it. */
+  downloadExtension: (): Promise<void> => invoke("download_extension"),
   spotify: (disconnect = false): Promise<void> =>
     invoke("spotify_connect", { disconnect }),
   subscribe: (callback: (s: Snapshot) => void) =>

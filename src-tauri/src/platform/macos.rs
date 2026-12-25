@@ -213,8 +213,7 @@ impl Platform for MacOs {
                     "settingsAudio" => "Privacy_AudioCapture",
                     _ => "Privacy_Accessibility",
                 };
-                let url =
-                    format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
+                let url = format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
                 process::run("/usr/bin/open", &[&url], Duration::from_secs(2))?;
                 Ok(())
             }

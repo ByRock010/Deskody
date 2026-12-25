@@ -521,7 +521,9 @@ export default function App() {
                         ? status.decision
                         : t(status.decision)
                       : running
-                        ? t("Aktif uygulaman bir kuralla eşleştiğinde müziğin hazır.")
+                        ? t(
+                            "Aktif uygulaman bir kuralla eşleştiğinde müziğin hazır.",
+                          )
                         : t(
                             "Otomasyonu aç. Müziğin, çalıştığın uygulamaya göre kendiliğinden değişsin.",
                           )}
@@ -591,7 +593,8 @@ export default function App() {
                   <div>
                     <span>{t("Diğer medya koruması")}</span>
                     <strong className="stat-text">
-                      {snapshot.settings.enabled && snapshot.settings.pauseOnOtherAudio
+                      {snapshot.settings.enabled &&
+                      snapshot.settings.pauseOnOtherAudio
                         ? t("Açık")
                         : t("Kapalı")}
                     </strong>
@@ -630,11 +633,14 @@ export default function App() {
                   )}
                   {desktop && !status.player && (
                     <div className="helper">
-                      {t(snapshot.settings.targetPlayer === "browser:music.youtube.com"
+                      {t(
+                        snapshot.settings.targetPlayer ===
+                          "browser:music.youtube.com"
                           ? status.bridgeConnected
                             ? "YouTube Music sekmesini açın. Gerekirse bir kez oynatmayı başlatın."
                             : "Deskody Bridge’i etkinleştirip tarayıcıyla eşleştirin."
-                          : "Müzik kaynağını açın. Oynatıcı görünmüyorsa sistem izinlerini kontrol edin.")}{" "}
+                          : "Müzik kaynağını açın. Oynatıcı görünmüyorsa sistem izinlerini kontrol edin.",
+                      )}{" "}
                       <button
                         className="text-button"
                         onClick={() => setPage("settings")}
@@ -667,7 +673,9 @@ export default function App() {
                     <ShieldCheck size={16} />
                     <p>
                       {" "}
-                      {t("Başka medya veya arama sesi algılanınca müzik duraklar.")}{" "}
+                      {t(
+                        "Başka medya veya arama sesi algılanınca müzik duraklar.",
+                      )}{" "}
                       <span>
                         {" "}
                         {t(
@@ -1454,9 +1462,19 @@ export default function App() {
                 <ol className="setup-steps">
                   <li>
                     {" "}
-                    {t("Tarayıcıda geliştirici modunu açıp")}{" "}
-                    <code>browser-extension</code>{" "}
-                    {t("klasörünü paketlenmemiş eklenti olarak yükle.")}{" "}
+                    <button
+                      className="text-button"
+                      disabled={!desktop || busy}
+                      onClick={() => void execute(api.downloadExtension)}
+                    >
+                      {t("Eklentiyi indir")}
+                    </button>{" "}
+                    {t("ve inen ZIP dosyasını aç.")}{" "}
+                    {t("Chrome, Edge veya Brave’de")}{" "}
+                    <code>chrome://extensions</code>{" "}
+                    {t(
+                      "sayfasını aç. Geliştirici modunu aç, “Paketlenmemiş öğe yükle” ile Deskody Bridge klasörünü seç.",
+                    )}{" "}
                   </li>
                   <li>
                     {" "}

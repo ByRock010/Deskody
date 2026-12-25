@@ -211,10 +211,13 @@
   align-items: center;
   gap: 6px;
   color: var(--sage);
-  padding: 2px 4px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  margin-right: 5px;
 }
-.onboarding-guide [role="alert"] {
-  display: block;
+.onboarding-guide-error {
+  list-style: none;
   color: #f0c08e;
 }
 .onboarding-copy .application-search input {

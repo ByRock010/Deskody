@@ -60,6 +60,17 @@ pub struct BrowserCommand {
     pub track_id: Option<String>,
 }
 
+/// The Chromium package published with this version of the app.
+pub fn download_url() -> Result<String> {
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../browser-extension/manifest.json"))?;
+    let extension = manifest["version"].as_str().unwrap_or_default();
+    Ok(format!(
+        "https://github.com/ByRock010/Deskody/releases/download/v{}/Deskody-Bridge-{extension}-Chromium.zip",
+        env!("CARGO_PKG_VERSION")
+    ))
+}
+
 #[derive(Default)]
 pub struct Bridge {
     pub enabled: bool,
@@ -587,6 +598,20 @@ impl crate::platform::Platform for WithBrowser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extension_download_points_at_this_release() {
+        let url = download_url().unwrap();
+        let name = url
+            .strip_prefix(concat!(
+                "https://github.com/ByRock010/Deskody/releases/download/v",
+                env!("CARGO_PKG_VERSION"),
+                "/Deskody-Bridge-"
+            ))
+            .and_then(|rest| rest.strip_suffix("-Chromium.zip"))
+            .unwrap();
+        assert!(name.split('.').count() == 3 && name.split('.').all(|n| n.parse::<u32>().is_ok()));
+    }
     #[test]
     fn transition_payload_has_one_atomic_operation_and_optional_legacy_capability() {
         let payload = serde_json::to_value(BrowserCommand {

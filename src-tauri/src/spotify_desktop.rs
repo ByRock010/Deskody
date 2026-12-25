@@ -85,7 +85,11 @@ fn local_target(json: &str) -> Result<Option<String>> {
         return Err(err("Spotify yerel cihaz kimliği doğrulanamadı"));
     }
     // An idle Spotify reports a missing, null or empty active device.
-    match devices.active_device_id.as_deref().filter(|id| !id.is_empty()) {
+    match devices
+        .active_device_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+    {
         Some(active) if active == device.device_id => Ok(None),
         Some(_) => Err(err(
             "Spotify başka bir cihazda çalıyor. Devam etmek için Spotify’da bu Mac’i seçin.",

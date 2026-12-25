@@ -162,6 +162,7 @@ python3 scripts/package-windows-test.py  # Built x64 installer + clean extension
 - See [docs/WINDOWS-BUILD.md](docs/WINDOWS-BUILD.md) for native Windows and macOS MinGW cross-build instructions. Pass `--installer` explicitly if multiple versions exist, and `--target` when not MSVC. Local `.tools/cross` sysroots are machine-specific, not a project prerequisite.
 - Read the current app version from `package.json`. When releasing, keep it aligned with the root package entries in `package-lock.json`, the Deskody package in `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`. UI version labels derive from `package.json`.
 - Extension version is independent in `browser-extension/manifest.json`. Change it when shipping extension changes; regenerate extension output instead of editing generated manifests.
+- The app links to `releases/download/v<app version>/Deskody-Bridge-<extension version>-Chromium.zip` (`browser::download_url`). Every release must include that asset, even when the extension has not changed.
 - Local macOS bundles are ad-hoc signed, not Developer ID notarized. Building a DMG does not prove that another Mac will accept it. Likewise, successful cross-compilation is not a Windows install/runtime test.
 - When an installation update is part of the task, preserve user settings/pairing, back up the previous app and verify the installed version. Do not assume an ignored installer helper exists on another machine.
 

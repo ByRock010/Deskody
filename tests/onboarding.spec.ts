@@ -383,7 +383,14 @@ test("YouTube Music explains the extension and enables the bridge", async ({
   await firstLaunch(page);
   await page.getByRole("button", { name: "Start setup" }).click();
   await page.getByRole("button", { name: /YouTube Music/ }).click();
-  await expect(page.getByText("Paste the pairing key")).toBeVisible();
+  await page.getByRole("button", { name: "Download the extension" }).click();
+  expect(
+    await page.evaluate(() =>
+      (window as any).desk.calls.some(
+        (c: any) => c.cmd === "download_extension",
+      ),
+    ),
+  ).toBe(true);
   expect(await settingsOf(page)).toMatchObject({
     provider: "system",
     targetPlayer: "browser:music.youtube.com",

@@ -1524,7 +1524,14 @@ mod tests {
     #[tokio::test]
     async fn a_brief_sound_before_the_rule_settles_does_not_drop_its_song() {
         let harness = song_harness();
-        harness.input.lock().unwrap().player.as_mut().unwrap().playing = Some(false);
+        harness
+            .input
+            .lock()
+            .unwrap()
+            .player
+            .as_mut()
+            .unwrap()
+            .playing = Some(false);
         harness.enter(claude());
         harness.input.lock().unwrap().context.other_audio = Some(true);
         harness.wait(|s| s.status.media_interrupted);
@@ -1540,23 +1547,30 @@ mod tests {
         let harness = song_harness();
         let play = format!("play:{SONG}");
         let track = |id: &str| {
-            harness.input.lock().unwrap().player.as_mut().unwrap().track_id = id.into();
+            harness
+                .input
+                .lock()
+                .unwrap()
+                .player
+                .as_mut()
+                .unwrap()
+                .track_id = id.into();
         };
         harness.enter(claude());
         harness.settle();
         track(SONG);
-        assert_eq!(harness.calls(), [play.clone()]);
+        assert_eq!(harness.calls(), std::slice::from_ref(&play));
         // The song is still playing on return.
         harness.enter(finder());
         harness.settle();
         harness.enter(claude());
         harness.settle();
-        assert_eq!(harness.calls(), [play.clone()]);
+        assert_eq!(harness.calls(), std::slice::from_ref(&play));
         // Refreshing in place keeps whatever plays now.
         track("spotify:track:own");
         harness.service.refresh();
         harness.settle();
-        assert_eq!(harness.calls(), [play.clone()]);
+        assert_eq!(harness.calls(), std::slice::from_ref(&play));
         // The listener chose something else before coming back.
         harness.enter(finder());
         harness.settle();

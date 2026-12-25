@@ -6,9 +6,9 @@ Music that follows your focus. Deskody is a macOS-first menu bar app built with 
 
 ## Download for macOS
 
-Download [Deskody 0.1.18 for macOS (Universal DMG)](https://github.com/ByRock010/Deskody/releases/download/v0.1.18/Deskody_macOS_universal.dmg). Open it, drag **Deskody** into **Applications**, then launch it from there. The build supports Apple Silicon and Intel Macs. If macOS blocks the first launch, follow [Apple’s steps for opening an app that hasn’t been notarized](https://support.apple.com/en-us/102445).
+Download [Deskody 0.1.19 for macOS (Universal DMG)](https://github.com/ByRock010/Deskody/releases/download/v0.1.19/Deskody_macOS_universal.dmg). Open it, drag **Deskody** into **Applications**, then launch it from there. The build supports Apple Silicon and Intel Macs. If macOS blocks the first launch, follow [Apple’s steps for opening an app that hasn’t been notarized](https://support.apple.com/en-us/102445).
 
-For YouTube Music, download the optional [Deskody Bridge 0.1.9 ZIP for Chromium browsers](https://github.com/ByRock010/Deskody/releases/download/v0.1.18/Deskody-Bridge-0.1.9-Chromium.zip). Extract it and load the **Deskody Bridge** folder in your browser’s extension manager, then follow the [pairing instructions](#browser-extension-and-youtube-music).
+For YouTube Music, download the optional [Deskody Bridge 0.1.9 ZIP for Chromium browsers](https://github.com/ByRock010/Deskody/releases/download/v0.1.19/Deskody-Bridge-0.1.9-Chromium.zip). Extract it and load the **Deskody Bridge** folder in your browser’s extension manager, then follow the [pairing instructions](#browser-extension-and-youtube-music).
 
 ## Language
 

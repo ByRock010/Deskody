@@ -5,6 +5,7 @@ import {
   CircleAlert,
   Copy,
   Disc3,
+  Download,
   LoaderCircle,
   Music2,
   Search,
@@ -610,33 +611,55 @@ function Connection({
 function BridgeGuide() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const attempt = async (work: () => Promise<unknown>) => {
+    setError("");
+    try {
+      await work();
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    }
+  };
   return (
     <ol className="onboarding-guide">
       <li>
-        {t("Deskody Bridge eklentisini indirip tarayıcına yükle.")}{" "}
-        <code>github.com/ByRock010/Deskody</code>
-      </li>
-      <li>
-        {t("Eşleştirme anahtarını eklentinin ayarlarına yapıştır.")}{" "}
         <button
           type="button"
           disabled={!desktop}
-          onClick={async () => {
-            setError("");
-            try {
+          onClick={() => void attempt(api.downloadExtension)}
+        >
+          <Download size={14} aria-hidden="true" />
+          {t("Eklentiyi indir")}
+        </button>
+        {t("ve inen ZIP dosyasını aç.")}
+      </li>
+      <li>
+        {t("Chrome, Edge veya Brave’de")} <code>chrome://extensions</code>{" "}
+        {t(
+          "sayfasını aç. Geliştirici modunu aç, “Paketlenmemiş öğe yükle” ile Deskody Bridge klasörünü seç.",
+        )}
+      </li>
+      <li>
+        <button
+          type="button"
+          disabled={!desktop}
+          onClick={() =>
+            void attempt(async () => {
               await navigator.clipboard.writeText(await api.token());
               setCopied(true);
-            } catch (e) {
-              setError(String(e instanceof Error ? e.message : e));
-            }
-          }}
+            })
+          }
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? t("Anahtar kopyalandı") : t("Anahtarı kopyala")}
         </button>
-        {error && <span role="alert">{t(error)}</span>}
+        {t("ve eklentinin simgesine tıklayıp yapıştır.")}
       </li>
       <li>{t("YouTube Music’i açıp bir şarkı başlat.")}</li>
+      {error && (
+        <li className="onboarding-guide-error" role="alert">
+          {t(error)}
+        </li>
+      )}
     </ol>
   );
 }

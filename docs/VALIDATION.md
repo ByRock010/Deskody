@@ -1,3 +1,19 @@
+# Deskody 0.1.19 introduction and permissions — 2026-12-25
+
+- Browser tests with a mocked desktop cover the first-installation introduction:
+  resuming, skipping, a failed save, granting, refusing and skipping each macOS
+  permission, no permission request before its button is pressed, the direct
+  extension download, and Windows without the permission step.
+- The owner tried the introduction and its real macOS permission prompts in a
+  temporary configuration and reported that they worked. Normal settings opened
+  without the introduction and were unchanged.
+- Vitest, Playwright, core Rust tests, Clippy for macOS, and the native Spotify,
+  notch and menu suites were run for 0.1.19. Windows and Linux were not run.
+  The notch fixture failed once at "hover expands native controls without
+  activation" and then passed three consecutive runs; the notch code is unchanged.
+
+---
+
 # Deskody 0.1.18 version alignment — 2026-12-15
 
 - Aligned the app version in the npm, Cargo and Tauri metadata. The production
