@@ -125,6 +125,15 @@ char *mo_context(const char *excluded) {
     }
 }
 
+// Main thread, once. The callback only wakes the worker; it reads no context here.
+void mo_observe_activation(void (*changed)(void)) {
+    static id observer;
+    if (observer || !changed) return;
+    observer = [NSWorkspace.sharedWorkspace.notificationCenter
+        addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:nil
+        usingBlock:^(NSNotification *notification) { (void)notification; changed(); }];
+}
+
 bool mo_accessibility(void) { return AXIsProcessTrusted(); }
 bool mo_audio_supported(void) { return audioSupported(); }
 void mo_request_accessibility(void) {

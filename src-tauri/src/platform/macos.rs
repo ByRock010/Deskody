@@ -126,6 +126,19 @@ impl Platform for MacOs {
     fn request_permission(&self, kind: &str) -> Result<()> {
         match kind {
             "accessibility" => {
+                // macOS ties the grant to the code signature. After an update of an ad-hoc
+                // signed app, System Settings still shows the old grant as enabled although
+                // it no longer applies. Drop that stale record so the prompt creates a valid
+                // one. Development builds must not touch the installed app's record.
+                let bundled = std::env::current_exe()
+                    .is_ok_and(|path| path.to_string_lossy().contains(".app/Contents/MacOS/"));
+                if bundled && !unsafe { mo_accessibility() } {
+                    let _ = process::run(
+                        "/usr/bin/tccutil",
+                        &["reset", "Accessibility", "dev.musicoptimizer.desktop"],
+                        Duration::from_secs(4),
+                    );
+                }
                 unsafe {
                     mo_request_accessibility();
                 }
@@ -224,7 +237,7 @@ impl Platform for MacOs {
     }
     fn media_key(&mut self) -> Result<()> {
         if !unsafe { mo_accessibility() } {
-            return Err(err("Medya tuşu için Erişilebilirlik izni gerekli"));
+            return Err(err("Medya tuşu için Erişilebilirlik izni gerekli. Sistem izinleri bölümünde İzin ver’e basın."));
         }
         unsafe {
             mo_media_key();

@@ -34,7 +34,7 @@ Yalnızca arayüzü görmek için `npm run dev`. Web önizlemesi müzik kontrol 
 ## İlk kullanım
 
 1. Spotify masaüstü uygulamasını açıp bir parça seçin.
-2. **Ayarlar → Sistem izinleri** bölümünden macOS Erişilebilirlik iznini verin. Spotify/tarayıcı erişiminde macOS Automation onayını tamamlayın. İzin değişince **Yenile** düğmesini kullanın. macOS bazen uygulamanın yeniden açılmasını ister.
+2. **Ayarlar → Sistem izinleri** bölümünden macOS Erişilebilirlik iznini verin. Spotify/tarayıcı erişiminde macOS Automation onayını tamamlayın. İzin değişince **Yenile** düğmesini kullanın. Güncellemeden sonra izin açık göründüğü hâlde çalışmıyorsa aynı bölümde **İzin ver**’e basıp Deskody’yi listede yeniden açın. macOS bazen uygulamanın yeniden açılmasını ister.
 3. **Kurallarım** bölümünde uygulama veya dosya bağlamını, eylemi ve isteğe bağlı olarak şarkıyı veya müzik bağlantısını seçin. **Kuralı uygula** doğrudan kaydeder ve çalışan motora iletir. Kural anahtarları ve silme işlemi de doğrudan kaydedilir. Genel ayarlar ve içe aktarma için **Değişiklikleri kaydet** kullanılır.
 4. **Genel bakış** ekranındaki otomasyonu açın. Varsayılan olarak kapalıdır.
 
@@ -87,7 +87,7 @@ Tarayıcı eklentisi tüm platformlarda diğer sekmelerin `audible` durumunu ve 
 
 Mac’te Spotify şarkı, liste ve albüm bağlantıları artık kurallarda kullanılabilir. Paylaşım bağlantısındaki `?si=...` kısmını silmeniz gerekmez. Spotify masaüstü uygulaması açık ve hesabınıza giriş yapılmış olmalı; bu yerel yol için Premium, Developer Client ID veya tarayıcı eklentisi gerekmez.
 
-İçerik başlatmak için açık Spotify uygulamasının kendi paketindeki `spotify_cli` kullanılır. Spotify Connect’te bu Mac zaten seçiliyse şarkı, liste veya albüm başlatılır. Başka cihaz aktifse burada dinlemeye devam etmek istediğinizde Spotify’dan bu Mac’i seçin. Normal ve tam ekran pencerelerde Spotify’ın aktive olmaması canlı testin kabul koşuludur.
+İçerik başlatmak için açık Spotify uygulamasının kendi paketindeki `spotify_cli` kullanılır. Spotify Connect’te bu Mac seçiliyse veya hiçbir cihazda müzik çalmıyorsa şarkı, liste veya albüm başlatılır. Başka cihaz aktifse burada dinlemeye devam etmek istediğinizde Spotify’dan bu Mac’i seçin. Normal ve tam ekran pencerelerde Spotify’ın aktive olmaması canlı testin kabul koşuludur.
 
 Spotify güncel olmalı ve paketinde bu kontrol aracı bulunmalı (doğrulanan istemci: 1.2.99.317). Eski sürümlerde pencereyi öne getiren bir yedek yöntem çalıştırılmaz; Spotify’ı güncelleme hatası gösterilir. Duraklatma, devam etme ve ses ayarı mevcut AppleScript kontrolünü kullanır. Spotify’ın kendi hesap/reklam/içerik kısıtları geçerlidir. [Araştırma, uygulama ayrıntıları ve test sınırları](docs/SPOTIFY.md).
 
@@ -122,7 +122,7 @@ Köprü yalnızca `127.0.0.1:43827` dinler. İstekler 16 KiB ile sınırlıdır;
 
 ### Uygulama seçimi ve ortak kurallar (masaüstü 0.1.5)
 
-Kural düzenleyicisinde **Şu bağlamda → Uygulamalar** seçin. Bilgisayardaki uygulamalar alfabetik listelenir; arama alanıyla bulup birden fazla kutucuğu işaretleyin. Örneğin **Visual Studio Code + Preview** seçildiğinde aynı kural ve müzik bağlantısı ikisinde de geçerlidir. Seçili uygulamalar arasında geçiş yapmak aynı playlist'i baştan açmaz. Duraklatma kuralları ve diğer medya kesicileri önceliklerini korur.
+Kural düzenleyicisinde **Şu bağlamda → Uygulamalar** seçin. Bilgisayardaki uygulamalar alfabetik listelenir; arama alanıyla bulup birden fazla kutucuğu işaretleyin. Örneğin **Visual Studio Code + Preview** seçildiğinde aynı kural ve müzik bağlantısı ikisinde de geçerlidir. Seçili uygulamalar arasında geçiş yapmak aynı playlist'i baştan açmaz. Tek şarkılık bir kurala döndüğünüzde, arada başka müzik açtıysanız şarkı yeniden çalınır. Duraklatma kuralları ve diğer medya kesicileri önceliklerini korur.
 
 Liste yalnızca düzenleyici açıldığında veya yenile düğmesine basıldığında okunur; uygulamaları açmaz ve ek Accessibility/Admin izni istemez. macOS `/Applications`, `/System/Applications` ve `~/Applications` içindeki bundle kimlikleri; Windows Başlat menüsü EXE kısayolları/App Paths; Linux XDG `.desktop` kayıtları kullanılır. Standart konumlar dışındaki taşınabilir programlar ve bazı Windows Store uygulamaları listelenmeyebilir. **Son kullanılanı ekle** veya **Listede olmayan bir uygulama ekle** seçenekleri korunur.
 

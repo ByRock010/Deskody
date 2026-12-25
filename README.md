@@ -34,7 +34,7 @@ Use `npm run dev` for a browser-only UI preview. The preview cannot control musi
 ## Getting started
 
 1. Open the Spotify desktop app, sign in and select a track, or set up YouTube Music using the browser extension below.
-2. Open **Settings → System permissions** and grant macOS Accessibility access. Approve Automation requests for the selected player/browser. Refresh after changing permissions; macOS may require restarting Deskody.
+2. Open **Settings → System permissions** and grant macOS Accessibility access. Approve Automation requests for the selected player/browser. Refresh after changing permissions; macOS may require restarting Deskody. If an update leaves Accessibility on but not working, choose **Grant permission** there and turn Deskody on again in the list.
 3. In **My rules**, choose the applications or document/browser condition, action and optional song or music link. **Apply rule** saves immediately. Rule switches and deletion also save immediately; general settings and imported rules use **Save changes**.
 4. Enable automation in **Overview** or the menu bar. It is off by default.
 
@@ -59,7 +59,7 @@ After a short typing pause Deskody sends the query to the selected service. It k
 
 ### Select multiple applications
 
-In the rule editor, choose **Applications**, search the installed applications and select one or more checkboxes. A rule for **Visual Studio Code + Preview** uses the same music in both. Switching between selected applications does not restart an unchanged playlist. Pause rules and other-media interruptions keep their priority.
+In the rule editor, choose **Applications**, search the installed applications and select one or more checkboxes. A rule for **Visual Studio Code + Preview** uses the same music in both. Switching between selected applications does not restart an unchanged playlist. Returning to a rule for a single song plays it again if you chose other music in the meantime. Pause rules and other-media interruptions keep their priority.
 
 The application catalogue is read when opening or refreshing the picker, without launching applications or requesting additional Accessibility/Admin access:
 
@@ -166,7 +166,7 @@ The browser extension detects other audible tabs and YouTube Music playback on a
 
 On macOS, Spotify track, playlist and album links work without Premium, a Developer Client ID or an extension. Shared `?si=...` parameters are accepted. Spotify must already be running and signed in.
 
-Deskody starts content using the running Spotify app's bundled `spotify_cli` when Spotify Connect already has this Mac selected. If another device is active, choose this Mac in Spotify when you want to listen here. Pause, resume and volume use AppleScript.
+Deskody starts content using the running Spotify app's bundled `spotify_cli` when this Mac is the selected Spotify Connect device or nothing is playing on any device. If another device is active, choose this Mac in Spotify when you want to listen here. Pause, resume and volume use AppleScript.
 
 Spotify must be up to date and include this helper (verified client: 1.2.99.317). If unavailable, Deskody asks you to update Spotify instead of falling back to a method that activates its window. Spotify's account, advertising and content restrictions still apply. See [implementation research and test limits](docs/SPOTIFY.md).
 

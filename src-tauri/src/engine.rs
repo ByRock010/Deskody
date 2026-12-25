@@ -195,6 +195,11 @@ impl Gate {
     pub fn candidate_is_stable(&self, now: Instant, settle: Duration) -> bool {
         now.saturating_duration_since(self.since) >= settle
     }
+    /// Time until a pending change can take effect.
+    pub fn remaining(&self, now: Instant, settle: Duration) -> Option<Duration> {
+        (self.pending != self.settled)
+            .then(|| settle.saturating_sub(now.saturating_duration_since(self.since)))
+    }
     pub fn reset(&mut self) {
         *self = Self::default();
     }

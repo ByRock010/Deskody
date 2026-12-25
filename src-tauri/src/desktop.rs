@@ -59,6 +59,12 @@ mod mac_menu {
         pub fn deskody_notch_hide();
         fn deskody_notch_snapshot(json: *const c_char);
         fn deskody_notch_result(error: *const c_char);
+        pub fn mo_observe_activation(changed: unsafe extern "C" fn());
+    }
+    pub unsafe extern "C" fn application_activated() {
+        if let Some(app) = APP.get() {
+            app.state::<Service>().context_changed();
+        }
     }
     pub fn initialize(app: &tauri::AppHandle) {
         let _ = APP.set(app.clone());
@@ -630,6 +636,7 @@ pub fn run() {
                 if !unsafe { mac_menu::deskody_notch_create(mac_menu::notch_action) } {
                     return Err("Deskody Notch oluşturulamadı".into());
                 }
+                unsafe { mac_menu::mo_observe_activation(mac_menu::application_activated) };
             }
             #[cfg(not(target_os = "macos"))]
             let _ = tray;

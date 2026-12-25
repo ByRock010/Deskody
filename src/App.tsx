@@ -1351,7 +1351,11 @@ export default function App() {
                     <p>
                       {permissions.accessibility
                         ? t("Yerel pencere algılama kullanılabilir.")
-                        : t("Pencere ve dosya bağlamı için izin gerekiyor.")}
+                        : t(
+                            permissions.platform === "macOS"
+                              ? "Pencere ve dosya bağlamı için izin gerekiyor. Sistem Ayarları’nda açık görünüyorsa güncellemeden sonra geçersiz kalmıştır: İzin ver’e basın ve Deskody’yi listede yeniden açın."
+                              : "Pencere ve dosya bağlamı için izin gerekiyor.",
+                          )}
                     </p>
                   </div>
                   {permissions.accessibility ? (

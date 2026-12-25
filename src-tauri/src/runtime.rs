@@ -79,6 +79,7 @@ enum Command {
     Permission(String, oneshot::Sender<Result<Permissions>>),
     Media(String, oneshot::Sender<Result<()>>),
     Refresh,
+    ContextChanged,
     ObserveMedia,
     ObserveCompact,
     Transport(TransportRequest, oneshot::Sender<Result<()>>),
@@ -215,6 +216,10 @@ impl Service {
     pub fn refresh(&self) {
         let _ = self.tx.try_send(Command::Refresh);
     }
+    /// Read the context now instead of at the next poll. Keeps the settle delay.
+    pub fn context_changed(&self) {
+        let _ = self.tx.try_send(Command::ContextChanged);
+    }
     pub fn shutdown(&self) {
         self.cancel.fetch_add(1, Ordering::Relaxed);
         let _ = self.tx.try_send(Command::Shutdown(None));
@@ -323,6 +328,7 @@ fn worker(
     let mut players = Vec::new();
     let mut next_poll = Instant::now();
     let mut retry_after = Instant::now();
+    let mut failed_decision = None::<Decision>;
     let mut refresh = false;
     let mut media_until = Instant::now();
     let mut compact_until = Instant::now();
@@ -410,6 +416,11 @@ fn worker(
                 retry_after = Instant::now();
                 refresh = true;
                 next_poll = Instant::now();
+            }
+            Ok(Command::ContextChanged) => {
+                if settings.enabled {
+                    next_poll = Instant::now();
+                }
             }
             Ok(Command::ObserveCompact) => {
                 if !settings.notch_enabled || !settings.notch_now_playing {
@@ -641,6 +652,11 @@ fn worker(
                                 Decision::Pause { reason, .. } => reason.clone(),
                                 Decision::Play { name, .. } => name.clone(),
                             };
+                            // The retry delay belongs to the decision that failed.
+                            if failed_decision.as_ref().is_some_and(|d| *d != decision) {
+                                failed_decision = None;
+                                retry_after = now;
+                            }
                             let settle = Duration::from_millis(settings.settle_ms);
                             let ready = now >= retry_after;
                             let changed = ready
@@ -720,6 +736,7 @@ fn worker(
                                             log(&mut status, message, "error");
                                             gate.reset();
                                             retry_after = Instant::now() + Duration::from_secs(10);
+                                            failed_decision = Some(decision.clone());
                                         }
                                     }
                                 }
@@ -774,6 +791,14 @@ fn worker(
                     } else {
                         10000
                     });
+                // Act when the settle delay ends, not at the first poll after it.
+                if settings.enabled && Instant::now() >= retry_after {
+                    let settle = Duration::from_millis(settings.settle_ms);
+                    if let Some(remaining) = gate.remaining(Instant::now(), settle) {
+                        next_poll = next_poll
+                            .min(Instant::now() + remaining.max(Duration::from_millis(50)));
+                    }
+                }
             }
         }
     }
@@ -1389,6 +1414,135 @@ mod tests {
             harness.input.lock().unwrap().calls,
             ["pause", "play:resume", "pause", "play:resume"]
         );
+        harness.service.stop().await;
+    }
+
+    const SONG: &str = "spotify:track:4LhgwcTWwJQc6DFTkLXVEc";
+    fn claude() -> Context {
+        Context {
+            app: "Claude".into(),
+            app_id: "com.anthropic.claudefordesktop".into(),
+            ..Context::default()
+        }
+    }
+    fn finder() -> Context {
+        Context {
+            app: "Finder".into(),
+            app_id: "com.apple.finder".into(),
+            ..Context::default()
+        }
+    }
+    /// One rule that assigns a single song to Claude, starting in an unmatched app.
+    fn song_harness() -> Harness {
+        let mut settings = Settings {
+            provider: Provider::System,
+            target_player: "com.spotify.client".into(),
+            ..Settings::default()
+        };
+        settings.rules.truncate(1);
+        settings.rules[0].matcher = Matcher::App("Claude".into());
+        settings.rules[0].action = Action::Play {
+            track_label: None,
+            playlist: Some(SONG.into()),
+        };
+        let harness = Harness::new(settings);
+        {
+            let mut input = harness.input.lock().unwrap();
+            input.context = finder();
+            input.player.as_mut().unwrap().track_id = "spotify:track:own".into();
+        }
+        harness
+    }
+    impl Harness {
+        fn enter(&self, context: Context) {
+            self.input.lock().unwrap().context = context.clone();
+            self.wait(|s| s.status.context.app == context.app);
+        }
+        fn settle(&self) {
+            thread::sleep(Duration::from_millis(1600));
+            while self.events.try_recv().is_ok() {}
+        }
+        fn calls(&self) -> Vec<String> {
+            self.input.lock().unwrap().calls.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_rule_plays_its_song_after_an_interruption_that_started_elsewhere() {
+        let harness = song_harness();
+        // A video in an unmatched app while the player is already paused.
+        {
+            let mut input = harness.input.lock().unwrap();
+            input.player.as_mut().unwrap().playing = Some(false);
+            input.context.browser_audio = Some(true);
+        }
+        harness.wait(|s| s.status.media_interrupted);
+        harness.settle();
+        harness.enter(claude());
+        harness.settle();
+        assert_eq!(harness.calls(), [format!("play:{SONG}")]);
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn switching_apps_starts_the_song_once_the_settle_delay_ends() {
+        let harness = song_harness();
+        let mut settings = harness.service.get().unwrap().settings;
+        settings.poll_ms = 10000;
+        harness.service.save(settings).await.unwrap();
+        harness.settle();
+        let start = Instant::now();
+        harness.input.lock().unwrap().context = claude();
+        harness.service.context_changed();
+        harness.wait(|_| !harness.calls().is_empty());
+        let elapsed = start.elapsed();
+        assert!(elapsed >= Duration::from_millis(500), "{elapsed:?}");
+        assert!(elapsed < Duration::from_millis(1500), "{elapsed:?}");
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_brief_sound_before_the_rule_settles_does_not_drop_its_song() {
+        let harness = song_harness();
+        harness.input.lock().unwrap().player.as_mut().unwrap().playing = Some(false);
+        harness.enter(claude());
+        harness.input.lock().unwrap().context.other_audio = Some(true);
+        harness.wait(|s| s.status.media_interrupted);
+        harness.input.lock().unwrap().context.other_audio = Some(false);
+        harness.wait(|s| !s.status.media_interrupted);
+        harness.settle();
+        assert_eq!(harness.calls(), [format!("play:{SONG}")]);
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn returning_to_a_song_rule_replaces_other_music_but_never_restarts_its_own_song() {
+        let harness = song_harness();
+        let play = format!("play:{SONG}");
+        let track = |id: &str| {
+            harness.input.lock().unwrap().player.as_mut().unwrap().track_id = id.into();
+        };
+        harness.enter(claude());
+        harness.settle();
+        track(SONG);
+        assert_eq!(harness.calls(), [play.clone()]);
+        // The song is still playing on return.
+        harness.enter(finder());
+        harness.settle();
+        harness.enter(claude());
+        harness.settle();
+        assert_eq!(harness.calls(), [play.clone()]);
+        // Refreshing in place keeps whatever plays now.
+        track("spotify:track:own");
+        harness.service.refresh();
+        harness.settle();
+        assert_eq!(harness.calls(), [play.clone()]);
+        // The listener chose something else before coming back.
+        harness.enter(finder());
+        harness.settle();
+        harness.enter(claude());
+        harness.settle();
+        assert_eq!(harness.calls(), [play.clone(), play]);
         harness.service.stop().await;
     }
 

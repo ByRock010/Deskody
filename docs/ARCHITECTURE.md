@@ -58,7 +58,7 @@ Algılama aralığı 750–10000 ms, varsayılan 1500 ms'dir. Aktif olmayan otom
 - Domain eşleşmesi parse edilmiş host üzerinde tam alan adı/subdomain sınırıyla yapılır. `youtube.com.evil` eşleşmez.
 - App eşleşmesi case-insensitive tam ad/ID üzerinden; Apps eşleşmesi seçili uygulamalardan herhangi birinin kimliği veya platform alias’ı üzerinden; Title açıkça contains semantiğiyle; FileExtension belge yolu veya başlık üzerinden çalışır.
 - Pause kararı debounce beklemez; yine de sensör örnekleme ve o anda süren OS çağrısının gecikmesine tabidir.
-- Play/Hold kararları `Instant` üzerinden `settleMs` kadar sabit kalmalıdır. Böylece saat değişimi veya hızlı Cmd/Alt-Tab listeyi sıfırlamaz.
+- Play/Hold kararları `Instant` üzerinden `settleMs` kadar sabit kalmalıdır. Böylece saat değişimi veya hızlı Cmd/Alt-Tab listeyi sıfırlamaz. macOS'ta uygulama değişimi bildirimi worker'ı hemen uyandırır; worker ayrıca `settleMs` dolduğu anda uyanır. Böylece gecikmeye tarama aralığı eklenmez.
 - Hold mevcut müziğe dokunmaz. Bir video kesicisinden çıktıktan sonra yalnızca eşleşen Play kuralı varsa devam edilir.
 - Kullanıcının duraklatması aynı bağlamda yeniden çalınmaz. Yeni bağlam veya **Otomasyona dön** bunu sıfırlar. Kesici devam ederken kullanıcı yeniden çalarsa kesici tekrar duraklatır.
 - Playlist URI'si değişmediyse kesinti sonrası `play` çağrısı mevcut parçayı devam ettirir; tekrar `OpenUri` yapılmaz.

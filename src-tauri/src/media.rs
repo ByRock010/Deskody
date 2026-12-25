@@ -29,7 +29,12 @@ pub struct Controller {
     work_rule: WorkRule,
     manual_pause: Option<WorkRule>,
     interrupted: Option<InterruptedPlayback>,
+    /// The play rule in effect, cleared when its context is left.
+    applied_rule: Option<String>,
     last_playlist: Option<String>,
+    /// First track confirmed after starting `last_playlist`. Providers may
+    /// substitute another ID for the requested song.
+    started_track: Option<String>,
     last_action: Option<Instant>,
 }
 
@@ -58,6 +63,14 @@ impl Controller {
         }
         if let Some(player) = player {
             if self.owned.as_deref() == Some(&player.id)
+                && self.applied_rule.is_some()
+                && self.started_track.is_none()
+                && player.playing == Some(true)
+                && is_music(&player.track_id)
+            {
+                self.started_track = Some(player.track_id.clone());
+            }
+            if self.owned.as_deref() == Some(&player.id)
                 && self.expected_playing
                 && player.playing == Some(false)
                 && !self.paused_by_us
@@ -85,6 +98,7 @@ impl Controller {
         self.cancel_interruption_resume();
         *self = Self {
             interrupted: self.interrupted.take(),
+            applied_rule: self.applied_rule.take(),
             ..Self::default()
         };
     }
@@ -130,6 +144,20 @@ impl Controller {
     pub fn leave_context(&mut self) {
         // Do not reinterpret a pause outside the rule as a fresh manual override.
         self.expected_playing = false;
+        self.applied_rule = None;
+    }
+    /// The context reached a play rule that was not in effect before.
+    fn enters_rule(&self, decision: &Decision) -> bool {
+        matches!(self.work_rule, WorkRule::Matched(_))
+            && matches!(decision, Decision::Play { rule_id, .. }
+                if self.applied_rule.as_ref() != Some(rule_id))
+    }
+    /// A rule for one song whose player has since moved to something else.
+    fn song_was_replaced(&self, uri: &str, player: &Player) -> bool {
+        is_single_song(uri)
+            && is_music(&player.track_id)
+            && !uri.ends_with(&player.track_id)
+            && self.started_track.as_ref() != Some(&player.track_id)
     }
     pub fn apply(
         &mut self,
@@ -140,6 +168,12 @@ impl Controller {
         cancel: &Arc<AtomicU64>,
         generation: u64,
     ) -> Result<()> {
+        let enters_rule = self.enters_rule(decision);
+        if enters_rule {
+            // Returning to the interrupted track only applies to the same rule.
+            // A new rule must start its own music, even if the player was paused.
+            self.interrupted = None;
+        }
         if !matches!(decision, Decision::Pause { .. }) {
             if let Some(interrupted) = &self.interrupted {
                 if !self.is_manually_paused()
@@ -167,6 +201,7 @@ impl Controller {
             Decision::Pause { .. } => {
                 if !decision.is_media_interrupt() {
                     self.interrupted = None;
+                    self.applied_rule = None;
                 }
                 let was_playing = player.playing == Some(true);
                 if was_playing {
@@ -193,7 +228,9 @@ impl Controller {
                 }
                 Ok(())
             }
-            Decision::Play { playlist, .. } => {
+            Decision::Play {
+                playlist, rule_id, ..
+            } => {
                 if self.is_manually_paused() {
                     return Ok(());
                 }
@@ -204,9 +241,11 @@ impl Controller {
                     .as_ref()
                     .map(|u| crate::config::media_uri(u))
                     .transpose()?;
-                let change_playlist = canonical.is_some()
-                    && (self.last_playlist != canonical
-                        || self.owned.as_deref() != Some(&player.id));
+                let change_playlist = canonical.as_ref().is_some_and(|uri| {
+                    self.last_playlist != canonical
+                        || self.owned.as_deref() != Some(&player.id)
+                        || (enters_rule && self.song_was_replaced(uri, player))
+                });
                 if change_playlist && !player.can_open_uri {
                     return Err(err(if player.id == "browser:music.youtube.com" {
                         "Liste başlatmak için Deskody Bridge eklentisini güncelleyip YouTube Music sayfasını yenileyin"
@@ -218,6 +257,7 @@ impl Controller {
                     self.owned = Some(player.id.clone());
                     self.expected_playing = true;
                     self.paused_by_us = false;
+                    self.applied_rule = Some(rule_id.clone());
                     return Ok(());
                 }
                 transition(
@@ -234,7 +274,11 @@ impl Controller {
                     generation,
                 )?;
                 self.owned = Some(player.id.clone());
+                if change_playlist {
+                    self.started_track = None;
+                }
                 self.last_playlist = canonical;
+                self.applied_rule = Some(rule_id.clone());
                 self.paused_by_us = false;
                 self.expected_playing = true;
                 self.last_action = Some(Instant::now());
@@ -242,6 +286,14 @@ impl Controller {
             }
         }
     }
+}
+
+fn is_music(track_id: &str) -> bool {
+    !track_id.is_empty() && !track_id.starts_with("spotify:ad:")
+}
+
+fn is_single_song(uri: &str) -> bool {
+    uri.starts_with("spotify:track:") || (uri.contains("watch?v=") && !uri.contains("list="))
 }
 
 fn cancelled(cancel: &AtomicU64, generation: u64) -> Result<()> {
