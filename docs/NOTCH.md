@@ -99,6 +99,10 @@ functions or membership are unavailable. The overlay's confirmed membership also
 keeps hover, media observation and hit testing available when AppKit reports that the
 panel is outside the current desktop or fullscreen Space. Disabling fullscreen
 visibility, hiding the feature, sleeping or quitting releases the overlay Space.
+WindowServer adds the panel to every desktop Space when it is first ordered in before
+the app becomes an accessory, and again when its overlay is destroyed. Joining an
+overlay does not clear those memberships, and the panel would slide with desktop
+swipes. Deskody therefore removes them each time the panel joins an overlay Space.
 Desktop-only mode relies on AppKit to exclude the panel from fullscreen Spaces.
 The app-owned overlay technique is also described in the
 [SketchyBar Spaces discussion](https://github.com/FelixKratz/SketchyBar/issues/594).
@@ -172,7 +176,8 @@ Run `python3 scripts/test-native-notch.py` in a logged-in macOS GUI session. It 
 fixture metadata and controlled pointer positions in a real native host, temporarily
 moving/restoring the cursor, then repeats
 in another process's fullscreen Space. It checks default fullscreen exclusion,
-opt-in/off without focus changes, panel and hover state across Space notifications,
+opt-in/off without focus changes, exclusive overlay membership after re-enabling and
+wake, panel and hover state across Space notifications,
 top-edge hover at several synthetic display sizes and origins, hover/exit hysteresis, hit testing,
 collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,
 suspension, Reduce Motion and teardown. It does not play music or change user settings.

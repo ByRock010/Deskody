@@ -99,6 +99,15 @@ static NSPoint inside(void) {
 @property NSPoint originalPointer;
 @property(strong) NSTimer *timer;
 @end
+// A panel that also belongs to desktop Spaces slides away with them during a swipe.
+static void checkOverlayMembership(NSString *message) {
+    if (!notchHost.overlaySpace) return;
+    NSArray *membership = CFBridgingRelease(dnOverlayAPI.copyMembership(dnOverlayAPI.connection(), 0xf,
+        (__bridge CFArrayRef)@[@(notchHost.panel.windowNumber)]));
+    check([membership isEqual:@[@(notchHost.overlaySpace)]],
+        [NSString stringWithFormat:@"%@ (overlay=%llu spaces=%@)", message, notchHost.overlaySpace,
+            [membership componentsJoinedByString:@","]]);
+}
 @implementation NotchTest
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     testBands();
@@ -162,6 +171,7 @@ static NSPoint inside(void) {
             check([notchHost panelIsOnScreen], @"notch visible in current Space");
             if (getenv("DESKODY_TEST_REQUIRE_OVERLAY") && notchHost.showFullscreen)
                 check(notchHost.overlaySpace != 0, @"fullscreen notch joins its own stationary overlay Space");
+            checkOverlayMembership(@"first presentation belongs only to the overlay Space");
             check(!notchHost.expanded && notchHost.panel.ignoresMouseEvents && !notchHost.progressTimer, @"collapsed notch passes clicks through and has no fast timer");
             check(notchHost.globalMonitor && notchHost.localMonitor && notchHost.compactTimer, @"mouse-only observation installed without keyboard hooks");
             check(fabs(NSMidX(notchHost.panel.frame)-NSMidX(notchHost.screen.frame)) < .1, @"notch centered on its screen in points");
@@ -318,11 +328,13 @@ static NSPoint inside(void) {
         case 10: {
             check(notchHost.panel.visible && !notchHost.expanded,
                 [NSString stringWithFormat:@"reenabling restores collapsed notch (visible=%d, expanded=%d)", notchHost.panel.visible, notchHost.expanded]);
+            checkOverlayMembership(@"reenabling belongs only to the overlay Space");
             [notchHost suspend:nil];
             check(!notchHost.panel.visible && !notchHost.overlaySpace && !notchHost.compactTimer
                 && !notchHost.globalMonitor, @"sleep/session suspension releases overlay Space and observation");
             [notchHost wake:nil];
             check(notchHost.panel.visible && !notchHost.expanded, @"wake restores geometry without expanding");
+            checkOverlayMembership(@"wake belongs only to the overlay Space");
             notchHost.reducedMotion = YES;
             move(inside()); [notchHost setExpanded:YES animated:YES];
             check(![notchHost.shape animationForKey:@"morph"] && ![notchHost.bars[0] animationForKey:@"playing"], @"Reduce Motion disables morph and decorative animation");

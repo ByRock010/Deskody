@@ -15,6 +15,7 @@ static struct {
     void (*hide)(int, CFArrayRef);
     void (*destroy)(int, uint64_t);
     void (*addWindows)(int, CFArrayRef, CFArrayRef);
+    void (*removeWindows)(int, CFArrayRef, CFArrayRef);
     CFArrayRef (*copyMembership)(int, int, CFArrayRef);
 } dnOverlayAPI;
 
@@ -35,11 +36,12 @@ static uint64_t dnPinWindow(NSWindow *window) {
         dnOverlayAPI.hide = dlsym(RTLD_DEFAULT, "CGSHideSpaces");
         dnOverlayAPI.destroy = dlsym(RTLD_DEFAULT, "CGSSpaceDestroy");
         dnOverlayAPI.addWindows = dlsym(RTLD_DEFAULT, "CGSAddWindowsToSpaces");
+        dnOverlayAPI.removeWindows = dlsym(RTLD_DEFAULT, "CGSRemoveWindowsFromSpaces");
         dnOverlayAPI.copyMembership = dlsym(RTLD_DEFAULT, "CGSCopySpacesForWindows");
     });
     if (!dnOverlayAPI.connection || !dnOverlayAPI.create || !dnOverlayAPI.setLevel || !dnOverlayAPI.show
-        || !dnOverlayAPI.hide || !dnOverlayAPI.destroy || !dnOverlayAPI.addWindows || !dnOverlayAPI.copyMembership
-        || window.windowNumber <= 0) return 0;
+        || !dnOverlayAPI.hide || !dnOverlayAPI.destroy || !dnOverlayAPI.addWindows || !dnOverlayAPI.removeWindows
+        || !dnOverlayAPI.copyMembership || window.windowNumber <= 0) return 0;
     int connection = dnOverlayAPI.connection();
     // One makes this an app-owned overlay rather than a desktop Space.
     uint64_t space = dnOverlayAPI.create(connection, 1, NULL);
@@ -50,7 +52,15 @@ static uint64_t dnPinWindow(NSWindow *window) {
     dnOverlayAPI.addWindows(connection, (__bridge CFArrayRef)windows, (__bridge CFArrayRef)spaces);
     // Include system and user Space memberships when checking the request.
     NSArray *membership = CFBridgingRelease(dnOverlayAPI.copyMembership(connection, 0xf, (__bridge CFArrayRef)windows));
-    if ([membership containsObject:@(space)]) return space;
+    if ([membership containsObject:@(space)]) {
+        // The panel can already belong to every desktop Space: when first ordered in
+        // before the app becomes an accessory, or after its previous overlay was
+        // destroyed. Those memberships would make it slide with desktop swipes.
+        NSMutableArray *others = [membership mutableCopy];
+        [others removeObject:@(space)];
+        if (others.count) dnOverlayAPI.removeWindows(connection, (__bridge CFArrayRef)windows, (__bridge CFArrayRef)others);
+        return space;
+    }
     dnDestroyOverlaySpace(space);
     return 0;
 }
