@@ -1,6 +1,7 @@
 import MediaControls from "./MediaControls";
 import { t, useLanguage, setLanguage, activityMessage } from "./i18n";
 import { version as appVersion } from "../package.json";
+import { Onboarding } from "./Onboarding";
 import { TrackPicker } from "./TrackPicker";
 import { ApplicationPicker } from "./ApplicationPicker";
 import { useEffect, useRef, useState } from "react";
@@ -255,6 +256,18 @@ export default function App() {
           </button>
         )}
       </div>
+    );
+  if (!snapshot.settings.onboardingDone)
+    return (
+      <Onboarding
+        snapshot={snapshot}
+        onSettings={(settings) => {
+          settingsRef.current = settings;
+          setLanguage(settings.language);
+          setDraft(settings);
+          setSnapshot((s) => (s ? { ...s, settings } : s));
+        }}
+      />
     );
   const { status, permissions, players } = snapshot;
   const supportsLiveAudio =

@@ -642,7 +642,7 @@ pub fn run() {
             let _ = tray;
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            if first_run {
+            if first_run || !app.state::<Service>().get()?.settings.onboarding_done {
                 show(app.handle());
             }
             Ok(())

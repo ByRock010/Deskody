@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreAudio/CoreAudio.h>
+#include <dlfcn.h>
 #include <libproc.h>
 
 static id axValue(AXUIElementRef element, CFStringRef attribute) {
@@ -139,6 +140,103 @@ bool mo_audio_supported(void) { return audioSupported(); }
 void mo_request_accessibility(void) {
     @autoreleasepool { AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES}); }
 }
+
+// 0: not asked yet or unknown, 1: granted, 2: denied. Matches Consent in model.rs.
+enum { MOUndetermined, MOGranted, MODenied };
+
+static NSMutableDictionary<NSString *, NSNumber *> *automationStates(void) {
+    static NSMutableDictionary *states;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ states = [NSMutableDictionary new]; });
+    return states;
+}
+static bool isRunning(NSString *bundle) {
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:bundle].count > 0;
+}
+// Can block indefinitely, with or without asking: background threads only.
+static void updateAutomation(NSString *bundle, bool ask) {
+    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:bundle];
+    OSStatus status = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask);
+    int state = status == noErr ? MOGranted : status == errAEEventNotPermitted ? MODenied : MOUndetermined;
+    // A target that quit meanwhile says nothing about the permission.
+    if (status == procNotFound) return;
+    NSMutableDictionary *states = automationStates();
+    @synchronized (states) { states[bundle] = @(state); }
+}
+// Return the last known state at once and refresh it in the background.
+int mo_automation(const char *identifier) {
+    @autoreleasepool {
+        static NSMutableDictionary<NSString *, NSDate *> *started;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ started = [NSMutableDictionary new]; });
+        NSString *bundle = [NSString stringWithUTF8String:identifier];
+        NSMutableDictionary *states = automationStates();
+        @synchronized (states) {
+            NSDate *last = started[bundle];
+            // The date is cleared when a check returns; retry a stuck one only rarely.
+            if (isRunning(bundle) && (!last || last.timeIntervalSinceNow < -30)) {
+                started[bundle] = NSDate.date;
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                    updateAutomation(bundle, false);
+                    @synchronized (states) { [started removeObjectForKey:bundle]; }
+                });
+            }
+            NSNumber *state = states[bundle];
+            return state.intValue;
+        }
+    }
+}
+// The person pressed a button for this application. macOS can only ask while it
+// runs, so start it behind the current window. Returns at once.
+void mo_request_automation(const char *identifier) {
+    @autoreleasepool {
+        NSString *bundle = [NSString stringWithUTF8String:identifier];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            if (!isRunning(bundle)) {
+                NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:bundle];
+                if (!url) return;
+                NSWorkspaceOpenConfiguration *configuration = [NSWorkspaceOpenConfiguration configuration];
+                configuration.activates = NO;
+                [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:configuration completionHandler:nil];
+                for (int i = 0; i < 60 && !isRunning(bundle); ++i) usleep(250000);
+                // Apple events sent during launch can fail before the application answers.
+                sleep(2);
+            }
+            updateAutomation(bundle, true);
+        });
+    }
+}
+
+// "bundle identifier\nname" of the default browser, or an empty string.
+char *mo_default_browser(void) {
+    @autoreleasepool {
+        NSURL *url = [NSWorkspace.sharedWorkspace URLForApplicationToOpenURL:[NSURL URLWithString:@"https://example.com"]];
+        NSString *bundle = url ? [NSBundle bundleWithURL:url].bundleIdentifier : nil;
+        if (!bundle) return strdup("");
+        return strdup([NSString stringWithFormat:@"%@\n%@", bundle, url.lastPathComponent.stringByDeletingPathExtension].UTF8String);
+    }
+}
+
+// System audio has no public permission query. Without these symbols report it as
+// granted: macOS then asks by itself when the live bars first listen.
+static void *tccSymbol(const char *name) {
+    void *framework = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_LAZY);
+    return framework ? dlsym(framework, name) : NULL;
+}
+int mo_audio_permission(void) {
+    int (*preflight)(CFStringRef, CFDictionaryRef) = tccSymbol("TCCAccessPreflight");
+    if (!preflight || !tccSymbol("TCCAccessRequest")) return MOGranted;
+    int state = preflight(CFSTR("kTCCServiceAudioCapture"), NULL);
+    return state == 0 ? MOGranted : state == 1 ? MODenied : MOUndetermined;
+}
+void mo_request_audio(void) {
+    void (*request)(CFStringRef, CFDictionaryRef, void (^)(BOOL)) = tccSymbol("TCCAccessRequest");
+    if (!request) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        request(CFSTR("kTCCServiceAudioCapture"), NULL, ^(BOOL granted) { (void)granted; });
+    });
+}
+
 void mo_media_key(void) {
     @autoreleasepool {
         // NX_KEYTYPE_PLAY = 16; a system-defined media event, not an ordinary keyboard key.

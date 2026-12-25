@@ -22,7 +22,9 @@ function preview(): Snapshot {
     const stored =
       localStorage.getItem(previewKey) ??
       localStorage.getItem(legacyPreviewKey);
-    if (stored) settings = { ...settings, ...JSON.parse(stored) };
+    // Stored settings without the field predate the introduction.
+    if (stored)
+      settings = { ...settings, onboardingDone: true, ...JSON.parse(stored) };
     settings.language = settings.language === "tr" ? "tr" : "en";
   } catch {
     /* discard invalid preview state */
@@ -65,11 +67,13 @@ export const api = {
       | { kind: "enabled"; enabled: boolean }
       | { kind: "rule"; id: string; enabled: boolean }
       | { kind: "language"; language: "en" | "tr" }
+      | { kind: "onboardingDone" }
       | NotchChange,
   ): Promise<Settings> => {
     if (desktop) return invoke("quick_change", { change });
     const settings = preview().settings;
     if (change.kind === "language") settings.language = change.language;
+    else if (change.kind === "onboardingDone") settings.onboardingDone = true;
     else if (change.kind === "enabled") settings.enabled = change.enabled;
     else if (change.kind === "notch") settings.notchEnabled = change.enabled;
     else if (change.kind === "notchNowPlaying")

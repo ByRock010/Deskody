@@ -171,7 +171,7 @@ impl Platform for Windows {
             Capability { name: "Medya kontrolü".into(), available: true, detail: "Windows.Media.Control; yalnızca seçili oturum".into() },
             Capability { name: "Diğer uygulama sesi".into(), available: true, detail: "WASAPI uygulama oturumları / peak meter".into() },
             Capability { name: "Yumuşak geçiş".into(), available: true, detail: "Spotify WASAPI oturum ses seviyesi; diğer GSMTC oynatıcılarında desteklenmez".into() },
-        ] }
+        ], grants: vec![] }
     }
     fn request_permission(&self, kind: &str) -> Result<()> {
         if matches!(kind, "accessibility" | "automation" | "settings") {

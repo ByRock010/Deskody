@@ -70,7 +70,7 @@ Algılama aralığı 750–10000 ms, varsayılan 1500 ms'dir. Aktif olmayan otom
 | -------------------- | ------------------------------------------------------------------- | ----------------------------------------------------- |
 | `get_snapshot`       | —                                                                   | `Snapshot { settings, status, permissions, players }` |
 | `save_settings`      | `{ settings: Settings }`                                            | Doğrulanıp atomik kaydedilmiş `Settings`              |
-| `request_permission` | `{ kind: "accessibility" \| "automation" \| "settings" }`           | `Permissions`                                         |
+| `request_permission` | `{ kind: "accessibility" \| "automation" \| "spotify" \| "browser" \| "audio" \| "settings" \| "settingsAutomation" \| "settingsAudio" }`           | `Permissions`                                         |
 | `media_action`       | `{ action: "play" \| "pause" \| "mediaKey" \| "resumeAutomation" }` | `void`                                                |
 | `refresh_status`     | —                                                                   | `void`; worker taraması istenir                       |
 | `get_pairing_token`  | —                                                                   | Yerel tarayıcı eşleştirme anahtarı                    |
@@ -118,7 +118,6 @@ Tam sayfa navigasyonu, link tıklama, beforeunload dinleyicisi silme ve sekme/pe
 - [Chrome content script dünyaları](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts)
 - [YouTube Music oynatıcı API'sini kullanan Pear Desktop renderer](https://github.com/pear-devs/pear-desktop/blob/master/src/renderer.ts)
 
-
 ## Uygulama kataloğu ve Apps eşleştiricisi (0.1.5)
 
 `list_applications` IPC komutu `spawn_blocking` üzerinde `applications::list()` çağırır; otomasyon iş parçacığı ve status polling’i katalog taramaz. Sonuç `InstalledApplication { id, name, aliases }[]`; ada göre sıralanır, kimliğe göre yinelenen kayıtlar ayıklanır. Sabit kökler, sınırlı derinlik/dosya bütçesi ve metadata boyutu kullanılır. macOS bundle içerikleri taranmaz; sadece Info.plist okunur ve LSBackgroundOnly uygulamaları ayıklanır. Liste hiçbir uygulamayı başlatmaz.
@@ -126,7 +125,6 @@ Tam sayfa navigasyonu, link tıklama, beforeunload dinleyicisi silme ve sekme/pe
 `Matcher::App(String)` eski dosyalar için korunur. Yeni `Matcher::Apps(Vec<InstalledApplication>)` OR semantiğine sahiptir. Windows executable yolları context.appId ile tam karşılaştırılır; bundle/desktop kimlikleri ve StartupWMClass alias’ları mevcut sensör kimlikleriyle karşılaştırılır. Adlar arayüz/içe-dışa aktarma içindir. Boş, yinelenen, 64’ten uzun ve kontrol karakterli seçimler frontend ve Rust tarafından reddedilir. Seçilen grupta aynı kural ID’si/playlist korunur; Controller bir sonraki uygulamaya geçişi yeni playlist olarak değerlendirmez.
 
 Arayüz arama, native checkbox klavye davranışı, seçili etiketleri, yükleniyor/hata/boş sonuç ve yenile durumlarını içerir. Eski elle girilmiş adlar katalogda bulunursa kullanıcı seçimi değiştirdiğinde sabit kimliğe çevrilir. Katalogda bulunamayan kayıtlar korunur. Web önizlemesi kurulu uygulama taramış gibi davranmaz; liste gerçek masaüstü IPC’sinde mevcuttur. UI testleri bu sınırda açıkça tanımlı katalog fixture’ı kullanır.
-
 
 ## Deskody yeniden adlandırması (0.1.6)
 
@@ -175,3 +173,11 @@ AppKit menüleri iç içe `NSEventTrackingRunLoopMode` çalıştırdığı için
 `locales/en.json` is the shared presentation catalogue: Turkish source messages map to English. React subscribes to the committed language through `src/i18n.ts`; the macOS native menu receives the same catalogue and locale through its private snapshot payload. Windows/Linux menu items and quick panels follow the same setting. User-authored rule names, application identifiers/names and media metadata bypass translation. Playback activity stores structured fields so system reasons/actions can change language without rewriting user text. UI/error translation does not change engine decisions or persisted rule data.
 
 The language setting uses the existing atomic configuration store, not browser/OS locale detection. Missing language fields migrate to English when read; unknown language values are rejected. Changing the language requires no extension update or re-pairing.
+
+## İlk kurulum tanıtımı
+
+`Settings.onboardingDone` yalnızca ilk kurulumda `false` olur. `Store::start`, ayar dizininde hem `settings.json` hem `browser-token` yoksa ilk kurulum sayar ve durumu hemen kaydeder. Eşleştirme anahtarı ilk açılışta oluştuğu için bu kayıt olmadan yarıda kapatılan tanıtım bir daha açılmazdı. Alanı içermeyen eski ayarlar, yalnızca anahtarı olan eski kurulumlar ve yüklenemeyen ayar dosyası tamamlanmış sayılır; güncelleme tanıtımı göstermez.
+
+macOS izinleri tanıtımda tek tek istenir. Spotify Otomasyon izni müzik kaynağı ekranında; Erişilebilirlik, varsayılan tarayıcı ve sistem sesi "İzinler" ekranındadır. Diğer platformlarda bu ekran yoktur. Tanıtım açıkken arka plan yoklaması izni verilmemiş uygulamalara Apple Event göndermez; bu yüzden macOS yalnızca düğmeye basılınca sorar. Durumlar `Permissions.grants` ile yayımlanır.
+
+Deneme adımı kuralın eşleşmesini başarı saymaz. Oynatıcı komutu kabul edince yazılan “Çal” etkinlik kaydını bekler ve sonucu, kullanıcı Deskody’ye dönse de korur.

@@ -239,6 +239,25 @@ impl Store {
             path: directory.join("settings.json"),
         }
     }
+    /// Load settings at startup and decide whether the introduction is due.
+    ///
+    /// Only a directory without settings and without a pairing key is a first
+    /// installation. It is recorded at once, so quitting halfway resumes the
+    /// introduction although the pairing key exists by then.
+    pub fn start(&self) -> Result<Settings> {
+        if self.path.exists() {
+            return self.load();
+        }
+        let existing_user = self.path.with_file_name("browser-token").exists();
+        let settings = Settings {
+            onboarding_done: existing_user,
+            ..self.load()?
+        };
+        if !existing_user {
+            self.save(&settings)?;
+        }
+        Ok(settings)
+    }
     pub fn load(&self) -> Result<Settings> {
         match std::fs::read(&self.path) {
             Ok(bytes) => {
@@ -300,6 +319,31 @@ mod tests {
                 serde_json::from_slice(&std::fs::read(&store.path).unwrap()).unwrap();
             assert!(saved.get("mediaProtectionOnly").is_none());
         }
+    }
+
+    #[test]
+    fn introduction_is_due_only_on_a_first_installation() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::new(directory.path());
+        assert!(!store.start().unwrap().onboarding_done);
+        // The pairing key is created right after the first start. Quitting halfway resumes.
+        std::fs::write(directory.path().join("browser-token"), "x").unwrap();
+        let mut settings = store.start().unwrap();
+        assert!(!settings.onboarding_done);
+        settings.onboarding_done = true;
+        store.save(&settings).unwrap();
+        assert!(store.start().unwrap().onboarding_done);
+
+        // Updating: settings from a version without this field.
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("onboardingDone");
+        std::fs::write(&store.path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        assert!(store.start().unwrap().onboarding_done);
+
+        // Updating without ever having saved settings leaves only the pairing key.
+        std::fs::remove_file(&store.path).unwrap();
+        assert!(store.start().unwrap().onboarding_done);
+        assert!(!store.path.exists());
     }
 
     #[test]

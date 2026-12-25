@@ -179,6 +179,7 @@ impl Platform for Linux {
                     detail: "MPRIS Volume özelliğini destekleyen oynatıcılar".into(),
                 },
             ],
+            grants: vec![],
         }
     }
     fn request_permission(&self, kind: &str) -> Result<()> {

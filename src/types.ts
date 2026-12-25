@@ -55,6 +55,8 @@ export interface Settings {
   notchLiveAudio: boolean;
   notchBrowser: keyof typeof notchBrowsers | null;
   notchFullscreen: boolean;
+  /** False only until a first installation finishes or skips the introduction. */
+  onboardingDone: boolean;
   version: number;
   enabled: boolean;
   provider: Provider;
@@ -105,6 +107,13 @@ export interface Permissions {
   automation: string;
   platform: string;
   capabilities: { name: string; available: boolean; detail: string }[];
+  /** macOS consents, published while the introduction is open. */
+  grants?: Grant[];
+}
+export interface Grant {
+  kind: "spotify" | "browser" | "audio";
+  name: string;
+  state: "undetermined" | "granted" | "denied";
 }
 export interface Status {
   enabled: boolean;

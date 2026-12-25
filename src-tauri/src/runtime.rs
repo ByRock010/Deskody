@@ -38,6 +38,7 @@ pub enum QuickChange {
     NotchLiveAudio { enabled: bool },
     NotchBrowser { browser: Option<NotchBrowser> },
     NotchFullscreen { enabled: bool },
+    OnboardingDone,
 }
 
 enum SettingsUpdate {
@@ -60,6 +61,7 @@ impl SettingsUpdate {
             Self::Quick(QuickChange::NotchFullscreen { enabled }) => {
                 next.notch_fullscreen = enabled
             }
+            Self::Quick(QuickChange::OnboardingDone) => next.onboarding_done = true,
             Self::Quick(QuickChange::ToggleEnabled) => next.enabled = !next.enabled,
             Self::Quick(QuickChange::Rule { id, enabled }) => {
                 next.rules
@@ -95,10 +97,14 @@ pub struct Service {
 impl Service {
     pub fn start(directory: PathBuf, emit: impl Fn(Snapshot) + Send + 'static) -> Result<Self> {
         let store = Store::new(&directory);
-        let (settings, error) = match store.load() {
+        let (settings, error) = match store.start() {
             Ok(s) => (s, None),
             Err(e) => (
-                Settings::default(),
+                // Never introduce the app over settings that merely failed to load.
+                Settings {
+                    onboarding_done: true,
+                    ..Settings::default()
+                },
                 Some(format!(
                     "Ayarlar yüklenemedi; otomasyon kapalı. Dosya korunuyor: {e}"
                 )),
@@ -175,6 +181,7 @@ impl Service {
                 | QuickChange::NotchLiveAudio { .. }
                 | QuickChange::NotchBrowser { .. }
                 | QuickChange::NotchFullscreen { .. }
+                | QuickChange::OnboardingDone
         ) {
             self.cancel.fetch_add(1, Ordering::Relaxed);
         }
@@ -356,6 +363,7 @@ fn worker(
                     presentation.notch_live_audio = next.notch_live_audio;
                     presentation.notch_browser = next.notch_browser;
                     presentation.notch_fullscreen = next.notch_fullscreen;
+                    presentation.onboarding_done = next.onboarding_done;
                     let presentation_only = presentation == next;
                     let reset_player = next.provider != settings.provider
                         || next.spotify_web != settings.spotify_web
@@ -824,6 +832,7 @@ mod tests {
                 automation: String::new(),
                 platform: "Test".into(),
                 capabilities: vec![],
+                grants: vec![],
             }
         }
         fn request_permission(&self, _: &str) -> Result<()> {
@@ -1175,6 +1184,17 @@ mod tests {
             assert_eq!(harness.service.cancel.load(Ordering::SeqCst), generation);
             assert_eq!(harness.input.lock().unwrap().calls.len(), 1);
         }
+        let saved = harness
+            .service
+            .quick_change(QuickChange::OnboardingDone)
+            .await
+            .unwrap();
+        assert!(saved.onboarding_done);
+        assert_eq!(Store::new(harness.directory.path()).load().unwrap(), saved);
+        harness.service.refresh();
+        harness.wait(|s| s.settings.onboarding_done && s.status.active_rule.is_some());
+        assert_eq!(harness.service.cancel.load(Ordering::SeqCst), generation);
+        assert_eq!(harness.input.lock().unwrap().calls.len(), 1);
         for enabled in [false, true] {
             let saved = harness
                 .service

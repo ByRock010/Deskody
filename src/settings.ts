@@ -49,6 +49,7 @@ export function defaultSettings(): Settings {
     notchLiveAudio: false,
     notchBrowser: null,
     notchFullscreen: false,
+    onboardingDone: false,
     enabled: false,
     provider: "spotify",
     spotifyWeb: false,
@@ -258,6 +259,7 @@ export function mergeQuickChanges(
       previous.notchFullscreen !== next.notchFullscreen
         ? next.notchFullscreen
         : draft.notchFullscreen,
+    onboardingDone: draft.onboardingDone || next.onboardingDone,
     rules: draft.rules.map((rule) => {
       const before = previous.rules.find((r) => r.id === rule.id);
       const after = next.rules.find((r) => r.id === rule.id);

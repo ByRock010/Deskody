@@ -10,6 +10,7 @@ import type { SearchCover } from "../src/types";
 test.beforeEach(async ({ page }) => {
   const settings = defaultSettings();
   settings.language = "tr";
+  settings.onboardingDone = true;
   settings.rules.at(-1)!.name = "Ders çalışma";
   await page.addInitScript((settings) => {
     if (!localStorage.getItem("deskody-preview-v1"))

@@ -6,6 +6,7 @@ async function panel(page: Page, count = 4) {
   const settings = defaultSettings();
   settings.enabled = true;
   settings.language = "tr";
+  settings.onboardingDone = true;
   settings.rules = Array.from({ length: count }, (_, index) => ({
     ...settings.rules[index % settings.rules.length],
     id: `rule-${index}`,

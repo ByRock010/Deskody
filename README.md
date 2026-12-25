@@ -33,6 +33,8 @@ Use `npm run dev` for a browser-only UI preview. The preview cannot control musi
 
 ## Getting started
 
+On a first installation, Deskody opens a short introduction: choose your music source, give one app a song, and try it. On macOS it then offers each permission separately (window and file names, browser tab, live notch bars), shows what it is for, and lets you skip any of them. Closing it halfway resumes next time; finishing or skipping it ends it for good. Updates never show it. Saving a rule there turns automation on and switches the starter rules off. You can also set everything up yourself:
+
 1. Open the Spotify desktop app, sign in and select a track, or set up YouTube Music using the browser extension below.
 2. Open **Settings → System permissions** and grant macOS Accessibility access. Approve Automation requests for the selected player/browser. Refresh after changing permissions; macOS may require restarting Deskody. If an update leaves Accessibility on but not working, choose **Grant permission** there and turn Deskody on again in the list.
 3. In **My rules**, choose the applications or document/browser condition, action and optional song or music link. **Apply rule** saves immediately. Rule switches and deletion also save immediately; general settings and imported rules use **Save changes**.

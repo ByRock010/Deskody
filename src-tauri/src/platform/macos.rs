@@ -11,6 +11,11 @@ unsafe extern "C" {
     fn mo_audio_supported() -> bool;
     fn mo_request_accessibility();
     fn mo_media_key();
+    fn mo_automation(bundle: *const c_char) -> i32;
+    fn mo_request_automation(bundle: *const c_char);
+    fn mo_default_browser() -> *mut c_char;
+    fn mo_audio_permission() -> i32;
+    fn mo_request_audio();
     fn mo_free(pointer: *mut c_char);
 }
 
@@ -18,6 +23,56 @@ unsafe extern "C" {
 pub struct MacOs {
     browser_cache: Option<(String, String, Instant, Option<String>)>,
     automation: String,
+    /// The introduction is open: nothing in the background may trigger a macOS prompt.
+    introducing: bool,
+}
+
+const SPOTIFY: &str = "com.spotify.client";
+const SCRIPTED_BROWSERS: [&str; 6] = [
+    "com.apple.Safari",
+    "com.google.Chrome",
+    "com.brave.Browser",
+    "com.microsoft.edgemac",
+    "com.vivaldi.Vivaldi",
+    "company.thebrowser.Browser",
+];
+
+fn consent(state: i32) -> Consent {
+    match state {
+        1 => Consent::Granted,
+        2 => Consent::Denied,
+        _ => Consent::Undetermined,
+    }
+}
+
+/// Last known answer; never prompts or blocks.
+fn automation(bundle: &str) -> Consent {
+    CString::new(bundle).map_or(Consent::Undetermined, |id| {
+        consent(unsafe { mo_automation(id.as_ptr()) })
+    })
+}
+
+fn request_automation(bundle: &str) -> Result<()> {
+    let id = CString::new(bundle).map_err(|_| err("Bilinmeyen izin"))?;
+    unsafe { mo_request_automation(id.as_ptr()) };
+    Ok(())
+}
+
+/// Default browser as (bundle identifier, name), if its tab can be read.
+fn default_browser() -> Option<(String, String)> {
+    let value = unsafe {
+        let pointer = mo_default_browser();
+        if pointer.is_null() {
+            return None;
+        }
+        let value = CStr::from_ptr(pointer).to_string_lossy().into_owned();
+        mo_free(pointer);
+        value
+    };
+    let (id, name) = value.split_once('\n')?;
+    SCRIPTED_BROWSERS
+        .contains(&id)
+        .then(|| (id.to_owned(), name.to_owned()))
 }
 
 fn script(code: &str, args: &[&str]) -> Result<String> {
@@ -46,15 +101,9 @@ impl Platform for MacOs {
         };
         context.is_browser = browser_app(&context.app_id, &context.app);
         // Fixed allowlist: user data is passed as argv, never interpolated into scripts.
-        if matches!(
-            context.app_id.as_str(),
-            "com.apple.Safari"
-                | "com.google.Chrome"
-                | "com.brave.Browser"
-                | "com.microsoft.edgemac"
-                | "com.vivaldi.Vivaldi"
-                | "company.thebrowser.Browser"
-        ) {
+        if SCRIPTED_BROWSERS.contains(&context.app_id.as_str())
+            && (settings.onboarding_done || automation(&context.app_id) == Consent::Granted)
+        {
             let cached = self.browser_cache.as_ref().filter(|(id, title, time, _)| {
                 id == &context.app_id
                     && title == &context.title
@@ -121,6 +170,7 @@ impl Platform for MacOs {
                     detail: "Spotify ve Apple Music uygulama ses seviyesi".into(),
                 },
             ],
+            grants: self.grants(),
         }
     }
     fn request_permission(&self, kind: &str) -> Result<()> {
@@ -148,18 +198,43 @@ impl Platform for MacOs {
                 script("function run(){ const s=Application('com.spotify.client'); return s.running() ? s.playerState() : 'Spotify uygulamasını açın'; }", &[])?;
                 Ok(())
             }
-            "settings" => {
-                process::run("/usr/bin/open", &["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"], Duration::from_secs(2))?;
+            "spotify" => request_automation(SPOTIFY),
+            "browser" => {
+                let (id, _) = default_browser().ok_or_else(|| err("Bilinmeyen izin"))?;
+                request_automation(&id)
+            }
+            "audio" => {
+                unsafe { mo_request_audio() };
+                Ok(())
+            }
+            "settings" | "settingsAutomation" | "settingsAudio" => {
+                let pane = match kind {
+                    "settingsAutomation" => "Privacy_Automation",
+                    "settingsAudio" => "Privacy_AudioCapture",
+                    _ => "Privacy_Accessibility",
+                };
+                let url =
+                    format!("x-apple.systempreferences:com.apple.preference.security?{pane}");
+                process::run("/usr/bin/open", &[&url], Duration::from_secs(2))?;
                 Ok(())
             }
             _ => Err(err("Bilinmeyen izin")),
         }
     }
-    fn players(&mut self, _: &Settings) -> Result<Vec<Player>> {
+    fn players(&mut self, settings: &Settings) -> Result<Vec<Player>> {
+        self.introducing = !settings.onboarding_done;
+        let mut ids = vec![SPOTIFY, "com.apple.Music"];
+        // The introduction explains each permission before macOS asks for it.
+        if self.introducing {
+            ids.retain(|id| automation(id) == Consent::Granted);
+        }
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
         let output = script(
-            r#"function run(){
+            r#"function run(ids){
               let result=[];
-              for(const id of ['com.spotify.client','com.apple.Music']) {
+              for(const id of ids) {
                 const a=Application(id); if(!a.running())continue;
                 const state=a.playerState(); let track='',artist='',trackId='',artwork=null,duration=null,position=null;
                 try { const t=a.currentTrack; track=t.name();artist=t.artist();trackId=String(id==='com.spotify.client'?t.id():t.persistentID());duration=t.duration();
@@ -171,7 +246,7 @@ impl Platform for MacOs {
                 result.push({id,name:id==='com.spotify.client'?'Spotify':'Apple Music',playing:state==='playing',volume:a.soundVolume()/100,track,artist,trackId,artwork,duration,position,sampledAt:Date.now()/1000,canSeek:!!trackId && !trackId.startsWith('spotify:ad:') && duration>0,canNext:!!trackId && !trackId.startsWith('spotify:ad:'),canPrevious:!!trackId && !trackId.startsWith('spotify:ad:'),canPlay:true,canPause:true,canOpenUri:id==='com.spotify.client'});
               } return JSON.stringify(result);
             }"#,
-            &[],
+            &ids,
         );
         match output {
             Ok(output) => {
@@ -243,6 +318,33 @@ impl Platform for MacOs {
             mo_media_key();
         }
         Ok(())
+    }
+}
+impl MacOs {
+    fn grants(&self) -> Vec<Grant> {
+        if !self.introducing {
+            return vec![];
+        }
+        let mut grants = vec![Grant {
+            kind: "spotify".into(),
+            name: "Spotify".into(),
+            state: automation(SPOTIFY),
+        }];
+        if let Some((id, name)) = default_browser() {
+            grants.push(Grant {
+                kind: "browser".into(),
+                state: automation(&id),
+                name,
+            });
+        }
+        if unsafe { mo_audio_supported() } {
+            grants.push(Grant {
+                kind: "audio".into(),
+                name: String::new(),
+                state: consent(unsafe { mo_audio_permission() }),
+            });
+        }
+        grants
     }
 }
 fn ensure_player(player: &str) -> Result<()> {

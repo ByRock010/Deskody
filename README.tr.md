@@ -12,7 +12,7 @@ YouTube Music için isteğe bağlı [Chromium tarayıcıları için Deskody Brid
 
 ## Dil
 
-Deskody ilk açılışta **İngilizce** başlar. **Settings → Language → App language** bölümünden **Türkçe** seçebilirsiniz. Türkçe arayüzde bu alan **Ayarlar → Dil → Uygulama dili** olarak görünür.
+Deskody ilk açılışta **İngilizce** başlar; tanıtımın ilk ekranında **Türkçe** seçebilirsiniz. Sonradan **Settings → Language → App language** bölümünden **Türkçe** seçebilirsiniz. Türkçe arayüzde bu alan **Ayarlar → Dil → Uygulama dili** olarak görünür.
 
 Dil seçimi hemen kaydedilir; sonraki açılışlarda hatırlanır. Ana pencere ve menü çubuğundaki hızlı kontroller birlikte güncellenir. Dil değiştirmek çalan müziği veya kaydedilmemiş diğer ayarları etkilemez. Kendi kural adlarınız, uygulama adları ve parça bilgileri çevrilmez. Önceki sürümlerde dil seçimi olmayan ayarlar İngilizce ile açılır; mevcut kurallar korunur.
 
@@ -32,6 +32,8 @@ Yalnızca arayüzü görmek için `npm run dev`. Web önizlemesi müzik kontrol 
 `scripts/run.mjs`, standart Rust kurulumunu PATH'te bulur. macOS'ta kurulu Command Line Tools'u kullanır; açıkça verilen `DEVELOPER_DIR` değerine dokunmaz. Projede `.tools/cargo` önbelleği varsa kullanır; temiz kurulumlarda normal Cargo önbelleği geçerlidir.
 
 ## İlk kullanım
+
+Deskody ilk kurulumda kısa bir tanıtım açar: müzik kaynağını seçer, bir uygulamaya şarkı verir ve denersiniz. macOS'ta ardından izinleri (pencere ve dosya adı, tarayıcı sekmesi, canlı çentik çubukları) tek tek sunar, ne işe yaradıklarını gösterir; istediğinizi atlayabilirsiniz. Yarıda kapatırsanız sonraki açılışta yeniden gelir; bitirince veya atlayınca bir daha çıkmaz. Güncellemelerde görünmez. Orada kural kaydetmek otomasyonu açar ve hazır kuralları kapatır. Her şeyi kendiniz de ayarlayabilirsiniz:
 
 1. Spotify masaüstü uygulamasını açıp bir parça seçin.
 2. **Ayarlar → Sistem izinleri** bölümünden macOS Erişilebilirlik iznini verin. Spotify/tarayıcı erişiminde macOS Automation onayını tamamlayın. İzin değişince **Yenile** düğmesini kullanın. Güncellemeden sonra izin açık göründüğü hâlde çalışmıyorsa aynı bölümde **İzin ver**’e basıp Deskody’yi listede yeniden açın. macOS bazen uygulamanın yeniden açılmasını ister.

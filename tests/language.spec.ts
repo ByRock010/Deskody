@@ -1,9 +1,21 @@
 import { test, expect } from "@playwright/test";
 
+// The first test starts as a new installation; the others are existing users.
+// A test that stores its own settings must not find these first.
+const ownStart = ["fresh installation", "YouTube Music bars"];
+test.beforeEach(async ({ page }, info) => {
+  if (ownStart.some((title) => info.title.startsWith(title))) return;
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("deskody-preview-v1"))
+      localStorage.setItem("deskody-preview-v1", "{}");
+  });
+});
+
 test("fresh installation is English; language changes immediately and survives reopening", async ({
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Skip introduction" }).click();
   await expect(
     page.getByRole("heading", { name: "Your focus starts here." }),
   ).toBeVisible();

@@ -121,6 +121,9 @@ pub struct Settings {
     pub notch_browser: Option<NotchBrowser>,
     #[serde(default)]
     pub notch_fullscreen: bool,
+    /// False only while a first installation has not finished or skipped the introduction.
+    #[serde(default = "default_onboarding_done")]
+    pub onboarding_done: bool,
     pub version: u32,
     pub enabled: bool,
     pub provider: Provider,
@@ -141,6 +144,10 @@ pub struct Settings {
 }
 
 fn default_notch_enabled() -> bool {
+    true
+}
+/// Settings written before the introduction existed belong to an existing user.
+fn default_onboarding_done() -> bool {
     true
 }
 
@@ -203,6 +210,7 @@ impl Default for Settings {
             notch_live_audio: false,
             notch_browser: None,
             notch_fullscreen: false,
+            onboarding_done: false,
             enabled: false,
             provider: Provider::Spotify,
             spotify_web: false,
@@ -234,6 +242,27 @@ pub struct Permissions {
     pub automation: String,
     pub platform: String,
     pub capabilities: Vec<Capability>,
+    /// Consents the introduction can ask for one at a time (macOS, only while it is open).
+    #[serde(default)]
+    pub grants: Vec<Grant>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Consent {
+    Undetermined,
+    Granted,
+    Denied,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Grant {
+    /// `spotify`, `browser` or `audio`; also the `request_permission` kind.
+    pub kind: String,
+    /// Application the consent is about; empty for audio.
+    pub name: String,
+    pub state: Consent,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
