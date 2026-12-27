@@ -56,7 +56,7 @@ pub fn domain_matches(host: &str, domain: &str) -> bool {
     host == domain || host.ends_with(&format!(".{domain}"))
 }
 
-fn matches(matcher: &Matcher, context: &Context) -> bool {
+pub fn matches(matcher: &Matcher, context: &Context) -> bool {
     match matcher {
         Matcher::App(value) => {
             let v = app_key(value);

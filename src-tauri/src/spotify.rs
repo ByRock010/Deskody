@@ -312,6 +312,7 @@ impl WebApi {
             ));
         }
         let token = self.token()?;
+        let reading = method == reqwest::Method::GET;
         let mut request = self
             .client
             .as_ref()
@@ -353,7 +354,8 @@ impl WebApi {
         if !response.status().is_success() {
             return Err(err(format!("Spotify HTTP {code}")));
         }
-        if code == 204 {
+        // Player commands answer with 200 or 204 and no body worth reading.
+        if code == 204 || !reading {
             Ok(None)
         } else {
             serde_json::from_reader(std::io::BufReader::new(response.take(2 * 1024 * 1024)))
@@ -450,6 +452,10 @@ impl WebApi {
                 can_previous: current
                     && !restricted
                     && state["actions"]["disallows"]["skipping_prev"].as_bool() != Some(true),
+                can_queue: current && !restricted,
+                can_save: false,
+                // Reading or changing likes needs scopes this connection does not ask for.
+                liked: None,
             });
         }
         self.cached = Some((Instant::now(), players.clone()));
@@ -604,6 +610,44 @@ impl Platform for WithSpotify {
         self.web.request(method, &path, None)?;
         self.web.cached = None;
         Ok(())
+    }
+    fn queue(&mut self, player: &str, uri: &str) -> Result<()> {
+        if !player.starts_with("spotify:web:") {
+            return self.native.queue(player, uri);
+        }
+        let uri = crate::config::spotify_uri(uri)?;
+        if !uri.starts_with("spotify:track:") {
+            return Err(err("Spotify’da bu işlem yalnızca şarkılarla yapılabilir."));
+        }
+        self.web.request(
+            reqwest::Method::POST,
+            &format!(
+                "me/player/queue?device_id={}&uri={uri}",
+                Self::device(player)?
+            ),
+            None,
+        )?;
+        Ok(())
+    }
+    fn liked(&mut self, player: &Player) -> Option<bool> {
+        if player.id.starts_with("spotify:web:") {
+            return None;
+        }
+        self.native.liked(player)
+    }
+    fn set_liked(&mut self, player: &str, track_id: &str, liked: bool) -> Result<()> {
+        if player.starts_with("spotify:web:") {
+            return Err(err("Bu oynatıcıda beğenme desteklenmiyor"));
+        }
+        self.native.set_liked(player, track_id, liked)
+    }
+    // Changing playlists needs scopes this connection does not ask for, so
+    // `can_save` stays false for its players and the native ones answer here.
+    fn playlists(&mut self, player: &str, track_id: &str) -> Result<Vec<Playlist>> {
+        self.native.playlists(player, track_id)
+    }
+    fn save(&mut self, player: &str, track_id: &str, playlist: &str) -> Result<()> {
+        self.native.save(player, track_id, playlist)
     }
     fn media_key(&mut self) -> Result<()> {
         self.native.media_key()

@@ -76,11 +76,24 @@ impl SettingsUpdate {
     }
 }
 
+/// What "always play this here" saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub app: String,
+    pub music: String,
+}
+
 enum Command {
     Save(SettingsUpdate, oneshot::Sender<Result<Settings>>),
     Permission(String, oneshot::Sender<Result<Permissions>>),
     Media(String, oneshot::Sender<Result<()>>),
-    PlayTarget(String, oneshot::Sender<Result<()>>),
+    PlayTarget(MusicItem, oneshot::Sender<Result<()>>),
+    Queue(String, oneshot::Sender<Result<()>>),
+    Like(LikeRequest, oneshot::Sender<Result<()>>),
+    Playlists(String, String, oneshot::Sender<Result<Vec<Playlist>>>),
+    SaveTo(SaveRequest, oneshot::Sender<Result<()>>),
+    Keep(oneshot::Sender<Result<Kept>>),
+    UndoKeep(oneshot::Sender<Result<()>>),
     Refresh,
     ContextChanged,
     ObserveMedia,
@@ -208,12 +221,58 @@ impl Service {
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
     /// Start a song or playlist the user picked, on the selected player only.
-    pub async fn play_target(&self, target: String) -> Result<()> {
-        let target = crate::config::media_uri(&target)?;
+    pub async fn play_target(&self, target: MusicItem) -> Result<()> {
+        let target = target.checked()?;
         let (tx, rx) = oneshot::channel();
         self.cancel.fetch_add(1, Ordering::Relaxed);
         self.tx
             .try_send(Command::PlayTarget(target, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// Add a song or list after the current track, on the selected player only.
+    pub async fn queue(&self, target: String) -> Result<()> {
+        let target = crate::config::media_uri(&target)?;
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Queue(target, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    pub async fn like(&self, request: LikeRequest) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Like(request, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// The user's playlists on the player they are looking at.
+    pub async fn playlists(&self, player: String, track: String) -> Result<Vec<Playlist>> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Playlists(player, track, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    pub async fn save_to_playlist(&self, request: SaveRequest) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::SaveTo(request, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// Save the current music as the rule of the application in front.
+    pub async fn keep_here(&self) -> Result<Kept> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Keep(tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    pub async fn undo_keep(&self) -> Result<()> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::UndoKeep(tx))
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
@@ -310,6 +369,95 @@ fn publish_snapshot(
     emit(snapshot);
 }
 
+/// What "always play this here" would save now, if the player can start it again.
+fn require_selected(adapter: &mut dyn Platform, settings: &Settings, player: &str) -> Result<()> {
+    match adapter.selected_player(settings)? {
+        Some(selected) if selected.id == player => Ok(()),
+        _ => Err(err("Seçili oynatıcı değişti; tekrar deneyin")),
+    }
+}
+
+fn keep_state(
+    settings: &Settings,
+    status: &Status,
+    controller: &Controller,
+    chosen: Option<&MusicItem>,
+) -> Option<Keep> {
+    let player = status.player.as_ref().filter(|p| p.can_open_uri)?;
+    let active = settings
+        .rules
+        .iter()
+        .find(|rule| Some(&rule.id) == status.active_rule.as_ref());
+    if let Some(Rule {
+        id,
+        action:
+            Action::Play {
+                playlist: Some(playlist),
+                track_label,
+            },
+        ..
+    }) = active
+    {
+        let url = crate::config::media_uri(playlist).ok()?;
+        if controller.follows(id, &url, player) {
+            return Some(Keep {
+                music: MusicItem {
+                    kind: crate::search::Kind::All,
+                    title: track_label.clone().unwrap_or_default(),
+                    artist: String::new(),
+                    url,
+                },
+                kept: true,
+            });
+        }
+    }
+    // A chosen list goes on through its songs; a chosen song ends with the next one.
+    let song = |item: &MusicItem| {
+        matches!(
+            item.kind,
+            crate::search::Kind::Track | crate::search::Kind::Video
+        )
+    };
+    let music = chosen
+        .filter(|item| {
+            controller.has_chosen_music()
+                && (!song(item)
+                    || (!player.track_id.is_empty() && item.url.ends_with(&player.track_id)))
+        })
+        .cloned()
+        .or_else(|| MusicItem::playing(player))
+        .filter(|item| crate::config::target_for_settings(&item.url, settings))?;
+    Some(Keep { music, kept: false })
+}
+
+/// The liked state costs a separate request on some players: ask once per track, and
+/// again now and then because the user can also change it in the player.
+#[derive(Default)]
+struct Likes {
+    known: Option<(String, Option<bool>, Instant)>,
+}
+impl Likes {
+    fn fill(&self, player: &mut Player) {
+        if let Some((track, liked, _)) = &self.known {
+            if player.liked.is_none() && *track == player.track_id {
+                player.liked = *liked;
+            }
+        }
+    }
+    fn refresh(&mut self, adapter: &mut dyn Platform, player: &mut Player) {
+        if player.liked.is_some() || player.track_id.is_empty() {
+            return;
+        }
+        if !self.known.as_ref().is_some_and(|(track, _, at)| {
+            *track == player.track_id && at.elapsed() < Duration::from_secs(20)
+        }) {
+            let liked = adapter.liked(player);
+            self.known = Some((player.track_id.clone(), liked, Instant::now()));
+        }
+        self.fill(player);
+    }
+}
+
 fn refresh_command_player(
     adapter: &mut dyn Platform,
     settings: &Settings,
@@ -354,6 +502,10 @@ fn worker(
     let mut effect_error = status.error.clone();
     let mut last_call_audio = None::<Instant>;
     let mut bypass_media_interrupt = false;
+    let mut chosen = None::<MusicItem>;
+    let mut likes = Likes::default();
+    // The rules before and after the last "always play this here".
+    let mut undo_keep = None::<(Vec<Rule>, Vec<Rule>)>;
     loop {
         let wait = next_poll.saturating_duration_since(Instant::now());
         match rx.recv_timeout(wait) {
@@ -480,8 +632,12 @@ fn worker(
                         &mut players,
                         &artwork,
                     );
+                    if let Some(player) = &mut status.player {
+                        likes.fill(player);
+                    }
                 }
                 status.manual_override = controller.is_manually_paused();
+                status.keep = keep_state(&settings, &status, &controller, chosen.as_ref());
                 publish_snapshot(
                     &settings,
                     &status,
@@ -547,8 +703,12 @@ fn worker(
                         &mut players,
                         &artwork,
                     );
+                    if let Some(player) = &mut status.player {
+                        likes.fill(player);
+                    }
                 }
                 status.manual_override = controller.is_manually_paused();
+                status.keep = keep_state(&settings, &status, &controller, chosen.as_ref());
                 publish_snapshot(
                     &settings,
                     &status,
@@ -564,20 +724,21 @@ fn worker(
             Ok(Command::PlayTarget(target, reply)) => {
                 let result: Result<()> = (|| {
                     // The source may have changed after the search returned.
-                    if !crate::config::target_for_settings(&target, &settings) {
+                    if !crate::config::target_for_settings(&target.url, &settings) {
                         return Err(err("Bu şarkı başka bir müzik kaynağına ait."));
                     }
                     let player = adapter
                         .selected_player(&settings)?
                         .ok_or_else(|| err("Önce açık bir oynatıcı seçin"))?;
                     media::require_open(&player)?;
-                    adapter.play(&player.id, Some(&target))?;
+                    adapter.play(&player.id, Some(&target.url))?;
                     bypass_media_interrupt = settings.enabled
                         && engine::evaluate(&settings, &status.context).is_media_interrupt();
                     if bypass_media_interrupt {
                         status.media_interrupted = false;
                     }
                     controller.choose_music(&player.id);
+                    chosen = Some(target);
                     Ok(())
                 })();
                 status.error = result.as_ref().err().map(ToString::to_string);
@@ -589,8 +750,155 @@ fn worker(
                         &mut players,
                         &artwork,
                     );
+                    if let Some(player) = &mut status.player {
+                        likes.fill(player);
+                    }
                 }
                 status.manual_override = controller.is_manually_paused();
+                status.keep = keep_state(&settings, &status, &controller, chosen.as_ref());
+                publish_snapshot(
+                    &settings,
+                    &status,
+                    &players,
+                    adapter.permissions(),
+                    &shared,
+                    &emit,
+                );
+                let _ = reply.send(result);
+                refresh = true;
+                next_poll = Instant::now();
+            }
+            Ok(Command::Queue(target, reply)) => {
+                let result: Result<()> = (|| {
+                    if !crate::config::target_for_settings(&target, &settings) {
+                        return Err(err("Bu şarkı başka bir müzik kaynağına ait."));
+                    }
+                    let player = adapter
+                        .selected_player(&settings)?
+                        .ok_or_else(|| err("Önce açık bir oynatıcı seçin"))?;
+                    if !player.can_queue {
+                        return Err(err("Sıraya eklemek için önce bir şarkı çal."));
+                    }
+                    adapter.queue(&player.id, &target)
+                })();
+                let _ = reply.send(result);
+            }
+            Ok(Command::Like(request, reply)) => {
+                let result: Result<()> = (|| {
+                    let player = adapter
+                        .selected_player(&settings)?
+                        .ok_or_else(|| err("Önce açık bir oynatıcı seçin"))?;
+                    request.validate(&player)?;
+                    adapter.set_liked(&player.id, &player.track_id, request.liked)?;
+                    likes.known = Some((player.track_id, Some(request.liked), Instant::now()));
+                    Ok(())
+                })();
+                if result.is_ok() {
+                    if let Some(player) = &mut status.player {
+                        if player.track_id == request.track_id {
+                            player.liked = Some(request.liked);
+                        }
+                    }
+                    publish_snapshot(
+                        &settings,
+                        &status,
+                        &players,
+                        adapter.permissions(),
+                        &shared,
+                        &emit,
+                    );
+                }
+                let _ = reply.send(result);
+            }
+            Ok(Command::Playlists(player, track, reply)) => {
+                let result = require_selected(adapter.as_mut(), &settings, &player)
+                    .and_then(|()| adapter.playlists(&player, &track));
+                let _ = reply.send(result);
+            }
+            Ok(Command::SaveTo(request, reply)) => {
+                // The song the user chose to save, even when the next one has started.
+                let result = require_selected(adapter.as_mut(), &settings, &request.player_id)
+                    .and_then(|()| {
+                        adapter.save(&request.player_id, &request.track_id, &request.playlist)
+                    });
+                let _ = reply.send(result);
+            }
+            Ok(Command::Keep(reply)) => {
+                let result: Result<Kept> = (|| {
+                    if !settings.enabled {
+                        return Err(err("Önce akış kontrolünü aç."));
+                    }
+                    status.player = adapter.selected_player(&settings)?;
+                    let player = status
+                        .player
+                        .clone()
+                        .ok_or_else(|| err("Önce açık bir oynatıcı seçin"))?;
+                    media::require_open(&player)?;
+                    let music = keep_state(&settings, &status, &controller, chosen.as_ref())
+                        .ok_or_else(|| err("Çalan müziğin bağlantısı bulunamadı."))?
+                        .music;
+                    // The notch never takes the front, so this is the user's application.
+                    let mut context = adapter.context(&settings)?;
+                    if is_own_context(&context) {
+                        context = status.last_context.clone().unwrap_or_default();
+                    }
+                    let (next, id) = crate::keep::rule_for(&settings, &context, &music)?;
+                    store.save(&next)?;
+                    undo_keep = Some((settings.rules.clone(), next.rules.clone()));
+                    settings = next;
+                    controller.keep(&player, &id, &music.url);
+                    gate.reset();
+                    retry_after = Instant::now();
+                    log(&mut status, "Ayarlar kaydedildi".into(), "info");
+                    Ok(Kept {
+                        app: context.app,
+                        music: music.label(),
+                    })
+                })();
+                if let Some(player) = &mut status.player {
+                    player.normalize_timeline();
+                    player.artwork = artwork.resolve(player.artwork.as_deref());
+                    likes.fill(player);
+                }
+                status.manual_override = controller.is_manually_paused();
+                publish_snapshot(
+                    &settings,
+                    &status,
+                    &players,
+                    adapter.permissions(),
+                    &shared,
+                    &emit,
+                );
+                let _ = reply.send(result);
+                refresh = true;
+                next_poll = Instant::now();
+            }
+            Ok(Command::UndoKeep(reply)) => {
+                let result: Result<()> = (|| {
+                    let (before, after) = undo_keep
+                        .take()
+                        .ok_or_else(|| err("Geri alınacak bir kural yok."))?;
+                    if settings.rules != after {
+                        return Err(err(
+                            "Kurallar bu arada değişti. Ana pencereden düzenleyebilirsin.",
+                        ));
+                    }
+                    let next = Settings {
+                        rules: before,
+                        ..settings.clone()
+                    };
+                    store.save(&next)?;
+                    settings = next;
+                    if settings.enabled {
+                        if let Some(player) = &status.player {
+                            controller.undo_keep(&player.id);
+                        }
+                        gate.reset();
+                        retry_after = Instant::now();
+                    }
+                    log(&mut status, "Ayarlar kaydedildi".into(), "info");
+                    Ok(())
+                })();
                 publish_snapshot(
                     &settings,
                     &status,
@@ -620,6 +928,13 @@ fn worker(
                             let selected =
                                 platform::selected(&players, &settings).map(|p| p.id.clone());
                             for player in &mut players {
+                                if Some(&player.id) == selected.as_ref() {
+                                    if Instant::now() < media_until {
+                                        likes.refresh(adapter.as_mut(), player);
+                                    } else {
+                                        likes.fill(player);
+                                    }
+                                }
                                 player.artwork = if Some(&player.id) == selected.as_ref()
                                     && (Instant::now() < media_until
                                         || Instant::now() < compact_until)
@@ -823,6 +1138,7 @@ fn worker(
                 }
                 status.enabled = settings.enabled;
                 status.manual_override = controller.is_manually_paused();
+                status.keep = keep_state(&settings, &status, &controller, chosen.as_ref());
                 status.bridge_connected = bridge.lock().ok().and_then(|b| b.sample()).is_some();
                 if let Some(error) =
                     bridge
@@ -931,8 +1247,44 @@ mod tests {
         fn volume(&mut self, _: &str, _: f64) -> Result<()> {
             unreachable!("fade disabled in worker tests")
         }
+        fn queue(&mut self, id: &str, uri: &str) -> Result<()> {
+            let mut input = self.0.lock().unwrap();
+            assert_eq!(input.player.as_ref().unwrap().id, id);
+            input.calls.push(format!("queue:{uri}"));
+            Ok(())
+        }
+        fn set_liked(&mut self, _: &str, track: &str, liked: bool) -> Result<()> {
+            let call = format!("like:{track}:{liked}");
+            self.0.lock().unwrap().calls.push(call);
+            Ok(())
+        }
+        fn playlists(&mut self, _: &str, _: &str) -> Result<Vec<Playlist>> {
+            Ok(vec![Playlist {
+                id: "list".into(),
+                title: "Study".into(),
+                saved: false,
+            }])
+        }
+        fn save(&mut self, _: &str, track: &str, playlist: &str) -> Result<()> {
+            let call = format!("save:{track}:{playlist}");
+            self.0.lock().unwrap().calls.push(call);
+            Ok(())
+        }
         fn media_key(&mut self) -> Result<()> {
             unreachable!("rules must never send a global toggle")
+        }
+    }
+
+    fn pick(url: &str) -> MusicItem {
+        MusicItem {
+            kind: if url.contains("playlist") {
+                crate::search::Kind::Playlist
+            } else {
+                crate::search::Kind::Track
+            },
+            title: "Picked".into(),
+            artist: "Artist".into(),
+            url: url.into(),
         }
     }
 
@@ -1228,11 +1580,13 @@ mod tests {
             "https://example.org/track",
             "https://music.youtube.com/watch?v=a12345678_-",
         ] {
-            assert!(harness.service.play_target(rejected.into()).await.is_err());
+            assert!(harness.service.play_target(pick(rejected)).await.is_err());
         }
         harness
             .service
-            .play_target("https://open.spotify.com/track/4LhgwcTWwJQc6DFTkLXVEc?si=x".into())
+            .play_target(pick(
+                "https://open.spotify.com/track/4LhgwcTWwJQc6DFTkLXVEc?si=x",
+            ))
             .await
             .unwrap();
         harness.service.media("pause".into()).await.unwrap();
@@ -1269,9 +1623,177 @@ mod tests {
             .can_open_uri = false;
         assert!(harness
             .service
-            .play_target("spotify:track:4LhgwcTWwJQc6DFTkLXVEc".into())
+            .play_target(pick("spotify:track:4LhgwcTWwJQc6DFTkLXVEc"))
             .await
             .is_err());
+        harness.service.stop().await;
+    }
+
+    const LIST: &str = "spotify:playlist:37i9dQZF1DWZeKCadgRdKQ";
+    fn keep_harness(playing: bool) -> Harness {
+        let harness = Harness::new(Settings {
+            provider: Provider::System,
+            target_player: "com.spotify.client".into(),
+            rules: vec![],
+            ..Settings::default()
+        });
+        let mut input = harness.input.lock().unwrap();
+        let player = input.player.as_mut().unwrap();
+        player.playing = Some(playing);
+        player.track = "Song".into();
+        player.track_id = SONG.into();
+        player.can_queue = true;
+        drop(input);
+        harness
+    }
+    fn target(settings: &Settings) -> Option<&str> {
+        match &settings.rules.first()?.action {
+            Action::Play { playlist, .. } => playlist.as_deref(),
+            Action::Pause => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn keeping_the_current_song_saves_a_rule_without_restarting_it() {
+        let harness = keep_harness(true);
+        harness.wait(|s| s.status.keep.as_ref().is_some_and(|k| !k.kept));
+        let kept = harness.service.keep_here().await.unwrap();
+        assert_eq!(kept.app, "Code");
+        let saved = Store::new(harness.directory.path()).load().unwrap();
+        assert_eq!(target(&saved), Some(SONG));
+        // Settled, shown as kept, and the player was never touched.
+        harness.wait(|s| {
+            s.status.keep.as_ref().is_some_and(|k| k.kept)
+                && s.status.activity.iter().any(|a| a.playback.is_some())
+        });
+        assert!(harness.input.lock().unwrap().calls.is_empty());
+
+        // The rule really owns the song: it returns after other music elsewhere.
+        harness.input.lock().unwrap().context = finder();
+        harness.wait(|s| s.status.active_rule.is_none());
+        thread::sleep(Duration::from_millis(1500));
+        {
+            let mut input = harness.input.lock().unwrap();
+            input.player.as_mut().unwrap().track_id = "spotify:track:other".into();
+            input.context = Context {
+                app: "Code".into(),
+                app_id: "com.microsoft.VSCode".into(),
+                ..Context::default()
+            };
+        }
+        harness.wait(|_| !harness.input.lock().unwrap().calls.is_empty());
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            [format!("play:{SONG}")]
+        );
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn keeping_a_chosen_list_can_be_undone_and_goes_on_playing() {
+        let harness = keep_harness(true);
+        harness.service.play_target(pick(LIST)).await.unwrap();
+        // The list, not the song it happens to be at.
+        harness.service.keep_here().await.unwrap();
+        assert_eq!(target(&harness.service.get().unwrap().settings), Some(LIST));
+        harness.wait(|s| s.status.keep.as_ref().is_some_and(|k| k.kept));
+        harness.service.undo_keep().await.unwrap();
+        assert!(harness.service.undo_keep().await.is_err());
+        let settings = Store::new(harness.directory.path()).load().unwrap();
+        assert!(settings.rules.is_empty());
+        let after = harness.wait(|s| s.status.keep.as_ref().is_some_and(|k| !k.kept));
+        assert_eq!(after.status.keep.unwrap().music.url, LIST);
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            [format!("play:{LIST}")]
+        );
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn keeping_paused_music_does_not_start_it() {
+        let harness = keep_harness(false);
+        harness.service.keep_here().await.unwrap();
+        harness.wait(|s| s.status.activity.iter().any(|a| a.playback.is_some()));
+        assert!(harness.input.lock().unwrap().calls.is_empty());
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn nothing_is_kept_while_automation_is_off() {
+        let harness = keep_harness(true);
+        let off = QuickChange::Enabled { enabled: false };
+        harness.service.quick_change(off).await.unwrap();
+        assert!(harness.service.keep_here().await.is_err());
+        assert!(harness.service.get().unwrap().settings.rules.is_empty());
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_song_is_saved_even_after_the_next_one_starts() {
+        let harness = keep_harness(true);
+        let player = "com.spotify.client".to_string();
+        let lists = harness.service.playlists(player.clone(), SONG.into());
+        assert_eq!(lists.await.unwrap()[0].title, "Study");
+        harness
+            .input
+            .lock()
+            .unwrap()
+            .player
+            .as_mut()
+            .unwrap()
+            .track_id = "next".into();
+        let save = |player_id: &str| SaveRequest {
+            player_id: player_id.into(),
+            track_id: SONG.into(),
+            playlist: "list".into(),
+        };
+        let service = &harness.service;
+        service.save_to_playlist(save(&player)).await.unwrap();
+        assert!(service.save_to_playlist(save("other")).await.is_err());
+        assert!(service
+            .playlists("other".into(), SONG.into())
+            .await
+            .is_err());
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            [format!("save:{SONG}:list")]
+        );
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn queue_and_like_reach_only_the_track_and_service_the_user_saw() {
+        let harness = keep_harness(true);
+        harness.service.queue(SONG.into()).await.unwrap();
+        let other = "https://music.youtube.com/watch?v=LkoXilp7FPY";
+        assert!(harness.service.queue(other.into()).await.is_err());
+        let like = |track: &str| LikeRequest {
+            player_id: "com.spotify.client".into(),
+            track_id: track.into(),
+            liked: true,
+        };
+        assert!(harness.service.like(like("old")).await.is_err());
+        harness.service.like(like(SONG)).await.unwrap();
+        harness.wait(|s| {
+            s.status
+                .player
+                .as_ref()
+                .is_some_and(|p| p.liked == Some(true))
+        });
+        harness
+            .input
+            .lock()
+            .unwrap()
+            .player
+            .as_mut()
+            .unwrap()
+            .can_queue = false;
+        assert!(harness.service.queue(SONG.into()).await.is_err());
+        assert_eq!(
+            harness.input.lock().unwrap().calls,
+            [format!("queue:{SONG}"), format!("like:{SONG}:true")]
+        );
         harness.service.stop().await;
     }
 

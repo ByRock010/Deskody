@@ -35,6 +35,24 @@ pub trait Platform: Send {
     fn transport(&mut self, _player: &str, _action: &TransportAction) -> Result<()> {
         Err(err("Oynatıcı bu medya kontrolünü desteklemiyor"))
     }
+    /// Add music after the current track without interrupting it.
+    fn queue(&mut self, _player: &str, _uri: &str) -> Result<()> {
+        Err(err("Bu oynatıcıda sıraya ekleme desteklenmiyor"))
+    }
+    /// Whether the player's current track is liked; `None` when it cannot tell.
+    fn liked(&mut self, player: &Player) -> Option<bool> {
+        player.liked
+    }
+    fn set_liked(&mut self, _player: &str, _track_id: &str, _liked: bool) -> Result<()> {
+        Err(err("Bu oynatıcıda beğenme desteklenmiyor"))
+    }
+    /// The user's own playlists, for saving this track.
+    fn playlists(&mut self, _player: &str, _track_id: &str) -> Result<Vec<Playlist>> {
+        Err(err("Bu oynatıcıda listeye kaydetme desteklenmiyor"))
+    }
+    fn save(&mut self, _player: &str, _track_id: &str, _playlist: &str) -> Result<()> {
+        Err(err("Bu oynatıcıda listeye kaydetme desteklenmiyor"))
+    }
 }
 
 pub fn create() -> Box<dyn Platform> {

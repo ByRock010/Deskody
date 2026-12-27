@@ -289,6 +289,76 @@ pub struct Player {
     pub can_seek: bool,
     pub can_next: bool,
     pub can_previous: bool,
+    /// Whether music can be added after the current track.
+    pub can_queue: bool,
+    /// Whether the current track can be added to one of the user's playlists.
+    pub can_save: bool,
+    /// Whether the current track is liked; absent when the player cannot tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub liked: Option<bool>,
+}
+
+/// Something the user can start again: a search result or the current track.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MusicItem {
+    pub kind: crate::search::Kind,
+    pub title: String,
+    pub artist: String,
+    pub url: String,
+}
+impl MusicItem {
+    /// Bounded text and a canonical, playable target.
+    pub fn checked(self) -> Result<Self> {
+        let text = |value: String| {
+            value
+                .chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .take(200)
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        };
+        Ok(Self {
+            kind: self.kind,
+            title: text(self.title),
+            artist: text(self.artist),
+            url: crate::config::media_uri(&self.url)?,
+        })
+    }
+    /// The track a player reports, when it has a link Deskody can start again.
+    pub fn playing(player: &Player) -> Option<Self> {
+        let url = if player.id == "browser:music.youtube.com" {
+            format!("https://music.youtube.com/watch?v={}", player.track_id)
+        } else {
+            player.track_id.clone()
+        };
+        Self {
+            kind: crate::search::Kind::Track,
+            title: player.track.clone(),
+            artist: player.artist.clone(),
+            url,
+        }
+        .checked()
+        .ok()
+    }
+    /// The same form the rule editor gives a chosen song.
+    pub fn label(&self) -> String {
+        [self.title.as_str(), self.artist.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
+/// The music "always play this here" would use.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Keep {
+    pub music: MusicItem,
+    /// The active rule already plays it.
+    pub kept: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -326,6 +396,8 @@ pub struct Status {
     pub media_interrupted: bool,
     pub bridge_connected: bool,
     pub activity: Vec<Activity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<Keep>,
 }
 
 /// Seconds at every IPC/adapter boundary (native ticks are converted in adapters).
@@ -371,6 +443,43 @@ impl Player {
         self.can_seek &=
             self.duration.is_some() && self.position.is_some() && !self.track_id.is_empty();
     }
+}
+/// Like or unlike the track the user saw.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LikeRequest {
+    pub player_id: String,
+    pub track_id: String,
+    pub liked: bool,
+}
+impl LikeRequest {
+    pub fn validate(&self, player: &Player) -> Result<()> {
+        if self.player_id != player.id {
+            return Err(err("Seçili oynatıcı değişti; tekrar deneyin"));
+        }
+        if self.track_id.is_empty() || self.track_id != player.track_id {
+            return Err(err("Parça değişti; tekrar deneyin"));
+        }
+        Ok(())
+    }
+}
+/// A playlist the user can add songs to.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Playlist {
+    pub id: String,
+    pub title: String,
+    /// The song is already in it, as far as the player tells.
+    #[serde(default)]
+    pub saved: bool,
+}
+/// The track the user wanted to save. It may no longer be the current one.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaveRequest {
+    pub player_id: String,
+    pub track_id: String,
+    pub playlist: String,
 }
 impl TransportRequest {
     pub fn validate(&self, player: &Player) -> Result<()> {

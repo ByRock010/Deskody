@@ -37,14 +37,189 @@
     }
   }
   function transportButton(action) {
-    const selector = action === "next" ? ".next-button" : ".previous-button";
-    const button = document.querySelector(`ytmusic-player-bar ${selector}`);
+    // YouTube Music is replacing its player bar; both versions are in use.
+    const button = document.querySelector(
+      action === "next"
+        ? "ytmusic-player-bar .next-button, .ytmusicPlayerControlsNextButton button"
+        : "ytmusic-player-bar .previous-button, .ytmusicPlayerControlsPreviousButton button",
+    );
     return button &&
       !button.disabled &&
       !button.hasAttribute("disabled") &&
       button.getAttribute("aria-disabled") !== "true"
       ? button
       : null;
+  }
+  // Signed out, the button would open a sign-in page instead.
+  function likeButton() {
+    if (globalThis.ytcfg?.get?.("LOGGED_IN") !== true) return null;
+    return document.querySelector(
+      "ytmusic-player-bar ytmusic-like-button-renderer .like button, ytmusic-miniplayer like-button-view-model button",
+    );
+  }
+  function liked() {
+    const pressed = likeButton()?.getAttribute("aria-pressed");
+    return pressed === "true" ? true : pressed === "false" ? false : null;
+  }
+  // The page's own queue: what "Add to queue" in its menus changes.
+  function queueStore() {
+    const store = document.querySelector("ytmusic-player-queue")?.queue?.store
+      ?.store;
+    return typeof store?.getState === "function" &&
+      typeof store.dispatch === "function" &&
+      Array.isArray(store.getState()?.queue?.items)
+      ? store
+      : null;
+  }
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  async function setLiked(request) {
+    const state = snapshot();
+    if (!state.videoId || state.videoId !== request.trackId || state.ad)
+      throw new Error("Parça değişti; tekrar deneyin");
+    if (typeof request.liked !== "boolean" || liked() === null)
+      throw new Error("Beğenmek için YouTube Music’te oturum açın");
+    if (liked() === request.liked) return;
+    likeButton().click();
+    for (let i = 0; i < 10; i++) {
+      await wait(100);
+      if (liked() === request.liked) return;
+    }
+    throw new Error("YouTube Music beğeniyi onaylamadı; tekrar deneyin");
+  }
+  // The page's own client signs its requests; Deskody never reads cookies or tokens.
+  function network() {
+    const manager = document.querySelector("ytmusic-app")?.networkManager;
+    return globalThis.ytcfg?.get?.("LOGGED_IN") === true &&
+      typeof manager?.fetch === "function"
+      ? manager
+      : null;
+  }
+  async function ask(path, body) {
+    const manager = network();
+    if (!manager)
+      throw new Error(
+        "Listeye kaydetmek için YouTube Music’te oturum açıp sayfayı yenileyin",
+      );
+    try {
+      return await manager.fetch(path, body);
+    } catch {
+      // It rejects with a response object, which says nothing to the user.
+      throw new Error("YouTube Music listelere erişemedi; sayfayı yenileyin");
+    }
+  }
+  function songToSave(id) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id || ""))
+      throw new Error("Bu parça listeye kaydedilemiyor");
+    return id;
+  }
+  const playlistId = (id) =>
+    typeof id === "string" && /^[A-Za-z0-9_-]{2,256}$/.test(id);
+  // The same request as "Save to playlist" in the page's menus.
+  async function playlists(videoId) {
+    const response = await ask("/playlist/get_add_to_playlist", {
+      excludeWatchLater: true,
+      videoIds: [videoId],
+    });
+    const found = new Map();
+    let known = false;
+    const visit = (value, depth) => {
+      if (!value || typeof value !== "object" || depth > 12) return;
+      if (value.addToPlaylistRenderer) known = true;
+      const option = value.playlistAddToOptionRenderer;
+      if (!option) {
+        for (const child of Object.values(value)) visit(child, depth + 1);
+        return;
+      }
+      const id =
+        option.playlistId ||
+        option.addToPlaylistServiceEndpoint?.playlistEditEndpoint?.playlistId;
+      const title =
+        option.title?.simpleText ||
+        (option.title?.runs || []).map((run) => run.text).join("");
+      // Liked music and saved episodes have their own controls.
+      if (playlistId(id) && title && !["LM", "SE", "WL"].includes(id))
+        found.set(id, {
+          id,
+          title: String(title).slice(0, 200),
+          saved: option.containsSelectedVideos === "ALL",
+        });
+    };
+    visit(response?.contents, 0);
+    if (!known && !found.size)
+      throw new Error("YouTube Music listeleri okunamadı; sayfayı yenileyin");
+    return [...found.values()].slice(0, 200);
+  }
+  async function saveTo(videoId, id) {
+    if (!playlistId(id)) throw new Error("Geçersiz müzik hedefi");
+    const response = await ask("/browse/edit_playlist", {
+      playlistId: id,
+      actions: [{ action: "ACTION_ADD_VIDEO", addedVideoId: videoId }],
+    });
+    if (response?.status === "STATUS_SUCCEEDED") return;
+    // For a song that is already there, the page would ask whether to add it twice.
+    throw new Error(
+      JSON.stringify(response || {}).includes("confirmDialog")
+        ? "Bu şarkı zaten bu listede."
+        : "YouTube Music şarkıyı listeye kaydetmedi; tekrar deneyin",
+    );
+  }
+  async function addToQueue(url) {
+    const store = queueStore();
+    if (!store?.getState().queue.items.length)
+      throw new Error(
+        "Sıraya eklemek için YouTube Music’te önce bir şarkı çalın",
+      );
+    const videoId = url.searchParams.get("v");
+    const response = await fetch(
+      "/youtubei/v1/music/get_queue?prettyPrint=false",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          context: globalThis.ytcfg?.get?.("INNERTUBE_CONTEXT"),
+          ...(videoId
+            ? { videoIds: [videoId] }
+            : { playlistId: url.searchParams.get("list") }),
+        }),
+        signal: AbortSignal.timeout(6000),
+      },
+    );
+    const items = response.ok
+      ? ((await response.json()).queueDatas || [])
+          .map((entry) => entry.content)
+          .filter(Boolean)
+      : [];
+    if (!items.length) throw new Error("Bu müzik sıraya eklenemedi");
+    // Read again after the request: the queue may have changed meanwhile.
+    const { items: current, nextQueueItemId } = store.getState().queue;
+    store.dispatch({
+      type: "ADD_ITEMS",
+      payload: {
+        nextQueueItemId,
+        index: current.length,
+        items,
+        shuffleEnabled: false,
+        shouldAssignIds: true,
+      },
+    });
+    if (store.getState().queue.items.length < current.length + items.length)
+      throw new Error("YouTube Music şarkıyı sıraya almadı; sayfayı yenileyin");
+  }
+  function musicTarget(value) {
+    const url = new URL(value);
+    const v = url.searchParams.get("v");
+    const list = url.searchParams.get("list");
+    if (
+      url.origin !== "https://music.youtube.com" ||
+      url.username ||
+      url.password ||
+      !["/watch", "/playlist"].includes(url.pathname) ||
+      (url.pathname === "/watch" && !/^[A-Za-z0-9_-]{11}$/.test(v || "")) ||
+      (url.pathname === "/playlist" && !list) ||
+      (list && !/^[A-Za-z0-9_-]{2,256}$/.test(list))
+    )
+      throw new Error("Geçersiz müzik hedefi");
+    return url;
   }
   const positiveDuration = (value) =>
     typeof value === "number" &&
@@ -166,6 +341,10 @@
         : null,
       canNext: !ad && !!transportButton("next"),
       canPrevious: !ad && !!transportButton("previous"),
+      canQueue: !!videoId && !!queueStore()?.getState().queue.items.length,
+      canSave: !ad && !!videoId && !!network(),
+      ad,
+      liked: ad || !videoId ? null : liked(),
       mediaKey: element ? identities.get(element) : null,
       loadEpoch,
       playing:
@@ -280,23 +459,28 @@
         reply({ ok: true, ...snapshot() });
         return;
       }
+      const slow = {
+        queue: () => addToQueue(musicTarget(request.url)),
+        like: () => setLiked(request),
+        playlists: async () => ({
+          playlists: await playlists(songToSave(request.trackId)),
+        }),
+        save: () => saveTo(songToSave(request.trackId), request.playlist),
+      };
+      if (Object.hasOwn(slow, request.action)) {
+        slow[request.action]().then(
+          (result) => reply({ ok: true, ...result }),
+          (error) => reply({ error: String(error.message || error) }),
+        );
+        return;
+      }
       if (request.action !== "navigate" || !app)
         throw new Error(
           "YouTube Music sayfa içi yönlendirmesi hazır değil; sayfayı yenileyin.",
         );
-      const url = new URL(request.url);
+      const url = musicTarget(request.url);
       const v = url.searchParams.get("v");
       const list = url.searchParams.get("list");
-      if (
-        url.origin !== "https://music.youtube.com" ||
-        url.username ||
-        url.password ||
-        !["/watch", "/playlist"].includes(url.pathname) ||
-        (url.pathname === "/watch" && !/^[A-Za-z0-9_-]{11}$/.test(v || "")) ||
-        (url.pathname === "/playlist" && !list) ||
-        (list && !/^[A-Za-z0-9_-]{2,256}$/.test(list))
-      )
-        throw new Error("Geçersiz müzik hedefi");
       if (
         typeof request.operation !== "string" ||
         request.operation.length > 80

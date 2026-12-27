@@ -18,6 +18,7 @@ use std::{
 use subtle::ConstantTimeEq;
 
 pub const PORT: u16 = 43827;
+const YOUTUBE_MUSIC: &str = "browser:music.youtube.com";
 const TTL: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -40,9 +41,17 @@ pub struct BrowserContext {
     pub music: Option<Player>,
     pub acknowledged: Option<String>,
     pub command_error: Option<String>,
+    /// Only after a command that asks for something.
+    #[serde(default)]
+    pub command_result: Option<CommandResult>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandResult {
+    pub playlists: Vec<Playlist>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserCommand {
     pub id: String,
@@ -58,6 +67,16 @@ pub struct BrowserCommand {
     pub position: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub liked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<String>,
+}
+impl BrowserCommand {
+    /// Waits for YouTube Music's servers, not just for the page.
+    fn is_slow(&self) -> bool {
+        self.url.is_some() || matches!(self.action.as_str(), "transition" | "playlists" | "save")
+    }
 }
 
 /// The Chromium package published with this version of the app.
@@ -134,7 +153,7 @@ impl Bridge {
             .as_ref()
             .filter(|(at, command)| {
                 at.elapsed()
-                    < if command.url.is_some() || command.action == "transition" {
+                    < if command.is_slow() {
                         Duration::from_secs(18)
                     } else {
                         Duration::from_secs(4)
@@ -142,6 +161,13 @@ impl Bridge {
             })
             .map(|(_, c)| c.clone())
     }
+}
+
+fn valid_playlist(id: &str) -> bool {
+    (2..=256).contains(&id.len())
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
 fn authorized(headers: &HeaderMap, token: &str) -> bool {
@@ -192,6 +218,13 @@ async fn context(
             .as_ref()
             .is_some_and(|s| s.len() > 1000)
         || context.acknowledged.as_ref().is_some_and(|s| s.len() > 80)
+        || context.command_result.as_ref().is_some_and(|result| {
+            result.playlists.len() > 200
+                || result
+                    .playlists
+                    .iter()
+                    .any(|p| !valid_playlist(&p.id) || p.title.len() > 1024)
+        })
         || context
             .music_volume
             .is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v))
@@ -311,7 +344,7 @@ pub async fn serve(bridge: SharedBridge) {
     let app = Router::new()
         .route("/context", post(context))
         .route("/commands", get(commands))
-        .layer(DefaultBodyLimit::max(16384))
+        .layer(DefaultBodyLimit::max(131072))
         .with_state(bridge.clone());
     if let Err(e) = axum::serve(listener, app).await {
         if let Ok(mut b) = bridge.lock() {
@@ -336,14 +369,24 @@ pub fn command(
         pause: None,
         position: None,
         track_id: None,
+        liked: None,
+        playlist: None,
     };
     send_command(bridge, command, cancel)
 }
 
 fn send_command(bridge: &SharedBridge, command: BrowserCommand, cancel: &AtomicU64) -> Result<()> {
+    exchange(bridge, command, cancel).map(|_| ())
+}
+/// Sends a command and waits for the report that acknowledges it.
+fn exchange(
+    bridge: &SharedBridge,
+    command: BrowserCommand,
+    cancel: &AtomicU64,
+) -> Result<BrowserContext> {
     let generation = cancel.load(Ordering::Relaxed);
     let id = command.id.clone();
-    let long = command.url.is_some() || command.action == "transition";
+    let long = command.is_slow();
     {
         let mut b = bridge
             .lock()
@@ -371,7 +414,10 @@ fn send_command(bridge: &SharedBridge, command: BrowserCommand, cancel: &AtomicU
             if let Some(sample) = b.sample() {
                 if sample.acknowledged.as_deref() == Some(&id) {
                     b.command = None;
-                    return sample.command_error.map_or(Ok(()), |e| Err(err(e)));
+                    return match sample.command_error.clone() {
+                        Some(error) => Err(err(error)),
+                        None => Ok(sample),
+                    };
                 }
             }
             if !b.enabled
@@ -430,6 +476,9 @@ impl WithBrowser {
             can_play: true,
             can_pause: true,
             can_open_uri: s.music_can_open,
+            can_queue: s.music_can_open && s.music.as_ref().is_some_and(|m| m.can_queue),
+            can_save: s.music.as_ref().is_some_and(|m| m.can_save),
+            liked: s.music.as_ref().and_then(|m| m.liked),
         })
     }
 }
@@ -559,6 +608,8 @@ impl crate::platform::Platform for WithBrowser {
                     pause: Some(pause),
                     position: None,
                     track_id: None,
+                    liked: None,
+                    playlist: None,
                 },
                 &self.cancel,
             )
@@ -586,9 +637,77 @@ impl crate::platform::Platform for WithBrowser {
                 volume: None,
                 fade_ms: None,
                 pause: None,
+                liked: None,
+                playlist: None,
             },
             &self.cancel,
         )
+    }
+    fn queue(&mut self, player: &str, uri: &str) -> Result<()> {
+        if player == YOUTUBE_MUSIC {
+            command(&self.bridge, "queue", None, Some(uri), &self.cancel)
+        } else {
+            self.native.queue(player, uri)
+        }
+    }
+    fn liked(&mut self, player: &Player) -> Option<bool> {
+        if player.id == YOUTUBE_MUSIC {
+            player.liked
+        } else {
+            self.native.liked(player)
+        }
+    }
+    fn set_liked(&mut self, player: &str, track_id: &str, liked: bool) -> Result<()> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.set_liked(player, track_id, liked);
+        }
+        send_command(
+            &self.bridge,
+            BrowserCommand {
+                id: uuid::Uuid::new_v4().to_string(),
+                action: "like".into(),
+                track_id: Some(track_id.to_owned()),
+                liked: Some(liked),
+                playlist: None,
+                position: None,
+                url: None,
+                volume: None,
+                fade_ms: None,
+                pause: None,
+            },
+            &self.cancel,
+        )
+    }
+    fn playlists(&mut self, player: &str, track_id: &str) -> Result<Vec<Playlist>> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.playlists(player, track_id);
+        }
+        let command = BrowserCommand {
+            id: uuid::Uuid::new_v4().to_string(),
+            action: "playlists".into(),
+            track_id: Some(track_id.to_owned()),
+            ..Default::default()
+        };
+        exchange(&self.bridge, command, &self.cancel)?
+            .command_result
+            .map(|result| result.playlists)
+            .ok_or_else(|| err("YouTube Music listeleri okunamadı; sayfayı yenileyin"))
+    }
+    fn save(&mut self, player: &str, track_id: &str, playlist: &str) -> Result<()> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.save(player, track_id, playlist);
+        }
+        if !valid_playlist(playlist) {
+            return Err(err("Geçersiz müzik hedefi"));
+        }
+        let command = BrowserCommand {
+            id: uuid::Uuid::new_v4().to_string(),
+            action: "save".into(),
+            track_id: Some(track_id.to_owned()),
+            playlist: Some(playlist.to_owned()),
+            ..Default::default()
+        };
+        send_command(&self.bridge, command, &self.cancel)
     }
     fn media_key(&mut self) -> Result<()> {
         self.native.media_key()
@@ -623,6 +742,8 @@ mod tests {
             pause: Some(false),
             position: None,
             track_id: None,
+            liked: None,
+            playlist: None,
         })
         .unwrap();
         assert_eq!(payload["fadeMs"], 600);

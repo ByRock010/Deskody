@@ -9,3 +9,5 @@ void deskody_notch_snapshot(const char *json);
 void deskody_notch_result(const char *error);
 // Any-thread replies to the notch's "search" action, matched by request number.
 void deskody_notch_search(const char *json);
+// Any-thread, already translated: what "always play this here" saved. Offers to undo it.
+void deskody_notch_kept(const char *message);

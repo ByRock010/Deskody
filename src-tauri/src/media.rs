@@ -98,6 +98,42 @@ impl Controller {
     pub fn has_chosen_music(&self) -> bool {
         self.chosen_during.is_some()
     }
+    /// The rule started this music itself and nothing visibly replaced it.
+    pub fn follows(&self, rule_id: &str, uri: &str, player: &Player) -> bool {
+        self.chosen_during.is_none()
+            && self.applied_rule.as_deref() == Some(rule_id)
+            && self.last_playlist.as_deref() == Some(uri)
+            && !self.song_was_replaced(uri, player)
+    }
+    /// The current music just became this rule's own: it continues instead of starting over.
+    pub fn keep(&mut self, player: &Player, rule_id: &str, uri: &str) {
+        self.work_rule = WorkRule::Matched(rule_id.to_owned());
+        self.applied_rule = Some(rule_id.to_owned());
+        self.last_playlist = Some(uri.to_owned());
+        self.started_track = Some(player.track_id.clone());
+        self.owned = Some(player.id.clone());
+        self.chosen_during = None;
+        if player.playing == Some(true) {
+            self.manual_pause = None;
+            self.paused_by_us = false;
+            self.expected_playing = true;
+        } else if self.interrupted.is_none() {
+            // Saving a rule must not start music the user left paused.
+            self.manual_pause = Some(self.work_rule.clone());
+            self.expected_playing = false;
+        }
+    }
+    /// The rule from `keep` is gone. Its music stays as the user's own choice.
+    pub fn undo_keep(&mut self, player_id: &str) {
+        self.work_rule = WorkRule::Unobserved;
+        self.applied_rule = None;
+        self.last_playlist = None;
+        self.owned = Some(player_id.to_owned());
+        self.chosen_during = Some(WorkRule::Unobserved);
+        if let Some(rule) = &mut self.manual_pause {
+            *rule = WorkRule::Unobserved;
+        }
+    }
     pub fn has_interrupted_playback(&self) -> bool {
         self.interrupted.is_some()
     }

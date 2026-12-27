@@ -16,7 +16,8 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     commandError?: string;
     musicTransition?: boolean;
     musicVolume?: number;
-    music?: { track: string; artist: string; duration: number; displayDuration?: number; position: number; canSeek: boolean; canNext: boolean; artwork: string };
+    music?: { track: string; artist: string; duration: number; displayDuration?: number; position: number; canSeek: boolean; canNext: boolean; artwork: string; canSave?: boolean };
+    commandResult?: { playlists: { id: string; title: string; saved: boolean }[] };
   }[] = [];
   let command: {
     id: string;
@@ -27,6 +28,7 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     pause?: boolean;
     position?: number;
     trackId?: string;
+    playlist?: string;
   } | null = null;
   let pushOnly = false;
   let commandRequests = 0;
@@ -232,6 +234,22 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
       await expect.poll(() => bodies.filter(b => b.acknowledged === `${action}-test` && !b.commandError).length).toBeGreaterThan(1);
     }
     expect(await page.evaluate(()=>(window as any).skips)).toBe(2);
+    // A signed-in page answers through its own client; the playlists come back once.
+    await page.evaluate(() => {
+      (window as any).ytcfg = { get: (key: string) => key === "LOGGED_IN" };
+      (document.querySelector("ytmusic-app") as any).networkManager = {
+        fetch: async (path: string) => path.endsWith("get_add_to_playlist")
+          ? { contents: [{ addToPlaylistRenderer: { playlists: [{ playlistAddToOptionRenderer: { playlistId: "PLstudy", title: { simpleText: "Study" } } }] } }] }
+          : { status: "STATUS_SUCCEEDED" },
+      };
+    });
+    await expect.poll(() => bodies.at(-1)?.music?.canSave).toBe(true);
+    expect(bodies.some(b => b.commandResult)).toBe(false);
+    command = { id: "playlists-test", action: "playlists", volume: null, trackId: "aaaaaaaaaaa" };
+    await expect.poll(() => bodies.find(b => b.acknowledged === "playlists-test")?.commandResult)
+      .toEqual({ playlists: [{ id: "PLstudy", title: "Study", saved: false }] });
+    command = { id: "save-test", action: "save", volume: null, trackId: "aaaaaaaaaaa", playlist: "PLstudy" };
+    await expect.poll(() => bodies.some(b => b.acknowledged === "save-test" && !b.commandError && !b.commandResult)).toBe(true);
     command = { id: "stale-seek", action: "seek", volume: null, position: 0.1, trackId: "bbbbbbbbbbb" };
     await expect.poll(() => bodies.find(b => b.acknowledged === "stale-seek")?.commandError).toContain("Parça değişti");
     expect(await page.locator("audio").evaluate((e:HTMLAudioElement)=>e.currentTime)).toBeCloseTo(0.5, 1);

@@ -60,6 +60,7 @@ mod mac_menu {
         fn deskody_notch_snapshot(json: *const c_char);
         fn deskody_notch_result(error: *const c_char);
         fn deskody_notch_search(json: *const c_char);
+        fn deskody_notch_kept(message: *const c_char);
         pub fn mo_observe_activation(changed: unsafe extern "C" fn());
     }
     pub unsafe extern "C" fn application_activated() {
@@ -78,6 +79,13 @@ mod mac_menu {
             Some(crate::search::Source::YoutubeMusic) => "YouTube Music".into(),
             None => serde_json::Value::Null,
         };
+        if let Some(library) = APP
+            .get()
+            .and_then(|app| app.try_state::<crate::library::Library>())
+        {
+            payload["library"] =
+                serde_json::to_value(library.visible(&snapshot.settings)).unwrap_or_default();
+        }
         payload["translations"] =
             serde_json::to_value(crate::i18n::catalogue()).unwrap_or_default();
         if let Some(error) = snapshot.status.error.as_ref() {
@@ -93,6 +101,31 @@ mod mac_menu {
                 deskody_notch_snapshot(json.as_ptr());
             }
         }
+    }
+    fn item(payload: &str) -> crate::model::Result<crate::model::MusicItem> {
+        serde_json::from_str::<crate::model::MusicItem>(payload)
+            .map_err(|_| crate::model::err("Geçersiz medya komutu"))?
+            .checked()
+    }
+    /// Starting the music matters more than remembering it.
+    async fn play_target(app: &tauri::AppHandle, payload: &str) -> crate::model::Result<()> {
+        let item = item(payload)?;
+        app.state::<Service>().play_target(item.clone()).await?;
+        if let Err(error) = app.state::<crate::library::Library>().played(item) {
+            eprintln!("Son çalınanlar: {error}");
+        }
+        Ok(())
+    }
+    /// Saves the rule and shows what it does, with a way back.
+    async fn keep_here(service: &Service) -> crate::model::Result<()> {
+        let kept = service.keep_here().await?;
+        let message = format!("{} açılınca çalacak: {}", kept.app, kept.music);
+        let language = service.get()?.settings.language;
+        let message = crate::i18n::text(language, &message).replace('\0', "");
+        if let Ok(message) = CString::new(message) {
+            unsafe { deskody_notch_kept(message.as_ptr()) };
+        }
+        Ok(())
     }
     #[derive(serde::Deserialize)]
     struct NotchSearch {
@@ -134,6 +167,34 @@ mod mac_menu {
                 })
             }
         });
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct NotchPlaylists {
+        request: u64,
+        player_id: String,
+        track_id: String,
+    }
+    /// Answers through the search view, which shows the playlists.
+    async fn playlists(service: &Service, payload: &str) {
+        let Ok(asked) = serde_json::from_str::<NotchPlaylists>(payload) else {
+            return;
+        };
+        let request = asked.request;
+        send_search(
+            match service.playlists(asked.player_id, asked.track_id).await {
+                Ok(playlists) => serde_json::json!({ "request": request, "playlists": playlists }),
+                Err(error) => {
+                    let language = service
+                        .get()
+                        .map(|s| s.settings.language)
+                        .unwrap_or_default();
+                    serde_json::json!({
+                        "request": request, "error": crate::i18n::text(language, &error.to_string()),
+                    })
+                }
+            },
+        );
     }
     pub unsafe extern "C" fn action(action: *const c_char, rule: *const c_char, enabled: bool) {
         unsafe {
@@ -191,6 +252,10 @@ mod mac_menu {
                 return;
             }
             let service = app.state::<Service>();
+            if action == "playlists" {
+                playlists(&service, &rule).await;
+                return;
+            }
             if action == "quit" {
                 service.stop().await;
                 app.exit(0);
@@ -222,7 +287,23 @@ mod mac_menu {
                     Err(_) => Err(crate::model::err("Geçersiz medya komutu")),
                 },
                 "play" | "pause" | "resumeAutomation" => service.media(action).await,
-                "playTarget" => service.play_target(rule).await,
+                "playTarget" => play_target(&app, &rule).await,
+                "queue" => service.queue(rule).await,
+                "like" => match serde_json::from_str(&rule) {
+                    Ok(request) => service.like(request).await,
+                    Err(_) => Err(crate::model::err("Geçersiz medya komutu")),
+                },
+                "savePlaylist" => match serde_json::from_str(&rule) {
+                    Ok(request) => service.save_to_playlist(request).await,
+                    Err(_) => Err(crate::model::err("Geçersiz medya komutu")),
+                },
+                "keep" => keep_here(&service).await,
+                "undoKeep" => service.undo_keep().await,
+                "favorite" => item(&rule).and_then(|item| {
+                    app.state::<crate::library::Library>()
+                        .favorite(item, enabled)
+                }),
+                "clearRecents" => app.state::<crate::library::Library>().clear_recents(),
                 _ => Err(crate::model::err("Bilinmeyen menü komutu")),
             };
             if let Ok(snapshot) = service.get() {
@@ -594,6 +675,8 @@ pub fn run() {
                 .map(std::path::PathBuf::from)
                 .unwrap_or(app.path().app_config_dir()?);
             let first_run = !directory.join("settings.json").exists();
+            #[cfg(target_os = "macos")]
+            app.manage(crate::library::Library::load(&directory));
             let service = Service::start(directory, move |snapshot| {
                 #[cfg(target_os = "macos")]
                 mac_menu::publish(&snapshot);

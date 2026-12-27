@@ -40,14 +40,22 @@ not create a notch window; their existing quick panel is unchanged.
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
 - The magnifying glass beside the collapse button opens music search. See below.
+- Ten-second skips sit on both sides of play. They use the same seek and position hold as the
+  timeline and stop at its ends. Presses during a running seek add up, show at once and are
+  sent as one further seek. They are disabled when the player cannot seek.
+- A plus beside the heart saves the current song to a playlist. It is hidden unless
+  `Player.canSave` is set. See **Save to a playlist**.
+- A heart left of the transport likes the current song. It is hidden while the player gives
+  no answer (`Player.liked` absent). A pin at the right makes the current music the rule of
+  the application in use. See **Always play this here**.
 - `Settings → Deskody Notch` or the native menu's `Show notch` saves the preference
   immediately. Turning it off removes mouse monitors, the window and polling timers.
 
 ## Music search
 
 The search replaces the player inside the expanded notch; the collapsed notch does not
-change. An empty search is a single field, smaller than the player. The panel grows only
-when results arrive: up to four and a half 36-point rows, the rest by scrolling. A row of
+change. An empty search lists recent music and favourites, or is a single field when there
+are none. The panel grows only when results arrive: up to four and a half 36-point rows, the rest by scrolling. A row of
 kinds appears below the field with the first query: **All**, **Songs**, **Videos**,
 **Albums** and **Playlists**. Spotify offers no videos. Each request returns up to twelve.
 
@@ -63,11 +71,18 @@ Deskody can play.
 - It uses the committed player's catalogue, Spotify or YouTube Music. The snapshot names it
   in `searchSource`; without one there is no search button.
 - A chosen result plays at once and the player returns. An error stays above the results.
+- Pointing at a row shows a play symbol over its cover; keyboard selection only highlights it.
+- The current row shows a star and, if `Player.canQueue` is set, a queue button. Favourites
+  keep their star. Shift-Return or Option-Return queues the selected row. Search stays open
+  and the row shows a check mark. VoiceOver offers both as custom actions.
+- Without a query, Tab switches between **Recently played** and **Favorites**. An empty list
+  has no tab. Covers there come from searches of the current run; none are saved.
 - Pointer exit does not close an open search. A click elsewhere, Escape, the header buttons
   or losing keyboard focus does.
 
 `native/notch_search.m` draws the view and numbers each request. The host sends `search`
-`{request, kind, query}` and `playTarget` (a URL) through the notch callback. `desktop.rs`
+`{request, kind, query}` and `playTarget` (`{kind, title, artist, url}`) through the notch
+callback, as well as `queue`, `favorite` and `clearRecents`. `desktop.rs`
 answers searches with `deskody_notch_search`, first the text, then each cover. It shares
 `search_catalogue`, its limits and the artwork allowlist with the main window. Replies with
 an old request number are dropped. Searching never starts or changes playback.
@@ -76,6 +91,32 @@ an old request number are dropped. Searching never starts or changes playback.
 background open command as rules. No player is activated. The chosen music stays for the
 work rule in effect, including pause/resume and rule reevaluation. A different settled play
 rule starts its own music, as does returning to automation. User pause rules still win.
+
+`library.rs` keeps the lists in `music-library.json`: twelve recent items per service and at
+most 100 favourites. A result enters the recent list only after the player accepted it. The
+snapshot carries the lists of the committed source in `library`.
+
+**Queue and likes.** `Service::queue` and `Service::like` never change what is playing, the
+rule in effect or the manual choice. A like names the track it was meant for, so a track
+change in between is refused. Support per player is listed in
+[MEDIA-CONTROLS.md](MEDIA-CONTROLS.md).
+
+**Save to a playlist.** The search view also shows the playlists: the field filters them by name,
+ignoring case and accents, and nothing is searched online. The host captures the player and track
+when the plus is pressed and sends them with `playlists` (`request`) and `savePlaylist`
+(`playlist`), so the next song starting meanwhile changes nothing. Playlists arrive through
+`deskody_notch_search` with the request number. One that is known to hold the song has a check
+mark and is not added to again. After saving, the player returns and names the playlist for eight
+seconds, without Undo. Errors stay in the list. Creating playlists and removing songs are not offered.
+
+**Always play this here.** `Status.keep` holds the music the pin would use: the result chosen
+in the search if it is still in effect, otherwise the current track. It is absent when there is
+no application or no usable link. `keep.rs` changes the application's own play rule or adds
+one, and raises its priority above other play rules for that application. It refuses when a
+pause rule or a more specific rule would still win. In a browser the rule covers the whole
+application, not the site. `deskody_notch_kept` shows what was saved, with **Undo**, for eight
+seconds. Undo is refused once the settings have changed again. The pin is hidden
+while flow control is off, because its rule would do nothing.
 
 **Keyboard focus.** The panel can become key only while search is open. It is nonactivating,
 so the frontmost application and Space do not change. On close it calls `resignKeyWindow`,

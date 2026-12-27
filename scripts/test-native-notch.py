@@ -18,7 +18,7 @@ for source, output in [('native-notch.m', binary), ('native-menu.m', host_binary
                     '-framework', 'ImageIO', '-framework', 'ApplicationServices',
                     str(root / 'tests' / source), '-o', str(output)],
                    env={**os.environ, 'DEVELOPER_DIR': '/Library/Developer/CommandLineTools'}, check=True, cwd=root)
-subprocess.run([str(binary)], check=True, timeout=30, cwd=root)
+subprocess.run([str(binary)], check=True, timeout=40, cwd=root)
 with tempfile.TemporaryDirectory(prefix='deskody-notch-') as directory:
     marker = Path(directory) / 'host'
     host = subprocess.Popen([str(host_binary), '--host', str(marker)], cwd=root)
@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='deskody-notch-') as directory:
                 raise RuntimeError('Fullscreen fixture did not become ready')
             time.sleep(.1)
         time.sleep(1)
-        subprocess.run([str(binary), str(host.pid)], check=True, timeout=30, cwd=root)
+        subprocess.run([str(binary), str(host.pid)], check=True, timeout=40, cwd=root)
     finally:
         marker.with_suffix('.stop').touch()
         try:

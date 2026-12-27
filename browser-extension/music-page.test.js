@@ -6,7 +6,11 @@ const source = readFileSync(
   new URL("./music-page.js", import.meta.url),
   "utf8",
 );
-function fixture() {
+function fixture({
+  queue = ["aaaaaaaaaaa"],
+  signedIn = true,
+  wiz = false,
+} = {}) {
   const state = {
     id: "aaaaaaaaaaa",
     responseId: "aaaaaaaaaaa",
@@ -21,6 +25,58 @@ function fixture() {
     barDuration: null,
     barTime: null,
   };
+  const page = {
+    items: queue.map((id) => ({ id })),
+    liked: false,
+    likes: true,
+    queued: true,
+    requests: [],
+    innertube: async (url, body) => {
+      page.requests.push({ url, body });
+      if (page.answer instanceof Error) throw page.answer;
+      return page.answer;
+    },
+    clicks: [],
+  };
+  const button = (name, extra = {}) => ({
+    disabled: false,
+    hasAttribute: () => false,
+    getAttribute: () => null,
+    click: () => page.clicks.push(name),
+    ...extra,
+  });
+  const store = {
+    getState: () => ({ queue: { items: page.items, nextQueueItemId: 7 } }),
+    dispatch: ({ type, payload }) => {
+      page.dispatched = { type, ...payload };
+      if (page.queued)
+        page.items = [
+          ...page.items.slice(0, payload.index),
+          ...payload.items,
+          ...page.items.slice(payload.index),
+        ];
+    },
+  };
+  const elements = [
+    [
+      wiz
+        ? "ytmusic-miniplayer like-button-view-model"
+        : "ytmusic-like-button-renderer .like button",
+      button("like", {
+        getAttribute: () => String(page.liked),
+        click: () => {
+          page.clicks.push("like");
+          if (page.likes) page.liked = !page.liked;
+        },
+      }),
+    ],
+    [
+      wiz
+        ? ".ytmusicPlayerControlsNextButton button"
+        : "ytmusic-player-bar .next-button",
+      button("next"),
+    ],
+  ];
   const seeks = [];
   const element = {
     get duration() {
@@ -77,11 +133,14 @@ function fixture() {
     querySelector: (selector) =>
       selector === "#movie_player"
         ? player
-        : selector === "ytmusic-app"
-          ? {}
-          : selector === "ytmusic-player-bar #progress-bar"
-            ? { max: state.barDuration, value: state.barTime }
-            : null,
+        : selector === "ytmusic-player-bar #progress-bar"
+          ? { max: state.barDuration, value: state.barTime }
+          : selector === "ytmusic-app"
+            ? { networkManager: { fetch: page.innertube } }
+            : selector === "ytmusic-player-queue"
+              ? { queue: { store: { store } } }
+              : (elements.find(([part]) => selector.includes(part))?.[1] ??
+                null),
     querySelectorAll: () => [element],
     addEventListener: (type, listener) => {
       if (!listeners.has(type)) listeners.set(type, []);
@@ -104,6 +163,19 @@ function fixture() {
       mediaSession: { metadata: { title: "stale media session title" } },
     },
     URL,
+    AbortSignal,
+    setTimeout,
+    ytcfg: {
+      get: (key) =>
+        key === "LOGGED_IN" ? signedIn : { client: { clientName: "fixture" } },
+    },
+    fetch: async (url, options) => {
+      page.requests.push({ url, body: JSON.parse(options.body) });
+      return {
+        ok: true,
+        json: async () => ({ queueDatas: [{ content: { id: "added" } }] }),
+      };
+    },
   });
   let result;
   document.addEventListener("music-optimizer:page-reply", (event) => {
@@ -118,7 +190,12 @@ function fixture() {
     );
     return result;
   }
-  return { state, player, element, call, seeks };
+  async function finish(action, extra) {
+    call(action, extra);
+    await expect.poll(() => result, { timeout: 3000 }).not.toBeNull();
+    return result;
+  }
+  return { state, player, element, call, finish, seeks, page };
 }
 
 describe("YouTube Music content and media timelines", () => {
@@ -274,5 +351,153 @@ describe("YouTube Music content and media timelines", () => {
       displayDuration: 159,
       time: 0,
     });
+  });
+});
+
+describe("YouTube Music queue, likes and player bars", () => {
+  const url = "https://music.youtube.com/watch?v=bbbbbbbbbbb";
+  it("adds music after the queue without touching playback", async () => {
+    const { finish, page, state } = fixture({ queue: ["aaaaaaaaaaa", "next"] });
+    expect((await finish("queue", { url })).ok).toBe(true);
+    expect(page.requests[0].url).toMatch(/^\/youtubei\/v1\/music\/get_queue/);
+    expect(page.requests[0].body.videoIds).toEqual(["bbbbbbbbbbb"]);
+    expect(page.items.at(-1)).toEqual({ id: "added" });
+    expect(page.dispatched).toMatchObject({ type: "ADD_ITEMS", index: 2 });
+    expect(state.paused).toBe(true);
+    await finish("queue", {
+      url: "https://music.youtube.com/playlist?list=PLfixture",
+    });
+    expect(page.requests[1].body.playlistId).toBe("PLfixture");
+  });
+  it("reports a queue the page did not change, and refuses other targets", async () => {
+    const ignored = fixture();
+    ignored.page.queued = false;
+    expect((await ignored.finish("queue", { url })).error).toBeTruthy();
+    const empty = fixture({ queue: [] });
+    expect(empty.call().canQueue).toBe(false);
+    expect((await empty.finish("queue", { url })).error).toBeTruthy();
+    const other = "https://example.com/watch?v=bbbbbbbbbbb";
+    expect(ignored.call("queue", { url: other }).error).toBeTruthy();
+    expect(ignored.page.requests).toHaveLength(1);
+  });
+  it.each([false, true])(
+    "likes only the current track and confirms it (new player bar: %s)",
+    async (wiz) => {
+      const { call, finish, page } = fixture({ wiz });
+      expect(call().liked).toBe(false);
+      const like = { trackId: "aaaaaaaaaaa", liked: true };
+      expect((await finish("like", like)).ok).toBe(true);
+      expect(call().liked).toBe(true);
+      // Repeating the request must not toggle it back.
+      expect((await finish("like", like)).ok).toBe(true);
+      expect(page.clicks).toEqual(["like"]);
+      const old = { trackId: "ccccccccccc", liked: false };
+      expect((await finish("like", old)).error).toBeTruthy();
+      page.likes = false;
+      const ignored = { trackId: "aaaaaaaaaaa", liked: false };
+      expect((await finish("like", ignored)).error).toBeTruthy();
+    },
+  );
+  it("never opens the sign-in page for a like", async () => {
+    const { call, finish, page } = fixture({ signedIn: false });
+    expect(call().liked).toBeNull();
+    const like = { trackId: "aaaaaaaaaaa", liked: true };
+    expect((await finish("like", like)).error).toBeTruthy();
+    expect(page.clicks).toEqual([]);
+  });
+  it.each([false, true])("skips with either player bar (new: %s)", (wiz) => {
+    const { call, page } = fixture({ wiz });
+    expect(call().canNext).toBe(true);
+    expect(call("next").error).toBeUndefined();
+    expect(page.clicks).toEqual(["next"]);
+  });
+});
+
+describe("saving to a YouTube Music playlist", () => {
+  const trackId = "aaaaaaaaaaa";
+  const option = (id, title, extra) => ({
+    playlistAddToOptionRenderer: {
+      playlistId: id,
+      title: { runs: [{ text: title }] },
+      ...extra,
+    },
+  });
+  it("lists the user's playlists through the page's own client", async () => {
+    const { call, finish, page } = fixture();
+    expect(call().canSave).toBe(true);
+    page.answer = {
+      contents: [
+        {
+          addToPlaylistRenderer: {
+            playlists: [
+              option("PLstudy", "Ders Çalış"),
+              option("PLdone", "Done", { containsSelectedVideos: "ALL" }),
+              option("LM", "Liked music"),
+              option("bad id", "Broken"),
+            ],
+          },
+        },
+      ],
+    };
+    const { playlists } = await finish("playlists", { trackId });
+    expect(playlists).toEqual([
+      { id: "PLstudy", title: "Ders Çalış", saved: false },
+      { id: "PLdone", title: "Done", saved: true },
+    ]);
+    expect(page.requests).toEqual([
+      {
+        url: "/playlist/get_add_to_playlist",
+        body: { excludeWatchLater: true, videoIds: [trackId] },
+      },
+    ]);
+  });
+  it("tells an empty library from an answer it cannot read", async () => {
+    const { finish, page } = fixture();
+    page.answer = { contents: [{ addToPlaylistRenderer: {} }] };
+    expect((await finish("playlists", { trackId })).playlists).toEqual([]);
+    const other = fixture();
+    other.page.answer = { contents: [{ somethingNew: {} }] };
+    expect((await other.finish("playlists", { trackId })).error).toBeTruthy();
+  });
+  it("saves the chosen song and reports what the server refused", async () => {
+    const save = async (answer, extra) => {
+      const { finish, page } = fixture();
+      page.answer = answer;
+      const result = await finish("save", {
+        trackId: "ccccccccccc",
+        playlist: "PLstudy",
+        ...extra,
+      });
+      return { result, requests: page.requests };
+    };
+    const saved = await save({ status: "STATUS_SUCCEEDED" });
+    expect(saved.result.ok).toBe(true);
+    expect(saved.requests).toEqual([
+      {
+        url: "/browse/edit_playlist",
+        body: {
+          playlistId: "PLstudy",
+          actions: [
+            { action: "ACTION_ADD_VIDEO", addedVideoId: "ccccccccccc" },
+          ],
+        },
+      },
+    ]);
+    const twice = await save({
+      status: "STATUS_FAILED",
+      actions: [{ openPopupAction: { popup: { confirmDialogRenderer: {} } } }],
+    });
+    expect(twice.result.error).toBe("Bu şarkı zaten bu listede.");
+    expect((await save({ status: "STATUS_FAILED" })).result.error).toBeTruthy();
+    expect((await save(new Error("401"))).result.error).toBeTruthy();
+    const invalid = await save({}, { playlist: "../x" });
+    expect(invalid.result.error).toBeTruthy();
+    expect(invalid.requests).toEqual([]);
+  });
+  it("is not offered while signed out", async () => {
+    const { call, finish, page } = fixture({ signedIn: false });
+    expect(call().canSave).toBe(false);
+    expect((await finish("playlists", { trackId })).error).toBeTruthy();
+    expect(page.requests).toEqual([]);
   });
 });

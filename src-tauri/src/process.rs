@@ -8,6 +8,10 @@ use std::{
 
 /// No shell, bounded time/output, always reap child processes (including timeout).
 pub fn run(program: &str, args: &[&str], timeout: Duration) -> Result<String> {
+    run_up_to(65536, program, args, timeout)
+}
+/// For commands whose useful answer can be long.
+pub fn run_up_to(limit: u64, program: &str, args: &[&str], timeout: Duration) -> Result<String> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -18,7 +22,7 @@ pub fn run(program: &str, args: &[&str], timeout: Duration) -> Result<String> {
     let stderr = child.stderr.take().ok_or_else(|| err("stderr açılamadı"))?;
     let out = thread::spawn(move || {
         let mut s = String::new();
-        stdout.take(65536).read_to_string(&mut s).map(|_| s)
+        stdout.take(limit).read_to_string(&mut s).map(|_| s)
     });
     let errors = thread::spawn(move || {
         let mut s = String::new();

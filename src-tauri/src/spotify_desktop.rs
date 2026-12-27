@@ -119,6 +119,199 @@ fn play_with(uri: &str, mut run: impl FnMut(&[&str]) -> Result<String>) -> Resul
     Ok(())
 }
 
+fn track_uri(uri: &str) -> Result<String> {
+    spotify_uri(uri)
+        .ok()
+        .filter(|uri| uri.starts_with("spotify:track:"))
+        .ok_or_else(|| err("Spotify’da bu işlem yalnızca şarkılarla yapılabilir."))
+}
+
+fn run_tool(args: &[&str]) -> Result<String> {
+    process::run(&cli_path()?, args, Duration::from_secs(3))
+        .map_err(|e| err(format!("Spotify arka plan komutu başarısız: {e}")))
+}
+
+pub fn queue(uri: &str) -> Result<()> {
+    queue_with(uri, run_tool)
+}
+pub fn liked(uri: &str) -> Result<bool> {
+    liked_with(uri, &mut run_tool)
+}
+pub fn set_liked(uri: &str, liked: bool) -> Result<()> {
+    set_liked_with(uri, liked, run_tool)
+}
+
+pub fn playlists(track: &str) -> Result<Vec<Playlist>> {
+    playlists_with(track, read_library)
+}
+pub fn save(track: &str, playlist: &str) -> Result<()> {
+    save_with(track, playlist, read_library)
+}
+/// Whole playlists do not fit the output limit of the other commands.
+fn read_library(args: &[&str]) -> Result<String> {
+    process::run_up_to(8 << 20, &cli_path()?, args, Duration::from_secs(6))
+        .map_err(|e| err(format!("Spotify arka plan komutu başarısız: {e}")))
+}
+
+/// The tool reports success even for changes Spotify ignores, so read them back.
+fn confirmed(mut changed: impl FnMut() -> Result<bool>) -> Result<()> {
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        if changed()? {
+            return Ok(());
+        }
+    }
+    Err(err("Spotify değişikliği onaylamadı. Tekrar dene."))
+}
+
+fn upcoming(json: &str) -> Result<Vec<(String, String)>> {
+    #[derive(Deserialize)]
+    struct Queue {
+        next_tracks: Vec<Entry>,
+    }
+    #[derive(Deserialize)]
+    struct Entry {
+        uri: String,
+        #[serde(default)]
+        uid: String,
+    }
+    let queue: Queue =
+        serde_json::from_str(json).map_err(|_| err("Spotify çalma sırası okunamadı."))?;
+    Ok(queue
+        .next_tracks
+        .into_iter()
+        .map(|entry| (entry.uri, entry.uid))
+        .collect())
+}
+
+fn queue_with(uri: &str, mut run: impl FnMut(&[&str]) -> Result<String>) -> Result<()> {
+    let uri = track_uri(uri)?;
+    if local_target(&run(&["devices", "list", "--format", "json"])?)?.is_some() {
+        return Err(err("Sıraya eklemek için önce bu Mac’te bir şarkı çal."));
+    }
+    const LIST: [&str; 4] = ["queue", "list", "--format", "json"];
+    let before = upcoming(&run(&LIST)?)?;
+    run(&["queue", "add", &uri])?;
+    confirmed(|| Ok(upcoming(&run(&LIST)?)? != before))
+}
+
+fn liked_with(uri: &str, run: &mut impl FnMut(&[&str]) -> Result<String>) -> Result<bool> {
+    let uri = track_uri(uri)?;
+    let response = run(&["library", "contains", &uri, "--format", "json"])?;
+    serde_json::from_str::<serde_json::Value>(&response)
+        .ok()
+        .and_then(|value| value["contains"][&uri].as_bool())
+        .ok_or_else(|| err("Spotify kitaplığı okunamadı."))
+}
+
+fn set_liked_with(
+    uri: &str,
+    liked: bool,
+    mut run: impl FnMut(&[&str]) -> Result<String>,
+) -> Result<()> {
+    let uri = track_uri(uri)?;
+    run(&["library", if liked { "add" } else { "remove" }, &uri])?;
+    confirmed(|| Ok(liked_with(&uri, &mut run)? == liked))
+}
+
+#[derive(Deserialize)]
+struct Content {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    is_owned: bool,
+    #[serde(default)]
+    collaborative: bool,
+    #[serde(default)]
+    tracks: Vec<Item>,
+}
+#[derive(Deserialize)]
+struct Item {
+    uri: String,
+    #[serde(default)]
+    name: String,
+}
+impl Content {
+    fn read(uri: &str, run: impl Fn(&[&str]) -> Result<String>) -> Result<Self> {
+        serde_json::from_str(&run(&["playlist", "get", uri, "--format", "json"])?)
+            .map_err(|_| err("Spotify listeleri okunamadı."))
+    }
+    fn holds(&self, track: &str) -> bool {
+        self.tracks.iter().any(|item| item.uri == track)
+    }
+}
+
+fn playlists_with(
+    track: &str,
+    run: impl Fn(&[&str]) -> Result<String> + Sync,
+) -> Result<Vec<Playlist>> {
+    #[derive(Deserialize)]
+    struct Library {
+        items: Vec<Item>,
+    }
+    let track = track_uri(track)?;
+    let library: Library = serde_json::from_str(&run(&[
+        "library", "list", "--type", "playlist", "--limit", "200", "--format", "json",
+    ])?)
+    .map_err(|_| err("Spotify listeleri okunamadı."))?;
+    // A playlist that is no longer available has no name.
+    let candidates: Vec<_> = library
+        .items
+        .into_iter()
+        .filter(|item| !item.name.is_empty() && item.uri.starts_with("spotify:playlist:"))
+        .collect();
+    // Only the playlist itself says whose it is, and each one is a separate command.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..candidates.len().min(8) {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(item) = candidates.get(index) else {
+                    break;
+                };
+                let content = Content::read(&item.uri, &run);
+                if let Ok(mut found) = found.lock() {
+                    found.push((index, content));
+                }
+            });
+        }
+    });
+    let mut found = found
+        .into_inner()
+        .map_err(|_| err("Spotify listeleri okunamadı."))?;
+    if !found.is_empty() && found.iter().all(|(_, content)| content.is_err()) {
+        return Err(err("Spotify listeleri okunamadı."));
+    }
+    found.sort_by_key(|(index, _)| *index);
+    Ok(found
+        .into_iter()
+        .filter_map(|(index, content)| {
+            let content = content.ok()?;
+            (content.is_owned || content.collaborative).then(|| Playlist {
+                id: candidates[index].uri.clone(),
+                saved: content.holds(&track),
+                title: content.name,
+            })
+        })
+        .collect())
+}
+
+fn save_with(track: &str, playlist: &str, run: impl Fn(&[&str]) -> Result<String>) -> Result<()> {
+    let track = track_uri(track)?;
+    let playlist = spotify_uri(playlist)
+        .ok()
+        .filter(|uri| uri.starts_with("spotify:playlist:"))
+        .ok_or_else(|| err("Geçersiz müzik hedefi"))?;
+    if Content::read(&playlist, &run)?.holds(&track) {
+        return Err(err("Bu şarkı zaten bu listede."));
+    }
+    run(&["playlist", "add", &playlist, &track])?;
+    confirmed(|| Ok(Content::read(&playlist, &run)?.holds(&track)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +403,119 @@ mod tests {
             .is_err());
             assert_eq!(calls, 1);
         }
+    }
+    #[test]
+    fn queueing_is_confirmed_by_reading_the_queue_back() {
+        let list = |uids: &[&str]| {
+            serde_json::json!({"next_tracks": uids.iter().map(|uid|
+                serde_json::json!({"uri": URI, "uid": uid})).collect::<Vec<_>>()})
+            .to_string()
+        };
+        for accepted in [true, false] {
+            let mut added = false;
+            let result = queue_with(URI, |args| {
+                Ok(match args[..2] {
+                    ["devices", "list"] => devices("local"),
+                    ["queue", "list"] if added && accepted => list(&["new", "old"]),
+                    ["queue", "list"] => list(&["old"]),
+                    ["queue", "add"] => {
+                        assert_eq!(args[2..], [URI]);
+                        added = true;
+                        // Also what the tool prints when Spotify ignores the request.
+                        "Added to queue".into()
+                    }
+                    _ => panic!("unexpected {args:?}"),
+                })
+            });
+            assert!(added);
+            assert_eq!(result.is_ok(), accepted);
+        }
+    }
+    #[test]
+    fn the_queue_never_changes_on_another_device_or_for_a_list() {
+        for device in ["remote", ""] {
+            assert!(queue_with(URI, |args| {
+                assert_eq!(args[0], "devices");
+                Ok(devices(device))
+            })
+            .is_err());
+        }
+        let playlist = "spotify:playlist:37i9dQZF1DWZeKCadgRdKQ";
+        assert!(queue_with(playlist, |_| panic!("must not execute")).is_err());
+        assert!(set_liked_with(playlist, true, |_| panic!("must not execute")).is_err());
+    }
+    #[test]
+    fn likes_are_read_and_confirmed_for_the_exact_track() {
+        let contains = |liked: bool| serde_json::json!({"contains": {URI: liked}}).to_string();
+        assert!(liked_with(URI, &mut |_| Ok(contains(true))).unwrap());
+        assert!(liked_with(URI, &mut |_| Ok(r#"{"contains":{}}"#.into())).is_err());
+        for (liked, verb) in [(true, "add"), (false, "remove")] {
+            let mut calls = Vec::new();
+            set_liked_with(URI, liked, |args| {
+                calls.push(args[1].to_string());
+                Ok(contains(liked))
+            })
+            .unwrap();
+            assert_eq!(calls, [verb, "contains"]);
+        }
+        assert!(set_liked_with(URI, true, |_| Ok(contains(false))).is_err());
+    }
+    #[test]
+    fn only_playlists_the_user_can_change_are_offered() {
+        let list = |id: &str, name: &str| serde_json::json!({"uri": format!("spotify:playlist:{id}"), "name": name});
+        let found = playlists_with(URI, |args| match args[..2] {
+            ["library", "list"] => Ok(serde_json::json!({"items": [
+                list("mine", "Mine"), list("gone", ""), list("theirs", "Theirs"),
+                list("broken", "Broken"), list("shared", "Shared"),
+            ]})
+            .to_string()),
+            _ => match args[2].rsplit(':').next().unwrap() {
+                "mine" => Ok(
+                    serde_json::json!({"name":"Mine","is_owned":true,"tracks":[{"uri":URI}]})
+                        .to_string(),
+                ),
+                "theirs" => Ok(r#"{"name":"Theirs","is_owned":false,"tracks":[]}"#.into()),
+                "shared" => Ok(r#"{"name":"Shared","collaborative":true}"#.into()),
+                "broken" => Err(err("client connection failed")),
+                other => panic!("unexpected playlist {other}"),
+            },
+        })
+        .unwrap();
+        let names: Vec<_> = found.iter().map(|p| (p.title.as_str(), p.saved)).collect();
+        assert_eq!(names, [("Mine", true), ("Shared", false)]);
+        assert!(playlists_with(URI, |args| if args[0] == "library" {
+            Ok(serde_json::json!({"items": [list("a", "A")]}).to_string())
+        } else {
+            Err(err("offline"))
+        })
+        .is_err());
+    }
+    #[test]
+    fn saving_adds_once_and_is_read_back() {
+        const LIST: &str = "spotify:playlist:37i9dQZF1DWZeKCadgRdKQ";
+        let save = |present: bool, works: bool| {
+            let added = std::cell::Cell::new(0);
+            let result = save_with(URI, LIST, |args| {
+                if args[1] == "add" {
+                    assert_eq!(args[2..], [LIST, URI]);
+                    added.set(added.get() + 1);
+                    return Ok("Added".into());
+                }
+                let holds = present || (works && added.get() > 0);
+                let tracks = if holds {
+                    vec![serde_json::json!({"uri": URI})]
+                } else {
+                    vec![]
+                };
+                Ok(serde_json::json!({"name": "Mine", "tracks": tracks}).to_string())
+            });
+            (result.is_ok(), added.get())
+        };
+        assert_eq!(save(false, true), (true, 1));
+        assert_eq!(save(false, false), (false, 1));
+        assert_eq!(save(true, true), (false, 0));
+        assert!(save_with(URI, URI, |_| panic!("must not execute")).is_err());
+        assert!(save_with(LIST, LIST, |_| panic!("must not execute")).is_err());
     }
     #[test]
     fn invalid_uri_does_not_run_any_process() {

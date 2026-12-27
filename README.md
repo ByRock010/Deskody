@@ -57,7 +57,7 @@ If you can’t find what you want, or want to use a radio or mix, expand **Paste
 - **Spotify** uses the running, signed-in Spotify app on macOS. With Spotify Web API enabled it uses your connected account instead. Windows and Linux require that connection for song search.
 - **YouTube Music** searches the public catalogue without cookies. Results can differ from your personalized library. This unofficial interface may change. Playback still needs the paired Deskody Bridge and an open YouTube Music tab or PWA.
 
-After a short typing pause Deskody sends the query to the selected service. It keeps no search history. Editing the link manually clears the label.
+After a short typing pause Deskody sends the query to the selected service. It doesn’t save what you type. Music you play from the notch search appears in its recent list, which you can clear. Editing the link manually clears the label.
 
 ### Select multiple applications
 
@@ -98,6 +98,30 @@ keys and Return, to play it right away. Tab moves to the next kind. Escape clear
 to your application when search closes. Your choice keeps playing while the current rule
 applies; another play rule starts its own music, and pause rules still apply.
 The search conditions under **Find music for a rule** above also apply here.
+
+Before you type, search lists what you **recently played** from it and your **favorites**.
+Use the star on a result to add or remove a favorite. **Clear** empties the recent list.
+Both lists stay on your computer.
+
+These actions appear when your player supports them:
+
+- **Add to queue** on a result, or Shift+Return, plays it after the current music without
+  interrupting. Spotify accepts single songs only. In YouTube Music, albums and playlists
+  work too and are added at the end of the songs you queued.
+- **Heart** likes the current song, or removes the like. It works with the Spotify app and
+  with YouTube Music when you are signed in.
+- **Plus** beside the heart saves the current song to one of your own playlists. Pick it from
+  the list, or type to filter. The song you pressed it on is saved even if the next one starts
+  meanwhile. It works with the Spotify app and with YouTube Music when you are signed in.
+- **10-second skips** beside play move back or forward in the song. Press repeatedly to go further.
+- **Pin** always plays the current music in the application you are using. Deskody updates
+  that application's play rule or creates one. **Undo** is offered for a few seconds. If a
+  pause rule or a more specific rule applies, nothing changes and Deskody names the rule.
+  The pin is shown only while flow control is on.
+
+YouTube Music needs Deskody Bridge 0.1.10 for the queue and the heart, and 0.1.11 for saving to
+a playlist. With the Spotify Web API you can add to the queue but not like or save songs. Other
+players support none of the three.
 
 The compact state shows a cover and seven thin playback bars alongside the camera.
 When tracks change, both notch views keep the previous cover visible briefly while
@@ -310,6 +334,6 @@ Real accounts, macOS TCC permissions and physical Windows/Linux desktop sessions
 
 Settings use the OS application configuration directory under `dev.musicoptimizer.desktop`. `DESKODY_CONFIG_DIR` selects a separate directory for testing; legacy `MUSIC_OPTIMIZER_CONFIG_DIR` remains supported with lower precedence. OAuth credentials are stored separately in the OS credential store.
 
-Writes use a temporary file, fsync and atomic replacement. Corrupt or unknown-version settings are not silently deleted: automation starts disabled with an error, and saving replaces the file. Up to 100 rules are accepted. Only the latest 40 activity events are kept in memory; active window titles and sanitized URLs are not written to disk. When showing song search results, media controls or the compact notch, Deskody may request album artwork from allowlisted Spotify/YouTube artwork CDNs. Downloads have a size/time limit, follow no redirects and are cached only in memory. These requests expose the usual network metadata to the artwork provider; rules and active-app/browser context are not included. Optional Spotify Web API makes its own authenticated requests.
+Writes use a temporary file, fsync and atomic replacement. Corrupt or unknown-version settings are not silently deleted: automation starts disabled with an error, and saving replaces the file. Up to 100 rules are accepted. Music played from the notch search and your favorites are stored in `music-library.json` beside the settings: title, artist, kind and link, without covers. The file is never sent anywhere. Only the latest 40 activity events are kept in memory; active window titles and sanitized URLs are not written to disk. When showing song search results, media controls or the compact notch, Deskody may request album artwork from allowlisted Spotify/YouTube artwork CDNs. Downloads have a size/time limit, follow no redirects and are cached only in memory. These requests expose the usual network metadata to the artwork provider; rules and active-app/browser context are not included. Optional Spotify Web API makes its own authenticated requests.
 
 The app is **Deskody**, the extension **Deskody Bridge**, the macOS bundle `Deskody.app` and executable `deskody`. The displayed version comes directly from `package.json`. Legacy bundle identifiers, configuration paths, Spotify keyring service, Firefox extension ID and internal bridge events are intentionally retained so existing permissions, settings and pairing survive updates.

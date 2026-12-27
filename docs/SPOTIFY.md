@@ -31,6 +31,18 @@ Varsayılan arama üç türü birlikte ister: `track,album,playlist`. Bu biçim 
 
 Albüm kayıtları şarkılarla aynı `uri`, `name`, `artists` ve `image` alanlarını taşır. 2026-12-27’de çalışan istemcinin `playlists[]` kayıtlarında `uri`, `name`, `author` ve `image` görüldü. Kapağı olmayan listelerde `image`, dört albüm görselini `spotify:mosaic:` ile sıralar; Deskody ilkini gösterir. Web API `playlists.items[]` içinde kullanılamayan listeler için `null` döndürebilir.
 
+## Sıra, beğeniler ve listeler
+
+2026-12-27’de 1.2.99.317 istemcisinde şu komutlar incelendi:
+
+- `queue add <uri>` yalnızca şarkı kabul eder. Hiçbir şey eklemese de “Added to queue” yazar. Bu yüzden Deskody `queue list --format json` çıktısındaki `next_tracks[]` içinde şarkıyı arar; bulamazsa hata gösterir.
+- `library contains <uri> --format json`, `{"contains":{"<uri>":true}}` döndürür. `library add` ve `library remove` sonrasında durum yeniden okunur.
+- Sıra komutundan önce etkin cihazın bu Mac olduğu doğrulanır.
+- `library list --type playlist` listelerin sahibini söylemez. Bu yüzden her liste `playlist get <uri> --format json` ile okunur (aynı anda en çok sekiz komut). Yalnızca `is_owned` veya `collaborative` olanlar sunulur. Artık bulunmayan listenin adı boştur; atlanır.
+- `playlist add <liste> <şarkı>` öncesinde ve sonrasında listenin `tracks[].uri` alanlarına bakılır: şarkı zaten varsa eklenmez, eklendikten sonra görünmezse hata gösterilir. `track_count`, dönen şarkı sayısından büyük olabildiği için ölçüt değildir.
+
+Web API yolunda sıra için [Add Item to Playback Queue](https://developer.spotify.com/documentation/web-api/reference/add-to-queue) kullanılır. Beğeni kitaplık izinleri gerektirir. Mevcut bağlantı bu izinleri ve liste izinlerini istemediği için kalp ve listeye kaydetme gösterilmez.
+
 ## Şarkı bağlantıları
 
 React ve Rust doğrulayıcıları Spotify `track`, `playlist`, `album` HTTPS bağlantılarını ve karşılık gelen `spotify:` URI’larını kabul eder. `si` gibi paylaşım parametreleri temizlenir. Sahte alan adı, kimlik bilgileri, fazladan yol segmenti ve desteklenmeyen türler reddedilir. Ortak fixture iki dili aynı örneklerle sınar; mevcut ayar alanı ve kullanıcı kuralları korunur.

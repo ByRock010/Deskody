@@ -1,3 +1,40 @@
+# Ten-second skips and saving to playlists in the notch — 2026-12-27
+
+- Rust tests (101), Clippy for the macOS desktop app, Vitest and all 38 Playwright tests passed.
+  The extension test now covers the playlist answer and a save through a mocked signed-in page.
+- The full native notch suite passed on an idle Mac: the desktop Space, keyboard focus and an
+  external fullscreen app. This also covers the pin, lists, queue and likes below.
+- The unpacked Bridge 0.1.11 ran on the live music.youtube.com, signed out and muted, in a
+  temporary Chromium profile. Skips of ten seconds landed at the requested positions. Listing
+  playlists and saving were refused with a sign-in message, and `canSave` was false.
+- A read-only run against the signed-in Spotify app read five playlists, up to 261 songs and
+  42 KB. None belonged to the user, so none was offered.
+- Afterwards the play symbol moved from the row's right edge onto its cover. It appears
+  only under the pointer. The full suite, with new checks for this, passed again on the idle Mac.
+- Not tested: the playlist answer of a signed-in YouTube Music account (its shape comes from
+  the page's own code), and saving a song to a real playlist on either service.
+
+---
+
+# Pin, music lists, queue and likes in the notch — 2026-12-27
+
+- Rust tests, Clippy for the macOS desktop app, Vitest and all 38 Playwright tests passed.
+- The unpacked Bridge 0.1.10 ran on the live music.youtube.com, signed out and muted, in a
+  temporary Chromium profile. A song and a 100-item playlist were added without changing the
+  current track, next moved to the queued song, and a like was refused with a sign-in message.
+- An isolated debug copy of the app, with its own identity and settings, starred two live
+  results. Both were listed after a restart, and removing one updated the stored file.
+- The desktop-Space half of the native notch suite passed on an unlocked screen, including
+  keyboard focus. The external fullscreen half stopped when Google Chrome came to the front,
+  and a repeat stopped in the typing step with another application in front. The Mac was in use
+  both times, so the cause is unconfirmed. The full suite passed later that day; see above.
+- The first installed build sent a like as `1` instead of `true`, which Rust rejected for every
+  player. The suite now checks the JSON type.
+- Not tested: likes on a real account, adding to a real Spotify queue, the Spotify Web API
+  queue, and pinning from the running app.
+
+---
+
 # Mixed music search — 2026-12-27
 
 - Live, read-only searches passed for Spotify and YouTube Music in every kind. "lattice

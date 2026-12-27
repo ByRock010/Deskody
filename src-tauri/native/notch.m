@@ -352,6 +352,23 @@ static CGPathRef dnPath(CGRect r) {
 @property BOOL searching;
 @property BOOL choosing;
 @property(strong) NSButton *resume;
+@property(strong) NSButton *like;
+@property(strong) NSButton *keep;
+@property(strong) NSButton *undo;
+@property(strong) NSButton *back;
+@property(strong) NSButton *forward;
+@property(strong) NSButton *save;
+// The song being saved; it stays the same when the next one starts.
+@property(copy) NSDictionary *saving;
+@property(copy) NSString *savedNotice;
+@property BOOL undoable;
+// A ten-second step is on its way, and more were asked for meanwhile.
+@property BOOL skipping;
+@property BOOL skipAgain;
+@property(copy) NSString *notice;
+@property(strong) NSTimer *noticeTimer;
+// The command in flight came from the search view.
+@property BOOL searchCommand;
 @property(strong) DeskodyNotchSlider *seek;
 @property(strong) NSArray<CALayer *> *bars;
 @property(strong) id globalMonitor;
@@ -424,6 +441,10 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [parent addSubview:button];
     return button;
 }
+static NSString *dnJSON(NSDictionary *value) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
+    return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
+}
 @implementation DeskodyNotchHost
 - (instancetype)init {
     if (!(self = [super init])) return nil;
@@ -475,18 +496,26 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.duration = dnLabel(self.body, NSMakeRect(335, 87, 80, 13), 10, NO);
     self.duration.alignment = NSTextAlignmentRight;
     self.elapsed.font = self.duration.font = [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular];
-    self.previous = dnButton(self.body, NSMakeRect(148, 104, 32, 30), @"backward.end.fill", self, @selector(previousPressed:));
+    self.previous = dnButton(self.body, NSMakeRect(114, 104, 32, 30), @"backward.end.fill", self, @selector(previousPressed:));
     self.play = dnButton(self.body, NSMakeRect(202, 100, 36, 36), @"play.fill", self, @selector(playPressed:));
-    self.next = dnButton(self.body, NSMakeRect(260, 104, 32, 30), @"forward.end.fill", self, @selector(nextPressed:));
+    self.next = dnButton(self.body, NSMakeRect(294, 104, 32, 30), @"forward.end.fill", self, @selector(nextPressed:));
+    self.back = dnButton(self.body, NSMakeRect(154, 104, 32, 30), @"gobackward.10", self, @selector(backPressed:));
+    self.forward = dnButton(self.body, NSMakeRect(254, 104, 32, 30), @"goforward.10", self, @selector(forwardPressed:));
     self.play.image = [dnSymbol(@"play.fill") imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:24 weight:NSFontWeightSemibold]];
     self.flow = dnButton(self.body, NSMakeRect(24, 140, 110, 24), @"waveform.circle", self, @selector(flowPressed:));
     self.flow.imagePosition = NSImageLeading; self.flow.font = [NSFont systemFontOfSize:10 weight:NSFontWeightMedium];
     self.contextLabel = dnLabel(self.body, NSMakeRect(146, 144, 269, 15), 10, NO);
     self.contextLabel.alignment = NSTextAlignmentRight;
-    self.resume = dnButton(self.body, NSMakeRect(376, 104, 30, 30), @"arrow.counterclockwise", self, @selector(resumePressed:));
+    self.resume = dnButton(self.body, NSMakeRect(336, 104, 30, 30), @"arrow.counterclockwise", self, @selector(resumePressed:));
+    self.like = dnButton(self.body, NSMakeRect(34, 104, 30, 30), @"heart", self, @selector(likePressed:));
+    self.save = dnButton(self.body, NSMakeRect(72, 104, 30, 30), @"plus.circle", self, @selector(savePressed:));
+    self.keep = dnButton(self.body, NSMakeRect(376, 104, 30, 30), @"pin", self, @selector(keepPressed:));
     self.errorLabel = dnLabel(self.body, NSMakeRect(24, 174, 394, 28), 10, NO);
     self.errorLabel.textColor = [NSColor colorWithRed:1 green:.66 blue:.55 alpha:1];
     self.errorLabel.maximumNumberOfLines = 2;
+    self.undo = dnButton(self.body, NSMakeRect(346, 172, 72, 20), @"arrow.uturn.backward", self, @selector(undoPressed:));
+    self.undo.imagePosition = NSNoImage; self.undo.font = [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold];
+    self.undo.hidden = YES;
     self.open = dnButton(clipped, NSMakeRect(28, 4, 30, 24), @"arrow.up.right", self, @selector(openPressed:));
     self.collapse = dnButton(clipped, NSMakeRect(406, 4, 30, 24), @"chevron.up", self, @selector(collapsePressed:));
     self.search = dnButton(clipped, NSMakeRect(374, 4, 30, 24), @"magnifyingglass", self, @selector(searchPressed:));
@@ -514,21 +543,46 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"request":@(request), @"kind":kind, @"query":query} options:0 error:nil];
         if (data) weakSelf.callback("search", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String, false);
     };
-    self.searchView.onPlay = ^(NSString *url) {
+    self.searchView.onPlay = ^(NSDictionary *item) {
         DeskodyNotchHost *host = weakSelf;
         if (host.busy) return;
         host.choosing = YES;
-        [host send:@"playTarget" payload:url enabled:NO];
+        [host send:@"playTarget" payload:dnJSON(item) enabled:NO];
     };
+    self.searchView.onQueue = ^BOOL (NSDictionary *item) { return [weakSelf sendFromSearch:@"queue" payload:item[@"url"] enabled:NO]; };
+    self.searchView.onFavorite = ^(NSDictionary *item, BOOL favorite) {
+        [weakSelf sendFromSearch:@"favorite" payload:dnJSON(item) enabled:favorite];
+    };
+    self.searchView.onPlaylists = ^(NSUInteger request) {
+        DeskodyNotchHost *host = weakSelf;
+        NSMutableDictionary *payload = [host.saving mutableCopy];
+        payload[@"request"] = @(request);
+        if (payload) host.callback("playlists", dnJSON(payload).UTF8String, false);
+    };
+    self.searchView.onSave = ^(NSDictionary *playlist) {
+        DeskodyNotchHost *host = weakSelf;
+        if (host.busy || !host.saving) return;
+        NSMutableDictionary *payload = [host.saving mutableCopy];
+        payload[@"playlist"] = playlist[@"id"];
+        host.choosing = YES;
+        host.savedNotice = [dnL(host.snapshot, @"“{}” listesine kaydedildi") stringByReplacingOccurrencesOfString:@"{}" withString:playlist[@"title"]];
+        [host send:@"savePlaylist" payload:dnJSON(payload) enabled:NO];
+    };
+    self.searchView.onClearRecents = ^{ [weakSelf sendFromSearch:@"clearRecents" payload:nil enabled:NO]; };
     self.searchView.onClose = ^{ [weakSelf endSearch]; };
     self.searchView.onResize = ^{ [weakSelf updateOpenedHeightAnimated:YES]; };
 }
 - (NSString *)searchSource { return dnText(self.snapshot[@"searchSource"]); }
-- (void)beginSearch {
+- (void)beginSearch { [self beginSearchForSong:nil]; }
+// Opens the search, or the choice of a playlist for a song.
+- (void)beginSearchForSong:(NSString *)song {
     if (!self.expanded || self.searching || ![self searchSource].length) return;
     self.localError = nil;
-    [self.searchView resetForSource:[self searchSource]];
+    if (!song) self.saving = nil;
+    self.savedNotice = nil;
+    [self showNotice:nil];
     self.searching = self.searchView.active = YES;
+    [self.searchView resetForSource:[self searchSource] song:song];
     // A nonactivating panel takes the keyboard without changing the frontmost app or Space.
     self.previousKeyWindow = NSApp.keyWindow;
     self.panel.acceptsKeyboard = YES;
@@ -547,6 +601,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
 - (void)releaseSearch {
     if (!self.searching) return;
     self.searching = self.searchView.active = NO;
+    self.saving = nil;
     [self.panel makeFirstResponder:nil];
     self.panel.acceptsKeyboard = NO;
     if (!self.panel.keyWindow) return;
@@ -986,6 +1041,9 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         self.seek.playerID = dnText(player[@"id"]); self.seek.trackID = dnText(player[@"trackId"]);
         self.seek.enabled = [self controlsReady] && valid && [player[@"canSeek"] boolValue];
     }
+    // Further steps are collected while one is on its way.
+    self.back.enabled = self.forward.enabled = self.expanded && !self.searching && !self.seek.dragging
+        && (!self.busy || self.skipping) && valid && [player[@"canSeek"] boolValue];
     self.elapsed.stringValue = valid ? dnTime(self.seek.doubleValue) : @"—:—";
     id labelDuration = self.seek.dragging ? (self.seek.dragDisplayDuration > 0 ? @(self.seek.dragDisplayDuration) : duration)
         : self.pendingSeek[@"displayDuration"] ?: player[@"displayDuration"] ?: duration;
@@ -1012,6 +1070,9 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     BOOL stayQuiet = !manualPause && [status[@"mediaInterrupted"] boolValue] && [player[@"canPause"] boolValue];
     self.resume.image = dnSymbol(stayQuiet ? @"speaker.slash" : @"arrow.counterclockwise");
     [self.resume setAccessibilityLabel:dnL(self.snapshot, stayQuiet ? @"Sessiz kal" : @"Otomasyona dön")];
+    [self.back setAccessibilityLabel:dnL(self.snapshot, @"10 saniye geri")];
+    [self.forward setAccessibilityLabel:dnL(self.snapshot, @"10 saniye ileri")];
+    self.back.toolTip = self.back.accessibilityLabel; self.forward.toolTip = self.forward.accessibilityLabel;
     self.open.toolTip = self.open.accessibilityLabel; self.collapse.toolTip = self.collapse.accessibilityLabel;
     self.previous.toolTip = self.previous.accessibilityLabel; self.next.toolTip = self.next.accessibilityLabel;
     self.resume.toolTip = self.resume.accessibilityLabel;
@@ -1032,13 +1093,48 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     for (NSDictionary *rule in self.snapshot[@"settings"][@"rules"]) if ([rule[@"id"] isEqual:status[@"activeRule"]]) { context = dnText(rule[@"name"]); break; }
     self.contextLabel.stringValue = context.length ? context : (enabled ? dnL(self.snapshot, @"Aktif kural yok") : dnL(self.snapshot, @"Otomasyon kapalı"));
     self.contextLabel.toolTip = self.contextLabel.stringValue;
-    self.errorLabel.stringValue = self.localError ?: dnText(status[@"error"]);
+    // The heart needs an answer from the player; the pin needs music it can start again.
+    BOOL liked = [player[@"liked"] isEqual:@YES];
+    self.like.hidden = ![player[@"liked"] isKindOfClass:NSNumber.class];
+    self.like.enabled = [self controlsReady];
+    self.like.image = dnSymbol(liked ? @"heart.fill" : @"heart");
+    self.like.contentTintColor = liked ? [NSColor colorWithRed:1 green:.38 blue:.47 alpha:1] : NSColor.whiteColor;
+    self.like.toolTip = dnL(self.snapshot, liked ? @"Beğeniyi geri al" : @"Şarkıyı beğen");
+    [self.like setAccessibilityLabel:self.like.toolTip];
+    self.save.hidden = ![player[@"canSave"] isEqual:@YES];
+    self.save.enabled = [self controlsReady];
+    self.save.toolTip = dnL(self.snapshot, @"Listeye kaydet");
+    [self.save setAccessibilityLabel:self.save.toolTip];
+    NSDictionary *keep = [status[@"keep"] isKindOfClass:NSDictionary.class] ? status[@"keep"] : nil;
+    BOOL kept = [keep[@"kept"] isEqual:@YES];
+    // A rule only does something while flow control is on.
+    self.keep.hidden = !keep || ![self.snapshot[@"settings"][@"enabled"] isEqual:@YES];
+    self.keep.enabled = [self controlsReady] && !kept;
+    self.keep.image = dnSymbol(kept ? @"pin.fill" : @"pin");
+    NSString *keepTitle = dnText(keep[@"music"][@"title"]);
+    self.keep.toolTip = kept ? dnL(self.snapshot, @"Bu uygulamada hep bu çalıyor")
+        : keepTitle.length ? [NSString stringWithFormat:@"%@: %@", dnL(self.snapshot, @"Bu uygulamada hep bunu çal"), keepTitle]
+        : dnL(self.snapshot, @"Bu uygulamada hep bunu çal");
+    [self.keep setAccessibilityLabel:self.keep.toolTip];
+    NSString *error = self.localError ?: dnText(status[@"error"]);
+    BOOL noticed = !error.length && self.notice.length;
+    self.errorLabel.stringValue = noticed ? self.notice : error;
+    self.errorLabel.textColor = noticed ? [NSColor colorWithWhite:1 alpha:.75] : [NSColor colorWithRed:1 green:.66 blue:.55 alpha:1];
+    self.errorLabel.frame = NSMakeRect(24, 174, noticed && self.undoable ? 312 : 394, 28);
+    self.undo.hidden = !noticed || !self.undoable;
+    self.undo.enabled = [self controlsReady];
+    self.undo.title = dnL(self.snapshot, @"Geri al");
+    // The text ends where the other right-hand labels do; the hover shape surrounds it evenly.
+    CGFloat undoText = ceil([self.undo.title sizeWithAttributes:@{NSFontAttributeName:self.undo.font}].width);
+    self.undo.frame = NSMakeRect(NSMaxX(self.contextLabel.frame) - 2 - undoText - 10, 170.5, undoText + 20, 20);
     self.errorLabel.toolTip = self.errorLabel.stringValue;
     if (self.searching && ![self searchSource].length) { [self endSearch]; return; }
     self.searchView.busy = self.choosing && self.busy;
+    self.searchView.canQueue = [player[@"canQueue"] isEqual:@YES];
+    self.searchView.library = self.snapshot[@"library"];
     self.search.hidden = !self.expanded || ![self searchSource].length;
     self.search.image = dnSymbol(self.searching ? @"xmark" : @"magnifyingglass");
-    [self.search setAccessibilityLabel:dnL(self.snapshot, self.searching ? @"Aramayı kapat" : @"Müzik ara")];
+    [self.search setAccessibilityLabel:dnL(self.snapshot, !self.searching ? @"Müzik ara" : self.saving ? @"Liste seçimini kapat" : @"Aramayı kapat")];
     self.search.toolTip = self.search.accessibilityLabel;
     [self updateOpenedHeightAnimated:NO];
     [self updateArtwork:dnText(player[@"artwork"])];
@@ -1235,19 +1331,75 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"playerId":pid, @"action":action} options:0 error:nil];
     if (data) [self send:@"transport" payload:[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] enabled:NO];
 }
+- (BOOL)sendFromSearch:(NSString *)action payload:(NSString *)payload enabled:(BOOL)enabled {
+    if (self.busy) return NO;
+    self.searchCommand = YES;
+    [self send:action payload:payload enabled:enabled];
+    return YES;
+}
+- (void)likePressed:(id)sender {
+    NSDictionary *player = [self player];
+    [self send:@"like" payload:dnJSON(@{@"playerId":dnText(player[@"id"]), @"trackId":dnText(player[@"trackId"]),
+        @"liked":[player[@"liked"] isEqual:@YES] ? @NO : @YES}) enabled:NO];
+}
+- (void)savePressed:(id)sender {
+    NSDictionary *player = [self player];
+    self.saving = @{@"playerId":dnText(player[@"id"]), @"trackId":dnText(player[@"trackId"])};
+    [self beginSearchForSong:dnText(player[@"track"])];
+}
+- (void)backPressed:(id)sender { [self skip:-10]; }
+- (void)forwardPressed:(id)sender { [self skip:10]; }
+- (void)skip:(double)seconds {
+    [self syncTimeline];
+    if (!self.forward.enabled) return;
+    self.seek.doubleValue = MAX(0, MIN(self.seek.maxValue, self.seek.doubleValue + seconds));
+    if (self.busy) {
+        [self holdSeek:self.seek];
+        self.skipAgain = YES;
+        [self syncTimeline];
+    } else [self sendSkip];
+}
+- (void)sendSkip {
+    self.skipping = YES;
+    [self seekChanged:self.seek];
+    if (!self.busy) self.skipping = NO;
+}
+- (void)keepPressed:(id)sender { [self showNotice:nil]; [self send:@"keep" payload:nil enabled:NO]; }
+- (void)undoPressed:(id)sender { [self showNotice:nil]; [self send:@"undoKeep" payload:nil enabled:NO]; }
+- (void)showNotice:(NSString *)notice { [self showNotice:notice undoable:NO]; }
+- (void)showNotice:(NSString *)notice undoable:(BOOL)undoable {
+    self.undoable = undoable;
+    [self.noticeTimer invalidate]; self.noticeTimer = nil;
+    self.notice = notice;
+    if (notice) {
+        __weak DeskodyNotchHost *weakSelf = self;
+        self.noticeTimer = [NSTimer timerWithTimeInterval:8 repeats:NO block:^(NSTimer *timer) {
+            (void)timer;
+            [weakSelf showNotice:nil];
+        }];
+        [NSRunLoop.mainRunLoop addTimer:self.noticeTimer forMode:NSRunLoopCommonModes];
+        NSAccessibilityPostNotificationWithUserInfo(self.panel, NSAccessibilityAnnouncementRequestedNotification,
+            @{NSAccessibilityAnnouncementKey: notice, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
+    }
+    [self syncMedia];
+}
 - (void)previousPressed:(id)sender { [self transport:@"previous" slider:nil]; }
 - (void)nextPressed:(id)sender { [self transport:@"next" slider:nil]; }
+// Shows where a seek is going until the player reports that it got there.
+- (void)holdSeek:(DeskodyNotchSlider *)slider {
+    self.pendingSeek = @{@"playerId":slider.playerID, @"trackId":slider.trackID,
+        @"position":@(slider.doubleValue), @"duration":@(slider.maxValue+.05),
+        @"displayDuration":slider.dragDisplayDuration > 0 ? @(slider.dragDisplayDuration)
+            : [self player][@"displayDuration"] ?: @(slider.maxValue+.05),
+        @"sentAt":@(NSDate.date.timeIntervalSince1970)};
+}
 - (void)seekChanged:(DeskodyNotchSlider *)slider {
     if (slider.dragging) { [self syncTimeline]; return; }
     NSDictionary *player = [self player];
     if (![slider.playerID isEqual:player[@"id"]] || ![slider.trackID isEqual:player[@"trackId"]] || self.busy) {
         [self syncTimeline]; return;
     }
-    self.pendingSeek = @{@"playerId":slider.playerID, @"trackId":slider.trackID,
-        @"position":@(slider.doubleValue), @"duration":@(slider.maxValue+.05),
-        @"displayDuration":slider.dragDisplayDuration > 0 ? @(slider.dragDisplayDuration)
-            : player[@"displayDuration"] ?: @(slider.maxValue+.05),
-        @"sentAt":@(NSDate.date.timeIntervalSince1970)};
+    [self holdSeek:slider];
     [self transport:@"seek" slider:slider];
 }
 - (void)playPressed:(id)sender { [self send:[[self player][@"playing"] isEqual:@YES] ? @"pause" : @"play" payload:nil enabled:NO]; }
@@ -1260,16 +1412,28 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
 - (void)openPressed:(id)sender { [self setExpanded:NO animated:NO]; self.callback("open", "", false); }
 - (void)searchPressed:(id)sender { if (self.searching) [self endSearch]; else [self beginSearch]; }
 - (void)finishCommand:(NSString *)error {
-    BOOL chose = self.choosing;
-    self.busy = self.choosing = NO;
+    BOOL chose = self.choosing, searched = self.searchCommand, again = self.skipAgain;
+    self.skipping = self.skipAgain = NO;
+    self.busy = self.choosing = self.searchCommand = NO;
     if (error) self.pendingSeek = nil;
     if (chose && self.searching) {
         self.searchView.busy = NO;
-        if (error) [self.searchView showError:error]; else [self endSearch];
+        if (error) { [self.searchView showError:error]; return; }
+        [self endSearch];
+        if (self.savedNotice) [self showNotice:self.savedNotice];
+        return;
+    }
+    // Closed before the song was saved.
+    if (chose && !error && self.savedNotice) [self showNotice:self.savedNotice];
+    if (searched && self.searching) {
+        [self.searchView finishCommand:error];
+        [self syncMedia];
         return;
     }
     self.localError = error;
     [self syncMedia];
+    if (!again || error) return;
+    if (self.pendingSeek && self.seek.enabled) [self sendSkip]; else self.pendingSeek = nil;
 }
 - (void)collapsePressed:(id)sender {
     self.hoverSuppressed = YES;
@@ -1278,6 +1442,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
 - (void)stop {
     [self.spaceTimer invalidate]; self.spaceTimer = nil;
     [self.visibilityTimer invalidate]; self.visibilityTimer = nil;
+    [self.noticeTimer invalidate]; self.noticeTimer = nil;
     self.enabled = NO;
     [self releaseSearch];
     [self stopInteraction];
@@ -1327,6 +1492,13 @@ void deskody_notch_search(const char *json) {
         id payload = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
         if (![payload isKindOfClass:NSDictionary.class]) return;
         dispatch_async(dispatch_get_main_queue(), ^{ [notchHost.searchView receive:payload]; });
+    }
+}
+void deskody_notch_kept(const char *message) {
+    if (!message) return;
+    @autoreleasepool {
+        NSString *notice = [NSString stringWithUTF8String:message];
+        dispatch_async(dispatch_get_main_queue(), ^{ [notchHost showNotice:notice undoable:YES]; });
     }
 }
 void deskody_notch_hide(void) { if (NSThread.isMainThread) [notchHost setExpanded:NO animated:NO]; }

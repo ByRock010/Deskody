@@ -57,7 +57,7 @@ Aradığınızı bulamazsanız veya bir radyo ya da mix kullanmak isterseniz ara
 - **Spotify** araması macOS’ta açık ve oturum açılmış Spotify uygulamasını kullanır. Spotify Web API etkinse bağlı hesabı kullanır. Windows ve Linux’ta şarkı aramak için bu bağlantı gerekir.
 - **YouTube Music** araması herkese açık katalogda çerez kullanmadan yapılır. Sonuçlar kişisel kitaplığınızdan farklı olabilir. Bu resmî olmayan arayüz değişebilir. Oynatma için eşleştirilmiş Deskody Bridge ve açık bir YouTube Music sekmesi veya PWA gerekir.
 
-Yazmaya kısa bir ara verdiğinizde Deskody arama metnini seçili servise iletir. Arama geçmişi tutmaz. Bağlantıyı elle değiştirirseniz etiket kaldırılır.
+Yazmaya kısa bir ara verdiğinizde Deskody arama metnini seçili servise iletir. Yazdıklarınızı kaydetmez. Notch aramasından çaldığınız müzikler, temizleyebileceğiniz son çalınanlar listesinde görünür. Bağlantıyı elle değiştirirseniz etiket kaldırılır.
 
 ## Platform yetenekleri
 
@@ -175,6 +175,32 @@ geçerli olduğu sürece çalar. Başka bir çalma kuralı kendi müziğini baş
 kuralları da geçerliliğini korur. Kural editöründeki müzik aramasının koşulları burada da
 geçerlidir.
 
+Arama, siz yazmaya başlamadan önce buradan **son çaldıklarınızı** ve **favorilerinizi**
+listeler. Bir sonucu favorilere eklemek veya çıkarmak için yıldızına basın. **Temizle** son
+çalınanları siler. İki liste de yalnızca bilgisayarınızda durur.
+
+Oynatıcınız destekliyorsa şu düğmeler de görünür:
+
+- **Sıraya ekle** (sonuç satırında veya Shift+Enter) müziği, çalanı kesmeden sonrasına ekler.
+  Spotify’da yalnızca tek şarkılar eklenebilir. YouTube Music’te albüm ve listeler de
+  eklenir; sıraya aldığınız şarkıların sonuna yerleşir.
+- **Kalp** çalan şarkıyı beğenir veya beğeniyi geri alır. Spotify uygulamasında ve oturum
+  açılmış YouTube Music’te çalışır.
+- **Artı** (kalbin yanında) çalan şarkıyı kendi listelerinizden birine kaydeder. Listeyi seçin
+  veya adını yazarak süzün. Bu sırada sonraki şarkı başlasa bile düğmeye bastığınız şarkı
+  kaydedilir. Spotify uygulamasında ve oturum açılmış YouTube Music’te çalışır.
+- **10 saniye** düğmeleri (oynat düğmesinin iki yanında) şarkıyı geri veya ileri sarar. Daha
+  fazla sarmak için art arda basın.
+- **Raptiye** çalan müziği, kullandığınız uygulamada hep çalınacak müzik yapar. Deskody o
+  uygulamanın çalma kuralını günceller, yoksa yeni kural oluşturur. Birkaç saniye boyunca
+  **Geri al** görünür. Bir duraklatma kuralı veya daha özel bir kural geçerliyse hiçbir şey
+  değişmez ve Deskody o kuralın adını gösterir. Raptiye yalnızca
+  akış kontrolü açıkken görünür.
+
+YouTube Music’te sıra ve kalp için Deskody Bridge 0.1.10, listeye kaydetmek için 0.1.11 gerekir.
+Spotify Web API ile sıraya ekleyebilir ama beğenemez ve listeye kaydedemezsiniz. Diğer
+oynatıcılar bu üçünü de desteklemez.
+
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.
 Parça değiştiğinde hem açık hem kapalı notch, yeni kapak yüklenirken önceki kapağı
 kısa süre gösterir. Yeni kapak yumuşakça görünür ve kapalı notch’taki çubuklar da
@@ -290,7 +316,7 @@ Gerçek Spotify/Apple Music hesapları, macOS TCC izinleri ve fiziksel Windows/L
 
 Varsayılan yol işletim sisteminin uygulama ayar dizinidir (`dev.musicoptimizer.desktop`). `DESKODY_CONFIG_DIR` ortam değişkeniyle ayrı bir ayar dizini seçilebilir; testlerde kullanıcı ayarlarını etkilemeden çalıştırmak içindir. OAuth token'ları bu override'dan bağımsız olarak sistem güvenli deposundadır.
 
-Ayarlar geçici dosya + fsync + atomik değiştirme ile kaydedilir. Bozuk veya bilinmeyen sürümlü ayarlar otomatik olarak silinmez; otomasyon kapalı başlar ve hata görünür. Kullanıcı kaydettiğinde dosya yenilenir. En fazla 100 kural kabul edilir. Son 40 etkinlik yalnızca bellektedir; aktif pencere başlığı ve temizlenmiş URL diske yazılmaz. Şarkı arama sonuçları, medya kontrolleri veya kompakt notch görünürken Deskody, izin verilen Spotify/YouTube kapak CDN’lerinden görsel isteyebilir. İndirmeler boyut ve süreyle sınırlıdır, yönlendirme izlemez ve yalnızca bellekte önbelleğe alınır. Görsel sağlayıcı normal ağ metadatasını görebilir; kurallar ve aktif uygulama/tarayıcı bağlamı bu isteklere eklenmez. İsteğe bağlı Spotify Web API ayrıca kimliği doğrulanmış istekler yapar.
+Ayarlar geçici dosya + fsync + atomik değiştirme ile kaydedilir. Bozuk veya bilinmeyen sürümlü ayarlar otomatik olarak silinmez; otomasyon kapalı başlar ve hata görünür. Kullanıcı kaydettiğinde dosya yenilenir. En fazla 100 kural kabul edilir. Notch aramasından çalınan müzikler ve favoriler, ayarların yanındaki `music-library.json` dosyasında saklanır: başlık, sanatçı, tür ve bağlantı; kapak saklanmaz. Bu dosya hiçbir yere gönderilmez. Son 40 etkinlik yalnızca bellektedir; aktif pencere başlığı ve temizlenmiş URL diske yazılmaz. Şarkı arama sonuçları, medya kontrolleri veya kompakt notch görünürken Deskody, izin verilen Spotify/YouTube kapak CDN’lerinden görsel isteyebilir. İndirmeler boyut ve süreyle sınırlıdır, yönlendirme izlemez ve yalnızca bellekte önbelleğe alınır. Görsel sağlayıcı normal ağ metadatasını görebilir; kurallar ve aktif uygulama/tarayıcı bağlamı bu isteklere eklenmez. İsteğe bağlı Spotify Web API ayrıca kimliği doğrulanmış istekler yapar.
 
 
 ### macOS sistem menüsü (0.1.9)

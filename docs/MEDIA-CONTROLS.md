@@ -58,6 +58,24 @@ adds a slower compact observation lease; see [NOTCH.md](NOTCH.md).
 | Linux MPRIS | Metadata, mpris:length, track object path, Position, capability flags | Next / Previous / SetPosition(track path, microseconds) |
 | Optional Spotify Web API | Current playback item and actions.disallows | Explicit device ID on next/previous/seek; recheck device/item before seek |
 
+### Queue, likes and playlists
+
+| Route | Add to queue | Like | Save to playlist |
+| --- | --- | --- | --- |
+| macOS Spotify app | `spotify_cli queue add`, songs only; confirmed by reading the queue | `library add/remove`, confirmed with `library contains` | `playlist add`, confirmed by reading the playlist; own and collaborative playlists |
+| Optional Spotify Web API | `POST me/player/queue` on the current device, songs only | Not available: the connection has no library scope | Not available: no playlist scope |
+| YouTube Music, Bridge 0.1.10 (playlists 0.1.11) | Songs, videos, albums and playlists through the page's own queue store | The page's like button; needs a signed-in page and confirms its state | The page's own `networkManager` client; needs a signed-in page and checks the returned status |
+| Others | Not available | Not available | Not available |
+
+`canQueue` and `canSave` are false and `liked` is absent where unsupported, which hides the buttons.
+Commands are `queue` (`url`), `like` (`trackId`, `liked`), `playlists` (`trackId`) and `save`
+(`trackId`, `playlist`). The answer to `playlists` travels as `commandResult` in the acknowledging
+report, only for that command, so older desktop versions never see the field. The page requests are
+`playlist/get_add_to_playlist` and `browse/edit_playlist`, the ones behind YouTube Music's own
+"Save to playlist". The page signs them; the extension reads no cookie or token. YouTube Music inserts queued music
+before its automatic suggestions. Bridge 0.1.10 also finds previous and next in the player bar
+that YouTube Music now shows to some visitors.
+
 Windows converts 100-nanosecond ticks and `LastUpdatedTime` to the common timeline;
 MPRIS converts microseconds. GSMTC has no stable media item URI: identity uses the
 available title/artist/album metadata, so two distinct items with identical metadata

@@ -242,7 +242,7 @@ impl Platform for MacOs {
                   if(id==='com.spotify.client')artwork=t.artworkUrl();
                   position=a.playerPosition();
                 }catch(_){}
-                result.push({id,name:id==='com.spotify.client'?'Spotify':'Apple Music',playing:state==='playing',volume:a.soundVolume()/100,track,artist,trackId,artwork,duration,position,sampledAt:Date.now()/1000,canSeek:!!trackId && !trackId.startsWith('spotify:ad:') && duration>0,canNext:!!trackId && !trackId.startsWith('spotify:ad:'),canPrevious:!!trackId && !trackId.startsWith('spotify:ad:'),canPlay:true,canPause:true,canOpenUri:id==='com.spotify.client'});
+                result.push({id,name:id==='com.spotify.client'?'Spotify':'Apple Music',playing:state==='playing',volume:a.soundVolume()/100,track,artist,trackId,artwork,duration,position,sampledAt:Date.now()/1000,canSeek:!!trackId && !trackId.startsWith('spotify:ad:') && duration>0,canNext:!!trackId && !trackId.startsWith('spotify:ad:'),canPrevious:!!trackId && !trackId.startsWith('spotify:ad:'),canPlay:true,canPause:true,canOpenUri:id==='com.spotify.client',canQueue:id==='com.spotify.client' && !!trackId,canSave:id==='com.spotify.client' && trackId.startsWith('spotify:track:')});
               } return JSON.stringify(result);
             }"#,
             &ids,
@@ -308,6 +308,36 @@ impl Platform for MacOs {
             &[player, kind, &value, &track],
         )?;
         Ok(())
+    }
+    fn queue(&mut self, player: &str, uri: &str) -> Result<()> {
+        if player != SPOTIFY {
+            return Err(err("Bu oynatıcıda sıraya ekleme desteklenmiyor"));
+        }
+        spotify_desktop::queue(uri)
+    }
+    fn liked(&mut self, player: &Player) -> Option<bool> {
+        if player.id != SPOTIFY {
+            return None;
+        }
+        spotify_desktop::liked(&player.track_id).ok()
+    }
+    fn set_liked(&mut self, player: &str, track_id: &str, liked: bool) -> Result<()> {
+        if player != SPOTIFY {
+            return Err(err("Bu oynatıcıda beğenme desteklenmiyor"));
+        }
+        spotify_desktop::set_liked(track_id, liked)
+    }
+    fn playlists(&mut self, player: &str, track_id: &str) -> Result<Vec<Playlist>> {
+        if player != SPOTIFY {
+            return Err(err("Bu oynatıcıda listeye kaydetme desteklenmiyor"));
+        }
+        spotify_desktop::playlists(track_id)
+    }
+    fn save(&mut self, player: &str, track_id: &str, playlist: &str) -> Result<()> {
+        if player != SPOTIFY {
+            return Err(err("Bu oynatıcıda listeye kaydetme desteklenmiyor"));
+        }
+        spotify_desktop::save(track_id, playlist)
     }
     fn media_key(&mut self) -> Result<()> {
         if !unsafe { mo_accessibility() } {

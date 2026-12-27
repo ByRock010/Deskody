@@ -4,26 +4,46 @@
 // Decodes a bounded artwork data URI off the main thread. Implemented in notch.m.
 CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
 
-// Search field, result kinds and results. The host owns the panel, its keyboard
+// Search field, result kinds and results. Without a query it lists the music the user
+// picked before and their favourites. It also lets the user choose the playlist a song is
+// saved to; the field then filters the playlists. The host owns the panel, its keyboard
 // focus and every command; this view only reports what the user asked for.
 @interface DeskodyNotchSearch : NSView <NSTextFieldDelegate>
 @property(copy) NSString *(^translate)(NSString *key);
 @property(copy) void (^onSearch)(NSUInteger request, NSString *kind, NSString *query);
-@property(copy) void (^onPlay)(NSString *url);
+// Each item is {kind, title, artist, url}, as search.rs returns it.
+@property(copy) void (^onPlay)(NSDictionary *item);
+// NO when another command is still running.
+@property(copy) BOOL (^onQueue)(NSDictionary *item);
+@property(copy) void (^onFavorite)(NSDictionary *item, BOOL favorite);
+@property(copy) void (^onClearRecents)(void);
+// Asks for the playlists of `song`, then saves it to one of them ({id, title}).
+@property(copy) void (^onPlaylists)(NSUInteger request);
+@property(copy) void (^onSave)(NSDictionary *playlist);
 @property(copy) void (^onClose)(void);
 @property(copy) void (^onResize)(void);
 // While inactive the view is transparent to the mouse, also during its fade.
 @property(nonatomic) BOOL active;
 // A chosen result is starting.
 @property(nonatomic) BOOL busy;
+// {recents, favorites}, newest first.
+@property(nonatomic, copy) NSDictionary *library;
+// The player can add music after its current track.
+@property(nonatomic) BOOL canQueue;
 @property(readonly) CGFloat desiredHeight;
 @property(readonly, strong) NSTextField *field;
 @property(readonly, strong) NSArray<NSButton *> *rows;
 @property(readonly, strong) NSArray<NSButton *> *kinds;
+@property(readonly, strong) NSArray<NSButton *> *lists;
+@property(readonly, strong) NSButton *clear;
 @property(readonly) NSInteger selected;
 @property(readonly) NSString *message;
 - (void)resetForSource:(NSString *)source;
-// {request, tracks} or {request, error}, and {request, urls, artwork} for each cover.
+// Chooses a playlist for a song instead of searching.
+- (void)resetForSource:(NSString *)source song:(NSString *)song;
+// {request, tracks}, {request, playlists} or {request, error}, and {request, urls, artwork} for each cover.
 - (void)receive:(NSDictionary *)payload;
 - (void)showError:(NSString *)error;
+// The reply to onQueue, onFavorite and onClearRecents.
+- (void)finishCommand:(NSString *)error;
 @end

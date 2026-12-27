@@ -15,10 +15,22 @@ static NSUInteger mediaCommands;
 static NSDictionary *lastSearch;
 static NSUInteger searches;
 static NSString *lastTarget;
+static NSDictionary *lastSave;
 static NSString *coverFixture(void);
 static void reply(NSDictionary *payload) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
     deskody_notch_search([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+}
+static NSDictionary *object(const char *payload) {
+    return [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:payload length:strlen(payload)] options:0 error:nil];
+}
+static NSMutableDictionary *earlier(NSString *kind, NSString *title, NSString *artist, NSUInteger index) {
+    return [@{@"kind":kind, @"title":title, @"artist":artist,
+        @"url":[NSString stringWithFormat:@"https://music.youtube.com/watch?v=earlier%lu", (unsigned long)index]} mutableCopy];
+}
+static BOOL reaches(NSView *button) {
+    NSView *hit = [notchHost.root hitTest:[button convertPoint:NSMakePoint(NSMidX(button.bounds), NSMidY(button.bounds)) toView:notchHost.root.superview]];
+    return hit == button || [hit isDescendantOf:button];
 }
 static void answerSearch(NSDictionary *search) {
     BOOL lists = [search[@"kind"] isEqual:@"playlist"];
@@ -46,8 +58,19 @@ static void action(const char *name, const char *payload, bool enabled) {
         answerSearch(lastSearch);
         return;
     }
+    if ([kind isEqual:@"playlists"]) {
+        NSDictionary *asked = object(payload);
+        check([asked[@"trackId"] isEqual:fixture[@"status"][@"player"][@"trackId"]] && [asked[@"playerId"] length], @"playlists are asked for the song on screen");
+        reply(@{@"request":@([asked[@"request"] unsignedIntegerValue] - 1), @"error":@"late answer"});
+        reply(@{@"request":asked[@"request"], @"playlists":@[@{@"id":@"PLdone", @"title":@"Road trip", @"saved":@YES},
+            @{@"id":@"PLstudy", @"title":@"Ders Çalış", @"saved":@NO}, @{@"id":@"PLrun", @"title":@"Running", @"saved":@NO}]});
+        return;
+    }
+    if ([kind isEqual:@"savePlaylist"]) lastSave = object(payload);
     if ([kind isEqual:@"playTarget"]) {
-        lastTarget = [NSString stringWithUTF8String:payload];
+        lastTarget = object(payload)[@"url"];
+        check([[object(payload).allKeys sortedArrayUsingSelector:@selector(compare:)] isEqual:@[@"artist", @"kind", @"title", @"url"]],
+            @"a chosen result carries exactly what is remembered about it");
         check(notchHost.searchView.busy, @"a chosen result shows progress until it starts");
     } else mediaCommands++;
     BOOL failed = failNext; failNext = NO;
@@ -59,6 +82,19 @@ static void action(const char *name, const char *payload, bool enabled) {
         }
         if ([kind isEqual:@"pause"]) fixture[@"status"][@"player"][@"playing"] = @NO;
         if ([kind isEqual:@"enabled"]) fixture[@"settings"][@"enabled"] = @(enabled);
+        if ([kind isEqual:@"like"]) {
+            check(CFGetTypeID((__bridge CFTypeRef)object(payload)[@"liked"]) == CFBooleanGetTypeID(), @"a like is sent as a JSON boolean, which Rust requires");
+            check([object(payload)[@"trackId"] isEqual:fixture[@"status"][@"player"][@"trackId"]], @"a like names the track on screen");
+            fixture[@"status"][@"player"][@"liked"] = object(payload)[@"liked"];
+        }
+        if ([kind isEqual:@"keep"]) {
+            fixture[@"status"][@"keep"][@"kept"] = @YES;
+            deskody_notch_kept("Visual Studio Code will now play: Deep Focus · Deskody");
+        }
+        if ([kind isEqual:@"undoKeep"]) fixture[@"status"][@"keep"][@"kept"] = @NO;
+        if ([kind isEqual:@"favorite"]) fixture[@"library"][@"favorites"] = enabled ? @[object(payload)] : @[];
+        if ([kind isEqual:@"clearRecents"]) fixture[@"library"][@"recents"] = @[];
+        if ([kind isEqual:@"queue"]) lastTarget = [NSString stringWithUTF8String:payload];
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60*NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_DEFAULT,0), ^{
         if (!failed) publish();
@@ -621,6 +657,164 @@ static void checkOverlayMembership(NSString *message) {
             break;
         }
         case 24: {
+            check(notchHost.like.hidden && notchHost.keep.hidden, @"a player that cannot like or restart music shows neither button");
+            fixture[@"searchSource"] = @"YouTube Music";
+            fixture[@"status"][@"player"][@"liked"] = @NO;
+            fixture[@"status"][@"player"][@"canQueue"] = @YES;
+            fixture[@"status"][@"manualOverride"] = @YES;
+            fixture[@"status"][@"keep"] = [@{@"kept":@NO, @"music":@{@"kind":@"playlist", @"title":@"Deep Focus", @"artist":@"Deskody", @"url":@"x"}} mutableCopy];
+            fixture[@"library"] = [@{@"favorites":@[], @"recents":@[earlier(@"playlist", @"Deep Focus", @"Deskody", 1),
+                earlier(@"video", @"Night Drive", @"Chromatic City", 2), earlier(@"track", @"Rainy Window", @"Low Tide", 3)]} mutableCopy];
+            fixture[@"settings"][@"enabled"] = @NO;
+            [notchHost applySnapshot:fixture];
+            check(notchHost.keep.hidden && !notchHost.like.hidden, @"the pin is hidden while flow control is off");
+            fixture[@"settings"][@"enabled"] = @YES;
+            [notchHost applySnapshot:fixture];
+            move(inside());
+            check(reaches(notchHost.like) && reaches(notchHost.keep) && reaches(notchHost.resume), @"like, keep and resume receive clicks");
+            check(NSMaxX(notchHost.next.frame) <= NSMinX(notchHost.resume.frame) && NSMaxX(notchHost.resume.frame) <= NSMinX(notchHost.keep.frame)
+                && NSMaxX(notchHost.like.frame) <= NSMinX(notchHost.previous.frame), @"the new buttons overlap no other control");
+            check([notchHost.keep.toolTip isEqual:@"Always play this in this app: Deep Focus"], @"keep names the music it would use");
+            capture(@"/tmp/deskody-notch-actions.png");
+            [notchHost.like performClick:nil];
+            break;
+        }
+        case 25: {
+            check([notchHost.like.toolTip isEqual:@"Remove like"] && !notchHost.localError, @"a like is shown once the player confirms it");
+            [notchHost.keep performClick:nil];
+            break;
+        }
+        case 26: {
+            [notchHost.undo mouseEntered:notchHost.panel.currentEvent];
+            NSRect undoTitle = [notchHost.undo.cell titleRectForBounds:notchHost.undo.bounds];
+            check(NSMinX(undoTitle) >= 0 && NSMaxX(undoTitle) <= NSWidth(notchHost.undo.bounds)
+                && fabs(NSMidX(undoTitle) - NSMidX(notchHost.undo.bounds)) <= 1.5
+                && NSMinX(notchHost.undo.frame) >= NSMaxX(notchHost.errorLabel.frame), @"undo keeps its text centred inside its button");
+            check(!notchHost.keep.enabled && !notchHost.undo.hidden && reaches(notchHost.undo)
+                && [notchHost.errorLabel.stringValue containsString:@"Visual Studio Code"], @"a kept rule says what it does and offers to undo it");
+            check(notchHost.openedRect.size.height == notchHost.notchSize.height + 210, @"the notice uses the error row");
+            capture(@"/tmp/deskody-notch-kept.png");
+            [notchHost.undo performClick:nil];
+            break;
+        }
+        case 27: {
+            check(notchHost.keep.enabled && notchHost.undo.hidden && !notchHost.errorLabel.stringValue.length
+                && notchHost.openedRect.size.height == notchHost.notchSize.height + 172, @"undo returns the compact player");
+            [notchHost.search performClick:nil];
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check(view.rows.count == 3 && !view.lists[0].hidden && view.lists[1].hidden && !view.clear.hidden && view.kinds[0].hidden,
+                @"an empty search lists the music picked before");
+            DeskodyNotchResult *row = (DeskodyNotchResult *)view.rows[0];
+            check(reaches(row.star) && reaches(row.queue) && ((DeskodyNotchResult *)view.rows[1]).star.hidden, @"only the current row shows its actions");
+            check(NSMaxX(row.labels[0].frame) <= NSMinX(row.star.frame) && NSMaxX(row.star.frame) <= NSMinX(row.queue.frame)
+                && NSMaxX(row.queue.frame) <= NSMaxX(row.bounds), @"row actions overlap neither text nor each other");
+            check(row.playShade.hidden, @"a selected row shows no play symbol without the pointer");
+            [row mouseMoved:[NSEvent new]];
+            check(!row.playShade.hidden && NSEqualRects(row.playShade.frame, row.cover.frame) && reaches(row), @"the pointer brings the play symbol over the cover");
+            [row.star performClick:nil];
+            break;
+        }
+        case 28: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check(((DeskodyNotchResult *)view.rows[0]).favorite && !view.lists[1].hidden && view.rows.count == 3, @"a favourite keeps its place and opens its list");
+            typeCommand(@selector(moveDown:));
+            lastTarget = nil;
+            // A real key event, so that the text system's own bindings are covered.
+            __block id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+                [NSEvent removeMonitor:monitor];
+                monitor = nil;
+                [(NSTextView *)notchHost.searchView.field.currentEditor interpretKeyEvents:@[event]];
+                return nil;
+            }];
+            [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagShift
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:notchHost.panel.windowNumber context:nil
+                characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36] atStart:NO];
+            break;
+        }
+        case 29: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check([lastTarget hasSuffix:@"earlier2"], @"Shift-Return adds the selected music to the queue");
+            check(notchHost.searching && !notchHost.busy && ((DeskodyNotchResult *)view.rows[1]).queued && !view.message.length,
+                @"queueing keeps the search open and marks the row");
+            capture(@"/tmp/deskody-notch-recents.png");
+            typeCommand(@selector(insertTab:));
+            check(view.rows.count == 1 && view.clear.hidden, @"Tab switches to favourites");
+            typeCommand(@selector(insertTab:));
+            [view.clear performClick:nil];
+            break;
+        }
+        case 30: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check(view.lists[0].hidden && !view.lists[1].hidden && view.rows.count == 1, @"favourites take over once recent music is cleared");
+            [notchHost endSearch];
+            NSMutableDictionary *player = fixture[@"status"][@"player"];
+            check(notchHost.save.hidden, @"a player that cannot save shows no save button");
+            player[@"canSave"] = @YES;
+            player[@"canSeek"] = @YES;
+            player[@"playing"] = @NO;
+            player[@"duration"] = @212;
+            player[@"position"] = @60;
+            [player removeObjectForKey:@"displayDuration"];
+            player[@"sampledAt"] = @(NSDate.date.timeIntervalSince1970);
+            [notchHost applySnapshot:fixture];
+            NSArray<NSButton *> *row = @[notchHost.like, notchHost.save, notchHost.previous, notchHost.back, notchHost.play,
+                notchHost.forward, notchHost.next, notchHost.resume, notchHost.keep];
+            for (NSUInteger i = 0; i < row.count; i++) check(reaches(row[i])
+                && (!i || NSMaxX(row[i - 1].frame) <= NSMinX(row[i].frame)), @"each control receives clicks and overlaps no other");
+            capture(@"/tmp/deskody-notch-actions.png");
+            [notchHost.forward performClick:nil];
+            // Pressed again while the first step is on its way.
+            check(notchHost.busy && notchHost.forward.enabled && !notchHost.play.enabled, @"further steps can be added while seeking");
+            [notchHost.forward performClick:nil];
+            [notchHost.forward performClick:nil];
+            check([notchHost.elapsed.stringValue isEqual:@"1:30"], @"every step shows at once");
+            break;
+        }
+        case 31: {
+            check(fabs([lastTransport[@"action"][@"position"] doubleValue] - 90) < .5 && !notchHost.busy
+                && [lastTransport[@"action"][@"trackId"] isEqual:fixture[@"status"][@"player"][@"trackId"]], @"collected steps end in one more seek");
+            fixture[@"status"][@"player"][@"position"] = @4;
+            fixture[@"status"][@"player"][@"sampledAt"] = @(NSDate.date.timeIntervalSince1970);
+            notchHost.pendingSeek = nil;
+            [notchHost applySnapshot:fixture];
+            [notchHost.back performClick:nil];
+            break;
+        }
+        case 32: {
+            check([lastTransport[@"action"][@"position"] doubleValue] == 0, @"going back stops at the start");
+            // Not performClick:, which runs the main queue and so delivers the answer first.
+            [notchHost savePressed:nil];
+            check(notchHost.searching && !notchHost.searchView.rows.count && notchHost.searchView.desiredHeight < 60, @"the playlist choice opens as a single field");
+            break;
+        }
+        case 33: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            DeskodyNotchResult *done = (DeskodyNotchResult *)view.rows[0];
+            check(view.rows.count == 3 && !view.message.length && view.lists[0].hidden && view.kinds[0].hidden, @"playlists replace the search lists, and late answers are dropped");
+            check(done.saved && !done.mark.hidden && view.selected == 1 && done.star.hidden && done.queue.hidden, @"a playlist that has the song is marked and not suggested");
+            capture(@"/tmp/deskody-notch-save.png");
+            [done performClick:nil];
+            check(!lastSave && view.message.length, @"a song is not added twice");
+            [notchHost.searchView.field.currentEditor insertText:@"calis"];
+            check(view.rows.count == 1 && searches == 2, @"typing filters the playlists without searching");
+            // The next song starts while the user is choosing.
+            fixture[@"status"][@"player"][@"trackId"] = @"next-song";
+            [notchHost applySnapshot:fixture];
+            typeCommand(@selector(insertNewline:));
+            break;
+        }
+        case 34: {
+            check([lastSave[@"playlist"] isEqual:@"PLstudy"] && ![lastSave[@"trackId"] isEqual:@"next-song"] && [lastSave count] == 3,
+                @"Return saves the song the user chose, also after the next one starts");
+            check(!notchHost.searching && notchHost.undo.hidden && [notchHost.errorLabel.stringValue isEqual:@"Saved to “Ders Çalış”"],
+                @"the player returns and says where the song went");
+            capture(@"/tmp/deskody-notch-saved.png");
+            [fixture removeObjectForKey:@"library"];
+            fixture[@"searchSource"] = NSNull.null;
+            [notchHost applySnapshot:fixture];
+            break;
+        }
+        case 35: {
             check(notchHost.cover.artwork.sublayers.count == 1, @"the expanded fade releases its outgoing layer");
             [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
             [notchHost applySnapshot:fixture];
@@ -633,7 +827,7 @@ static void checkOverlayMembership(NSString *message) {
             [notchHost applySnapshot:fixture];
             break;
         }
-        case 25: {
+        case 36: {
             check(!notchHost.overlaySpace, @"desktop-only notch uses AppKit Space membership");
             if (self.expected) {
                 check(!notchHost.panel.onActiveSpace && !notchHost.globalMonitor && !notchHost.compactTimer && !notchHost.progressTimer,
@@ -652,7 +846,7 @@ static void checkOverlayMembership(NSString *message) {
             }
             break;
         }
-        case 26: {
+        case 37: {
             if (self.expected) check([notchHost panelIsOnScreen] && notchHost.globalMonitor && notchHost.compactTimer,
                 @"fullscreen opt-in restores controls in place without changing focus");
             DeskodyNotchHost *host = notchHost;
@@ -660,7 +854,7 @@ static void checkOverlayMembership(NSString *message) {
             check(!host.globalMonitor && !host.localMonitor && !host.compactTimer && !host.progressTimer
                 && !host.panel.visible && !host.overlaySpace, @"teardown releases native resources");
             move(self.originalPointer);
-            check(mediaCommands == 5 && searches == 2, @"only explicit test controls produced media commands");
+            check(mediaCommands == 15 && searches == 2, @"only explicit test controls produced media commands");
             [self.timer invalidate]; [NSApp terminate:nil];
             break;
         }
@@ -671,6 +865,6 @@ static void checkOverlayMembership(NSString *message) {
 int main(int argc, const char **argv) { @autoreleasepool {
     [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     NotchTest *test = [NotchTest new]; if (argc>1) test.expected = atoi(argv[1]); NSApp.delegate = test;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 28*NSEC_PER_SEC),dispatch_get_main_queue(),^{ check(NO,@"notch test timed out"); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 36*NSEC_PER_SEC),dispatch_get_main_queue(),^{ check(NO,@"notch test timed out"); });
     [NSApp run]; return 0;
 } }

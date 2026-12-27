@@ -20,6 +20,11 @@ static NSArray<NSString *> *dnKindNamed(NSString *name) {
     for (NSArray *kind in dnKinds()) if ([kind[0] isEqual:name]) return kind;
     return dnKinds()[0];
 }
+// Finds "Çalış" when "calis" is typed. The Turkish dotless i has no accent to remove.
+static NSString *dnFolded(NSString *text) {
+    return [[text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch locale:nil]
+        stringByReplacingOccurrencesOfString:@"ı" withString:@"i"];
+}
 static NSColor *dnWhite(CGFloat alpha) { return [NSColor colorWithWhite:1 alpha:alpha]; }
 static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NSColor *color) {
     NSTextField *label = [NSTextField labelWithString:@""];
@@ -31,6 +36,14 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     return label;
 }
 
+@interface DeskodyNotchKind : NSButton
+@end
+@implementation DeskodyNotchKind
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (BOOL)acceptsFirstResponder { return NO; }
+- (BOOL)needsPanelToBecomeKey { return NO; }
+@end
+
 @interface DeskodyNotchResults : NSView
 @end
 @implementation DeskodyNotchResults
@@ -39,10 +52,24 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 
 @interface DeskodyNotchResult : NSButton
 @property(copy) NSString *url;
+@property(copy) NSDictionary *item;
 @property(strong) NSImageView *cover;
-@property(strong) NSImageView *playIcon;
+// Over the cover while the pointer is on the row.
+@property(strong) NSView *playShade;
+// At the right edge of a playlist to save to.
+@property(strong) NSImageView *mark;
+@property(strong) NSButton *star;
+@property(strong) NSButton *queue;
+@property(strong) NSArray<NSTextField *> *labels;
+@property(nonatomic) BOOL favorite;
+@property(nonatomic) BOOL queueable;
+@property(nonatomic) BOOL queued;
+// A playlist to save to has no extra actions, only a mark when it holds the song.
+@property(nonatomic) BOOL destination;
+@property(nonatomic) BOOL saved;
 @property(copy) void (^onHover)(void);
 @property(nonatomic) BOOL chosen;
+@property(nonatomic) BOOL pointed;
 @end
 @implementation DeskodyNotchResult
 - (instancetype)initWithFrame:(NSRect)frame track:(NSDictionary *)track label:(NSString *)label {
@@ -54,6 +81,9 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     _url = [dnSearchText(track[@"url"]) copy];
     NSString *title = dnSearchText(track[@"title"]), *artist = dnSearchText(track[@"artist"]);
     NSString *detail = !label.length ? artist : artist.length ? [NSString stringWithFormat:@"%@ · %@", label, artist] : label;
+    NSMutableDictionary *item = [NSMutableDictionary new];
+    for (NSString *key in @[@"kind", @"title", @"artist", @"url"]) item[key] = dnSearchText(track[key]);
+    _item = [item copy];
     CGFloat height = frame.size.height, text = 44, width = frame.size.width - text - 34;
 
     _cover = [[NSImageView alloc] initWithFrame:NSMakeRect(8, (height - 28) / 2, 28, 28)];
@@ -66,14 +96,39 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         accessibilityDescription:nil];
     [self addSubview:_cover];
     // NSButton is flipped: the title comes first.
-    dnSearchLabel(self, NSMakeRect(text, detail.length ? 2 : 9, width, 17),
-        [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium], NSColor.whiteColor).stringValue = title;
-    dnSearchLabel(self, NSMakeRect(text, 19, width, 14), [NSFont systemFontOfSize:10.5], dnWhite(.5)).stringValue = detail;
-    _playIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(frame.size.width - 27, (height - 14) / 2, 14, 14)];
-    _playIcon.image = [NSImage imageWithSystemSymbolName:@"play.fill" accessibilityDescription:nil];
-    _playIcon.contentTintColor = dnWhite(.85);
-    _playIcon.hidden = YES;
-    [self addSubview:_playIcon];
+    NSTextField *titleLabel = dnSearchLabel(self, NSMakeRect(text, detail.length ? 2 : 9, width, 17),
+        [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium], NSColor.whiteColor);
+    titleLabel.stringValue = title;
+    NSTextField *detailLabel = dnSearchLabel(self, NSMakeRect(text, 19, width, 14), [NSFont systemFontOfSize:10.5], dnWhite(.5));
+    detailLabel.stringValue = detail;
+    _labels = @[titleLabel, detailLabel];
+    _playShade = [[NSView alloc] initWithFrame:_cover.frame];
+    _playShade.wantsLayer = YES;
+    _playShade.layer.cornerRadius = _cover.layer.cornerRadius;
+    _playShade.layer.backgroundColor = [NSColor colorWithWhite:0 alpha:.6].CGColor;
+    _playShade.hidden = YES;
+    NSImageView *play = [[NSImageView alloc] initWithFrame:NSInsetRect(_playShade.bounds, 7, 7)];
+    play.image = [NSImage imageWithSystemSymbolName:@"play.fill" accessibilityDescription:nil];
+    play.contentTintColor = NSColor.whiteColor;
+    [_playShade addSubview:play];
+    [self addSubview:_playShade];
+    _mark = [[NSImageView alloc] initWithFrame:NSMakeRect(frame.size.width - 27, (height - 14) / 2, 14, 14)];
+    _mark.contentTintColor = dnWhite(.85);
+    _mark.hidden = YES;
+    [self addSubview:_mark];
+    NSMutableArray *accessories = [NSMutableArray new];
+    for (NSUInteger i = 0; i < 2; i++) {
+        DeskodyNotchKind *button = [[DeskodyNotchKind alloc] initWithFrame:NSMakeRect(frame.size.width - 33 - i * 27, (height - 26) / 2, 26, 26)];
+        button.bordered = NO;
+        button.title = @"";
+        button.imagePosition = NSImageOnly;
+        button.contentTintColor = dnWhite(.75);
+        button.hidden = YES;
+        [self addSubview:button];
+        [accessories addObject:button];
+    }
+    _queue = accessories[0];
+    _star = accessories[1];
     [self setAccessibilityLabel:detail.length ? [NSString stringWithFormat:@"%@, %@", title, detail] : title];
     self.toolTip = self.accessibilityLabel;
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
@@ -84,25 +139,44 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)acceptsFirstResponder { return NO; }
 - (BOOL)needsPanelToBecomeKey { return NO; }
-- (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
+- (NSView *)hitTest:(NSPoint)point {
+    NSView *hit = [super hitTest:point];
+    return !hit || [hit isKindOfClass:DeskodyNotchKind.class] ? hit : self;
+}
 // Movement only: rows also pass under a resting pointer while the arrow keys scroll.
-- (void)mouseMoved:(NSEvent *)event { if (self.onHover) self.onHover(); }
+- (void)mouseMoved:(NSEvent *)event { self.pointed = YES; if (self.onHover) self.onHover(); }
 - (void)mouseEntered:(NSEvent *)event {}
-- (void)mouseExited:(NSEvent *)event {}
+- (void)mouseExited:(NSEvent *)event { self.pointed = NO; }
 - (void)setChosen:(BOOL)chosen {
     _chosen = chosen;
     self.layer.backgroundColor = dnWhite(chosen ? .11 : 0).CGColor;
-    self.playIcon.hidden = !chosen;
     [self setAccessibilitySelected:chosen];
+    [self updateAccessories];
 }
-@end
-
-@interface DeskodyNotchKind : NSButton
-@end
-@implementation DeskodyNotchKind
-- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
-- (BOOL)acceptsFirstResponder { return NO; }
-- (BOOL)needsPanelToBecomeKey { return NO; }
+- (void)setPointed:(BOOL)pointed { _pointed = pointed; [self updateAccessories]; }
+- (void)setFavorite:(BOOL)favorite { _favorite = favorite; [self updateAccessories]; }
+- (void)setQueueable:(BOOL)queueable { _queueable = queueable; [self updateAccessories]; }
+- (void)setQueued:(BOOL)queued { _queued = queued; [self updateAccessories]; }
+// Extra actions appear on the current row only; a favourite keeps its star.
+- (void)updateAccessories {
+    if (self.destination) {
+        self.mark.hidden = !self.chosen && !self.saved;
+        self.mark.image = [NSImage imageWithSystemSymbolName:self.saved ? @"checkmark" : @"plus" accessibilityDescription:nil];
+        return;
+    }
+    // The arrow keys move on from the row under a resting pointer.
+    self.playShade.hidden = !self.pointed || !self.chosen;
+    self.star.image = [NSImage imageWithSystemSymbolName:self.favorite ? @"star.fill" : @"star" accessibilityDescription:nil];
+    self.queue.image = [NSImage imageWithSystemSymbolName:self.queued ? @"checkmark" : @"text.badge.plus" accessibilityDescription:nil];
+    self.star.hidden = !self.chosen && !self.favorite;
+    self.queue.hidden = !self.chosen || !self.queueable;
+    CGFloat right = self.chosen || self.favorite ? 65 : 12;
+    for (NSTextField *label in self.labels) {
+        NSRect frame = label.frame;
+        frame.size.width = self.bounds.size.width - frame.origin.x - right;
+        label.frame = frame;
+    }
+}
 @end
 
 @interface DeskodyNotchSearch ()
@@ -116,6 +190,12 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 @property(copy) NSString *query;
 @property(copy) NSString *source;
 @property(copy) NSString *kind;
+@property(copy) NSString *list;
+@property(strong) NSCache<NSString *, NSImage *> *recentCovers;
+@property(copy) NSString *queueing;
+// Set while choosing a playlist for this song; the playlists arrive later.
+@property(copy) NSString *song;
+@property(copy) NSArray<NSDictionary *> *playlists;
 @property NSUInteger request;
 @property BOOL searchable;
 @property BOOL pending;
@@ -132,6 +212,10 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     _rows = @[];
     _selected = -1;
     _covers = [NSMutableDictionary new];
+    _list = @"recents";
+    // Only while Deskody runs: the saved lists hold no covers.
+    _recentCovers = [NSCache new];
+    _recentCovers.countLimit = 60;
 
     _fieldBackground = [[DeskodyNotchResults alloc] initWithFrame:NSZeroRect];
     _fieldBackground.wantsLayer = YES;
@@ -173,6 +257,25 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         [kinds addObject:button];
     }
     _kinds = kinds;
+    NSMutableArray *lists = [NSMutableArray new];
+    for (NSString *name in @[@"recents", @"favorites", @"clear"]) {
+        DeskodyNotchKind *button = [[DeskodyNotchKind alloc] initWithFrame:NSZeroRect];
+        button.bordered = NO;
+        button.wantsLayer = YES;
+        button.layer.cornerRadius = 7;
+        button.identifier = name;
+        button.target = self;
+        button.hidden = YES;
+        BOOL clears = [name isEqual:@"clear"];
+        button.action = clears ? @selector(clearPressed:) : @selector(listPressed:);
+        [self addSubview:button];
+        if (clears) _clear = button;
+        else {
+            [button setAccessibilityRole:NSAccessibilityRadioButtonRole];
+            [lists addObject:button];
+        }
+    }
+    _lists = lists;
 
     _messageLabel = dnSearchLabel(self, NSZeroRect, [NSFont systemFontOfSize:11], dnWhite(.55));
     _messageLabel.lineBreakMode = NSLineBreakByWordWrapping;
@@ -191,8 +294,15 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 - (NSView *)hitTest:(NSPoint)point { return self.active ? [super hitTest:point] : nil; }
 - (NSString *)text:(NSString *)key { return self.translate ? self.translate(key) : key; }
 - (NSString *)message { return self.messageLabel.stringValue; }
-// An empty search stays a single field.
-- (CGFloat)kindsHeight { return self.searchable ? dnKindsHeight : 0; }
+- (NSArray *)itemsIn:(NSString *)list {
+    id items = self.library[list];
+    return [items isKindOfClass:NSArray.class] ? items : @[];
+}
+// Without a query and without earlier music, the search stays a single field.
+- (CGFloat)kindsHeight {
+    if (self.song) return 0;
+    return self.searchable || [self itemsIn:@"recents"].count || [self itemsIn:@"favorites"].count ? dnKindsHeight : 0;
+}
 
 - (CGFloat)resultsHeight {
     // Half a row stays visible below the fold as the cue to scroll.
@@ -215,12 +325,22 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     CGFloat y = dnFieldTop + dnFieldHeight, x = dnMargin;
     for (NSButton *button in self.kinds) {
         // Spotify's search returns no videos.
-        button.hidden = ![self kindsHeight] || ([button.identifier isEqual:@"video"] && [self.source isEqual:@"Spotify"]);
+        button.hidden = !self.searchable || ([button.identifier isEqual:@"video"] && [self.source isEqual:@"Spotify"]);
         if (button.hidden) continue;
         CGFloat size = ceil(button.attributedTitle.size.width) + 18;
         button.frame = NSMakeRect(x, y + 7, size, dnKindsHeight - 7);
         x += size + 2;
     }
+    for (NSButton *button in self.lists) {
+        button.hidden = self.song || self.searchable || ![self itemsIn:button.identifier].count;
+        if (button.hidden) continue;
+        CGFloat size = ceil(button.attributedTitle.size.width) + 18;
+        button.frame = NSMakeRect(x, y + 7, size, dnKindsHeight - 7);
+        x += size + 2;
+    }
+    self.clear.hidden = self.lists[0].hidden || ![self.list isEqual:@"recents"];
+    CGFloat clearSize = ceil(self.clear.attributedTitle.size.width) + 18;
+    self.clear.frame = NSMakeRect(dnMargin + width - clearSize, y + 7, clearSize, dnKindsHeight - 7);
     y += [self kindsHeight];
     self.messageLabel.hidden = !self.message.length;
     if (self.message.length) {
@@ -238,19 +358,26 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     [self layoutContents];
     if (self.onResize) self.onResize();
 }
+- (void)titleSwitch:(NSButton *)button title:(NSString *)title on:(BOOL)on {
+    button.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
+        NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName:dnWhite(on ? 1 : .5),
+    }];
+    button.layer.backgroundColor = dnWhite(on ? .14 : 0).CGColor;
+    [button setAccessibilityLabel:title];
+    if (button != self.clear) [button setAccessibilityValue:on ? @1 : @0];
+}
 - (void)updateKinds {
-    for (NSButton *button in self.kinds) {
-        BOOL on = [button.identifier isEqual:self.kind];
-        NSString *title = [self text:dnKindNamed(button.identifier)[1]];
-        button.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
-            NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
-            NSForegroundColorAttributeName:dnWhite(on ? 1 : .5),
-        }];
-        button.layer.backgroundColor = dnWhite(on ? .14 : 0).CGColor;
-        [button setAccessibilityLabel:title];
-        [button setAccessibilityValue:on ? @1 : @0];
-    }
-    NSString *placeholder = [[self text:@"{} içinde ara…"] stringByReplacingOccurrencesOfString:@"{}" withString:self.source ?: @""];
+    for (NSButton *button in self.kinds)
+        [self titleSwitch:button title:[self text:dnKindNamed(button.identifier)[1]] on:[button.identifier isEqual:self.kind]];
+    for (NSButton *button in self.lists)
+        [self titleSwitch:button title:[self text:[button.identifier isEqual:@"recents"] ? @"Son çalınanlar" : @"Favoriler"]
+            on:[button.identifier isEqual:self.list]];
+    [self titleSwitch:self.clear title:[self text:@"Temizle"] on:NO];
+    self.clear.toolTip = [self text:@"Son çalınanları temizle"];
+    [self.clear setAccessibilityLabel:self.clear.toolTip];
+    NSString *placeholder = [[self text:self.song ? @"“{}” için liste seç…" : @"{} içinde ara…"]
+        stringByReplacingOccurrencesOfString:@"{}" withString:self.song ?: self.source ?: @""];
     self.field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:placeholder attributes:@{
         NSFontAttributeName:self.field.font, NSForegroundColorAttributeName:dnWhite(.4),
     }];
@@ -278,12 +405,100 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         [self updateProgress];
     }
 }
-- (void)resetForSource:(NSString *)source {
+- (void)resetForSource:(NSString *)source { [self resetForSource:source song:nil]; }
+- (void)resetForSource:(NSString *)source song:(NSString *)song {
     self.source = source;
+    self.song = song;
+    self.playlists = nil;
     self.kind = @"all";
     self.field.stringValue = @"";
+    self.queueing = nil;
+    self.list = [self itemsIn:@"recents"].count || ![self itemsIn:@"favorites"].count ? @"recents" : @"favorites";
     [self updateKinds];
     [self searchNow:NO];
+    if (!song) return;
+    self.request++;
+    self.pending = YES;
+    [self updateProgress];
+    if (self.onPlaylists) self.onPlaylists(self.request);
+}
+// The playlists whose name contains the text of the field.
+- (void)filterPlaylists {
+    NSString *filter = dnFolded([self.field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
+    NSMutableArray *items = [NSMutableArray new];
+    NSMutableSet *saved = [NSMutableSet new];
+    for (NSDictionary *playlist in self.playlists) {
+        if (![playlist isKindOfClass:NSDictionary.class]) continue;
+        NSString *title = dnSearchText(playlist[@"title"]), *identifier = dnSearchText(playlist[@"id"]);
+        if (filter.length && ![dnFolded(title) containsString:filter]) continue;
+        BOOL holds = [playlist[@"saved"] isEqual:@YES];
+        if (holds) [saved addObject:identifier];
+        [items addObject:@{@"kind":@"playlist", @"title":title, @"url":identifier,
+            @"artist":holds ? [self text:@"Şarkı bu listede"] : @""}];
+    }
+    self.failed = self.searchable = NO;
+    [self showTracks:items];
+    for (DeskodyNotchResult *row in self.rows) row.saved = [saved containsObject:row.url];
+    // Start at the first playlist that does not have the song yet.
+    for (NSUInteger i = 0; i < self.rows.count; i++) if (!((DeskodyNotchResult *)self.rows[i]).saved) {
+        [self selectRow:(NSInteger)i scroll:NO];
+        break;
+    }
+    self.messageLabel.textColor = dnWhite(.55);
+    self.messageLabel.stringValue = self.rows.count || !self.playlists ? @""
+        : self.playlists.count ? [self text:@"Bu adla bir listen yok."]
+        : [[self text:@"{} hesabında şarkı ekleyebileceğin bir liste yok."] stringByReplacingOccurrencesOfString:@"{}" withString:self.source ?: @""];
+    [self changed];
+}
+- (void)setLibrary:(NSDictionary *)library {
+    library = [library isKindOfClass:NSDictionary.class] ? library : @{};
+    if ([library isEqual:_library]) return;
+    _library = [library copy];
+    if (!self.source || self.song) return;
+    if (self.searchable) [self updateRows];
+    else {
+        // The other list takes over when this one was just emptied.
+        NSString *other = [self.list isEqual:@"recents"] ? @"favorites" : @"recents";
+        if (![self itemsIn:self.list].count && [self itemsIn:other].count) self.list = other;
+        [self updateKinds];
+        [self showList];
+    }
+}
+- (void)setCanQueue:(BOOL)canQueue {
+    if (_canQueue == canQueue) return;
+    _canQueue = canQueue;
+    [self updateRows];
+}
+- (void)updateRows {
+    NSSet *favorites = [NSSet setWithArray:[[self itemsIn:@"favorites"] valueForKey:@"url"] ?: @[]];
+    if (self.song) return;
+    for (DeskodyNotchResult *row in self.rows) {
+        row.favorite = [favorites containsObject:row.url];
+        // Spotify only queues single songs.
+        row.queueable = self.canQueue && (![self.source isEqual:@"Spotify"] || [row.item[@"kind"] isEqual:@"track"]);
+        row.star.toolTip = [self text:row.favorite ? @"Favorilerden çıkar" : @"Favorilere ekle"];
+        row.queue.toolTip = [[self text:@"Sıraya ekle"] stringByAppendingString:@" (⇧↩)"];
+        [row.star setAccessibilityLabel:row.star.toolTip];
+        [row.queue setAccessibilityLabel:[self text:@"Sıraya ekle"]];
+        NSMutableArray *actions = [NSMutableArray new];
+        __weak DeskodyNotchSearch *weakSelf = self;
+        __weak DeskodyNotchResult *weakRow = row;
+        if (row.queueable) [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:row.queue.accessibilityLabel
+            handler:^BOOL { [weakSelf queueRow:weakRow]; return YES; }]];
+        [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:row.star.toolTip
+            handler:^BOOL { [weakSelf starPressed:weakRow.star]; return YES; }]];
+        row.accessibilityCustomActions = actions;
+    }
+}
+// The music picked before, in place of results.
+- (void)showList {
+    self.messageLabel.stringValue = @"";
+    CGPoint scrolled = self.scroll.contentView.bounds.origin;
+    NSInteger selected = self.selected;
+    [self showTracks:[self itemsIn:self.list]];
+    if (selected > 0 && selected < (NSInteger)self.rows.count) [self selectRow:selected scroll:NO];
+    [self changed];
+    [self.scroll.documentView scrollPoint:scrolled];
 }
 
 - (void)selectRow:(NSInteger)index scroll:(BOOL)scroll {
@@ -303,24 +518,29 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         DeskodyNotchResult *row = [[DeskodyNotchResult alloc]
             initWithFrame:NSMakeRect(0, index * dnRowHeight, width, dnRowHeight) track:track
             // Only a mixed list needs to say what each result is.
-            label:[self.kind isEqual:@"all"] ? [self text:dnKindNamed(track[@"kind"])[2]] : @""];
+            label:self.song ? @"" : !self.searchable || [self.kind isEqual:@"all"] ? [self text:dnKindNamed(track[@"kind"])[2]] : @""];
+        row.destination = self.song != nil;
         row.target = self;
         row.action = @selector(rowPressed:);
         row.onHover = ^{
             if (weakSelf.selected != index) [weakSelf selectRow:index scroll:NO];
         };
+        row.star.target = row.queue.target = self;
+        row.star.action = @selector(starPressed:);
+        row.queue.action = @selector(queuePressed:);
         [document addSubview:row];
         [rows addObject:row];
     }
     _rows = rows;
     [document setFrameSize:NSMakeSize(width, rows.count * dnRowHeight)];
     [document scrollPoint:NSZeroPoint];
+    [self updateRows];
     [self selectRow:rows.count ? 0 : -1 scroll:NO];
     [self applyCovers];
 }
 - (void)applyCovers {
     for (DeskodyNotchResult *row in self.rows) {
-        NSImage *image = self.covers[row.url];
+        NSImage *image = self.covers[row.url] ?: [self.recentCovers objectForKey:row.url];
         if (!image || row.cover.image == image) continue;
         row.cover.imageScaling = NSImageScaleProportionallyUpOrDown;
         row.cover.image = image;
@@ -329,6 +549,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 
 // Starts a new request for the field's text, or clears the results when it is too short.
 - (void)searchNow:(BOOL)now {
+    if (self.song) { [self filterPlaylists]; return; }
     [self.delay invalidate];
     self.delay = nil;
     self.request++;
@@ -344,7 +565,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.messageLabel.stringValue = @"";
     if (!self.pending) {
         [self.covers removeAllObjects];
-        [self showTracks:@[]];
+        [self showTracks:[self itemsIn:self.list]];
     }
     [self updateProgress];
     // Earlier results stay, dimmed, until the next ones arrive: no resizing per keystroke.
@@ -371,6 +592,12 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.pending = NO;
     [self updateProgress];
     NSString *error = dnSearchText(payload[@"error"]);
+    if (self.song) {
+        if (error.length) { [self showError:error]; return; }
+        self.playlists = [payload[@"playlists"] isKindOfClass:NSArray.class] ? payload[@"playlists"] : @[];
+        [self filterPlaylists];
+        return;
+    }
     NSArray *tracks = [payload[@"tracks"] isKindOfClass:NSArray.class] ? payload[@"tracks"] : @[];
     [self showTracks:error.length ? @[] : tracks];
     if (error.length) { [self showError:error]; self.failed = YES; return; }
@@ -397,7 +624,10 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
             DeskodyNotchSearch *view = weakSelf;
             if (view.request != request) return;
             // Covers can overtake their results.
-            for (id url in urls) if ([url isKindOfClass:NSString.class]) view.covers[url] = image;
+            for (id url in urls) if ([url isKindOfClass:NSString.class]) {
+                view.covers[url] = image;
+                [view.recentCovers setObject:image forKey:url];
+            }
             if (!view.pending) [view applyCovers];
         });
     });
@@ -414,7 +644,42 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 - (void)rowPressed:(DeskodyNotchResult *)row {
     if (self.busy || !self.onPlay) return;
     [self selectRow:(NSInteger)[self.rows indexOfObject:row] scroll:NO];
-    self.onPlay(row.url);
+    if (self.song) {
+        if (row.saved) [self showError:[self text:@"Bu şarkı zaten bu listede."]];
+        else if (self.onSave) self.onSave(@{@"id":row.url, @"title":row.item[@"title"]});
+        return;
+    }
+    self.onPlay(row.item);
+}
+- (void)queueRow:(DeskodyNotchResult *)row {
+    if (self.busy || self.queueing || !row.queueable || !self.onQueue) return;
+    if (!self.onQueue(row.item)) return;
+    self.queueing = row.url;
+    row.queue.alphaValue = .4;
+}
+- (void)queuePressed:(NSButton *)button { [self queueRow:(DeskodyNotchResult *)button.superview]; }
+- (void)starPressed:(NSButton *)button {
+    DeskodyNotchResult *row = (DeskodyNotchResult *)button.superview;
+    if (!self.busy && !self.queueing && row && self.onFavorite) self.onFavorite(row.item, !row.favorite);
+}
+- (void)clearPressed:(NSButton *)button { if (!self.busy && !self.queueing && self.onClearRecents) self.onClearRecents(); }
+- (void)listPressed:(NSButton *)button { [self chooseList:button.identifier]; }
+- (void)chooseList:(NSString *)list {
+    if ([list isEqual:self.list]) return;
+    self.list = list;
+    [self updateKinds];
+    [self showList];
+}
+- (void)finishCommand:(NSString *)error {
+    NSString *url = self.queueing;
+    self.queueing = nil;
+    for (DeskodyNotchResult *row in self.rows) {
+        row.queue.alphaValue = 1;
+        if (url && [row.url isEqual:url]) row.queued = !error;
+    }
+    if (error) [self showError:error];
+    else if (url) NSAccessibilityPostNotificationWithUserInfo(self.window ?: self, NSAccessibilityAnnouncementRequestedNotification,
+        @{NSAccessibilityAnnouncementKey: [self text:@"Sıraya eklendi"], NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
 }
 - (void)chooseKind:(NSString *)kind {
     if ([kind isEqual:self.kind]) return;
@@ -428,15 +693,23 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     NSInteger count = (NSInteger)self.rows.count;
     if (command == @selector(moveDown:) || command == @selector(moveUp:)) {
         if (count) [self selectRow:(self.selected + (command == @selector(moveDown:) ? 1 : count - 1)) % count scroll:YES];
+    } else if (command == @selector(insertNewlineIgnoringFieldEditor:)
+        || (command == @selector(insertNewline:) && NSApp.currentEvent.type == NSEventTypeKeyDown
+            && NSApp.currentEvent.modifierFlags & NSEventModifierFlagShift)) {
+        // Shift or Option with Return adds the result after the current track.
+        if (!self.delay && !self.failed && !self.pending && self.selected >= 0)
+            [self queueRow:(DeskodyNotchResult *)self.rows[(NSUInteger)self.selected]];
     } else if (command == @selector(insertNewline:)) {
         // Never start a result that belongs to an earlier query.
-        if (self.delay || self.failed) [self searchNow:YES];
+        if (!self.song && (self.delay || self.failed)) [self searchNow:YES];
         else if (!self.pending && self.selected >= 0) [self rowPressed:(DeskodyNotchResult *)self.rows[(NSUInteger)self.selected]];
     } else if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
         NSMutableArray *names = [NSMutableArray new];
-        for (NSButton *button in self.kinds) if (!button.hidden) [names addObject:button.identifier];
+        for (NSButton *button in self.searchable ? self.kinds : self.lists) if (!button.hidden) [names addObject:button.identifier];
         NSUInteger step = command == @selector(insertTab:) ? 1 : names.count - 1;
-        if (names.count) [self chooseKind:names[([names indexOfObject:self.kind] + step) % names.count]];
+        if (!names.count) return YES;
+        NSString *next = names[([names indexOfObject:self.searchable ? self.kind : self.list] + step) % names.count];
+        if (self.searchable) [self chooseKind:next]; else [self chooseList:next];
     } else if (command == @selector(cancelOperation:)) {
         if (self.field.stringValue.length) { self.field.stringValue = @""; [self searchNow:NO]; }
         else if (self.onClose) self.onClose();

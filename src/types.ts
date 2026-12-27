@@ -103,6 +103,17 @@ export interface Player {
   canSeek?: boolean;
   canNext?: boolean;
   canPrevious?: boolean;
+  canQueue?: boolean;
+  canSave?: boolean;
+  /** Absent when the player cannot tell. */
+  liked?: boolean;
+}
+/** Something the user can start again; mirrors `MusicItem` in model.rs. */
+export interface MusicItem {
+  kind: "all" | "track" | "video" | "album" | "playlist";
+  title: string;
+  artist: string;
+  url: string;
 }
 export interface Permissions {
   accessibility: boolean;
@@ -129,6 +140,8 @@ export interface Status {
   mediaInterrupted?: boolean;
   bridgeConnected: boolean;
   activity: ActivityEntry[];
+  /** What "always play this here" in the notch would save. */
+  keep?: { music: MusicItem; kept: boolean };
 }
 export interface Snapshot {
   settings: Settings;

@@ -8,6 +8,7 @@ let listening = false;
 let handling = null;
 let acknowledged = null;
 let commandError = null;
+let commandResult = null;
 let cachedToken = "";
 let lastMusicTab = null;
 let executing = null;
@@ -143,7 +144,7 @@ async function handleCommand(command, music, musicState) {
       startOpen(music, command, musicState || {});
       return;
     }
-    commandError = null;
+    commandError = commandResult = null;
     try {
       if (!music) throw new Error("YouTube Music sekmesi bulunamadı");
       const result = await api.tabs.sendMessage(music.id, {
@@ -152,6 +153,14 @@ async function handleCommand(command, music, musicState) {
       });
       if (!result?.ok)
         throw new Error(result?.error || "Oynatıcı komutu onaylamadı");
+      if (Array.isArray(result.playlists)) {
+        const answer = { playlists: result.playlists };
+        commandResult = answer;
+        // Needed once: do not repeat it in every later report.
+        setTimeout(() => {
+          if (commandResult === answer) commandResult = null;
+        }, 3000);
+      }
     } catch (error) {
       commandError = String(error.message || error).slice(0, 1000);
     }
@@ -212,6 +221,7 @@ async function report() {
     // must never acknowledge the newer command. Its completion queues a fresh report.
     const reportAck = acknowledged;
     const reportError = commandError;
+    const reportResult = commandResult;
     const tabs = await api.tabs.query({});
     const window = await api.windows.getLastFocused();
     // Never send incognito context. No history, query strings or page content leave the browser.
@@ -265,6 +275,8 @@ async function report() {
         ...(richMediaSupported ? { music: musicState.media || null } : {}),
         acknowledged: reportAck,
         commandError: reportError,
+        // Older Deskody versions never ask for one and would refuse the field.
+        ...(reportResult ? { commandResult: reportResult } : {}),
       }),
     });
     if (!response.ok)
