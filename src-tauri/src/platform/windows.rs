@@ -242,6 +242,9 @@ impl Platform for Windows {
                 };
             result.push(Player {
                 display_duration: None,
+                can_queue: false,
+                can_save: false,
+                liked: None,
                 name: id.clone(),
                 id,
                 playing: Some(info.PlaybackStatus().map_err(native)? == Playback::Playing),

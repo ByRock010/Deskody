@@ -243,6 +243,9 @@ impl Platform for Linux {
             .map_err(native)?;
             result.push(Player {
                 display_duration: None,
+                can_queue: false,
+                can_save: false,
+                liked: None,
                 name: root.get_property("Identity").unwrap_or_else(|_| id.clone()),
                 playing: Some(state == "Playing"),
                 volume: proxy

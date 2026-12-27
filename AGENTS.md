@@ -149,7 +149,7 @@ Use `CARGO_NET_OFFLINE=true` only when dependencies are already cached. If brows
 | Music search | Rust search/config tests, `tests/app.spec.ts`; the notch suite for its search. Optional read-only live checks via `npm run test:rust -- search::tests::live_ -- --ignored` need network access and a signed-in running Spotify on macOS. |
 | Notch queue, likes, playlists, skips, lists and pin | Rust tests (`library`, `keep`, `runtime`, `spotify_desktop`), `browser-extension/music-page.test.js`, the notch suite. The notch suite needs an unlocked screen: a locked Mac gives no window the keyboard. Do not run queue, library or playlist-changing commands against someone's real account without asking. |
 | macOS Spotify | Rust Spotify tests; `python3 scripts/test-native-spotify.py` |
-| OS adapters/build config | Full desktop Clippy/build for affected OS; cross-checks are useful but do not prove runtime behavior |
+| OS adapters/build config | Full desktop Clippy/build for affected OS; cross-checks are useful but do not prove runtime behavior. A macOS build does not compile `platform/windows.rs` or `platform/linux.rs`: after changing `Player` or `Platform`, run Clippy with `--target` for both (see [docs/WINDOWS-BUILD.md](docs/WINDOWS-BUILD.md) for the Windows environment). |
 
 Playwright starts Vite automatically. A focused run is `npm run test:e2e -- tests/language.spec.ts`.
 Native menu/notch tests need a logged-in macOS GUI session and briefly create fullscreen fixtures; run them sequentially.
