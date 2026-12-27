@@ -24,6 +24,7 @@ static void answerSearch(NSDictionary *search) {
     BOOL lists = [search[@"kind"] isEqual:@"playlist"];
     NSMutableArray *tracks = [NSMutableArray new];
     for (NSUInteger i = 0; i < (lists ? 3 : 8); i++) [tracks addObject:@{
+        @"kind":lists ? @"playlist" : @[@"video", @"track", @"album", @"playlist"][i % 4],
         @"title":[NSString stringWithFormat:lists ? @"Night playlist %lu" : @"Night Drive %lu", (unsigned long)i + 1],
         @"artist":lists ? @"Deskody" : @"Chromatic City",
         @"url":[NSString stringWithFormat:@"https://music.youtube.com/%@=%lu", lists ? @"playlist?list" : @"watch?v", (unsigned long)i]}];
@@ -544,29 +545,33 @@ static void checkOverlayMembership(NSString *message) {
         }
         case 20: {
             DeskodyNotchSearch *view = notchHost.searchView;
-            check(searches == 1 && [lastSearch[@"query"] isEqual:@"night"] && [lastSearch[@"kind"] isEqual:@"track"],
+            check(searches == 1 && [lastSearch[@"query"] isEqual:@"night"] && [lastSearch[@"kind"] isEqual:@"all"],
                 @"typing sends one delayed request with the whole query");
             check(notchHost.expanded && notchHost.searching, @"a pointer outside the panel does not interrupt typing");
             check(view.rows.count == 8 && view.selected == 0 && [((DeskodyNotchResult *)view.rows[0]).cover.image isEqual:((DeskodyNotchResult *)view.rows[1]).cover.image],
                 @"results show covers that arrived before them");
             check(NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height,
                 @"a full result list fits the fixed canvas");
+            check([view.rows[0].accessibilityLabel isEqual:@"Night Drive 1, Video · Chromatic City"]
+                && [view.rows[2].accessibilityLabel containsString:@"Album · "], @"a mixed list names the kind of each result");
+            for (NSUInteger i = 0; i < view.kinds.count; i++) check(!view.kinds[i].hidden && NSMaxX(view.kinds[i].frame) <= NSMaxX(view.bounds) - 20
+                && (!i || NSMinX(view.kinds[i].frame) >= NSMaxX(view.kinds[i-1].frame)), @"every kind fits below the field");
             typeCommand(@selector(moveUp:));
-            check(view.selected == 7 && NSMinY(view.rows[7].visibleRect) == 0 && view.rows[7].visibleRect.size.height == 40,
+            check(view.selected == 7 && NSMinY(view.rows[7].visibleRect) == 0 && view.rows[7].visibleRect.size.height == 36,
                 @"arrow keys wrap around and scroll to the selected result");
             typeCommand(@selector(moveDown:));
             check(view.selected == 0, @"arrow keys return to the first result");
             capture(@"/tmp/deskody-notch-search.png");
             move(inside());
             answerSearch(@{@"request":@1, @"kind":@"playlist"});
-            typeCommand(@selector(insertTab:));
+            typeCommand(@selector(insertBacktab:));
             check(searches == 2 && [lastSearch[@"kind"] isEqual:@"playlist"] && [lastSearch[@"query"] isEqual:@"night"],
-                @"Tab repeats the query for playlists at once");
+                @"Shift-Tab repeats the query for the last kind at once");
             break;
         }
         case 21: {
             DeskodyNotchSearch *view = notchHost.searchView;
-            check(view.rows.count == 3 && [view.rows[0].accessibilityLabel isEqual:@"Night playlist 1, Deskody"], @"playlists replace songs");
+            check(view.rows.count == 3 && [view.rows[0].accessibilityLabel isEqual:@"Night playlist 1, Deskody"], @"playlists replace the mixed list and need no kind");
             capture(@"/tmp/deskody-notch-playlists.png");
             answerSearch(@{@"request":@1, @"kind":@"track"});
             NSView *hit = [notchHost.root hitTest:[view.rows[1] convertPoint:NSMakePoint(80,20) toView:notchHost.root.superview]];
@@ -595,7 +600,8 @@ static void checkOverlayMembership(NSString *message) {
                 @"a started result returns to the player");
             check(!notchHost.panel.keyWindow && !notchHost.panel.canBecomeKeyWindow && !NSApp.active, @"closing search hands the keyboard back");
             [notchHost.search performClick:nil];
-            check(!notchHost.searchView.field.stringValue.length && !notchHost.searchView.rows.count, @"search reopens empty");
+            check(!notchHost.searchView.field.stringValue.length && !notchHost.searchView.rows.count
+                && notchHost.searchView.kinds[0].hidden, @"search reopens empty, without the kinds");
             [notchHost.searchView.field.currentEditor insertText:@"x"];
             typeCommand(@selector(cancelOperation:));
             check(notchHost.searching && !notchHost.searchView.field.stringValue.length, @"Escape clears the query first");
@@ -606,6 +612,9 @@ static void checkOverlayMembership(NSString *message) {
             check(!notchHost.searching && !notchHost.panel.keyWindow, @"collapsing releases the keyboard");
             [notchHost setExpanded:YES animated:NO];
             [notchHost beginSearch];
+            [notchHost.searchView resetForSource:@"Spotify"];
+            [notchHost.searchView.field.currentEditor insertText:@"night"];
+            check(notchHost.searchView.kinds[2].hidden && !notchHost.searchView.kinds[3].hidden, @"Spotify offers no videos");
             fixture[@"searchSource"] = NSNull.null;
             [notchHost applySnapshot:fixture];
             check(!notchHost.searching && notchHost.search.hidden && searches == 2, @"a player without a catalogue offers no search");

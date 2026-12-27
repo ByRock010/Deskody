@@ -1,3 +1,23 @@
+# Mixed music search — 2026-12-27
+
+- Live, read-only searches passed for Spotify and YouTube Music in every kind. "lattice
+  spider dance" returns Lattice's video, as on YouTube Music's own page. Spotify returned no
+  video type.
+- On music.youtube.com, the in-page navigation used by the extension opened two albums by
+  their `OLAK5uy_` playlist, and the page contained the first-song link the extension follows.
+- An empty YouTube Music answer nests its message one level deeper than the parser expected,
+  which reported an unreadable response. It now reports no results.
+- The native notch suite passed on a desktop Space and over an external fullscreen app, with
+  new checks for the kinds, their labels and Spotify. Rust tests, Clippy for macOS, Vitest and
+  the app, tray, language and introduction Playwright tests passed.
+- An isolated debug copy of the app, with its own identity and settings, ran the same query
+  from its real notch: twelve songs, videos and playlists appeared with covers, Lattice's video
+  first. Its album search reported no results.
+- Not tested: starting a result in a real Spotify or YouTube Music session, and mixed search
+  through the Spotify Web API.
+
+---
+
 # Music search in the notch — 2026-12-27
 
 - The native notch suite passed on a desktop Space and over an external fullscreen app.

@@ -291,6 +291,7 @@ test("Spotify search ignores late results and saves just the selected track and 
     const second = "https://open.spotify.com/track/abcdefghijklmnopqrstuv";
     api.searchTracks = async (
       source: string,
+      kind: string,
       query: string,
       onCover: (event: SearchCover) => void,
     ) => {
@@ -303,7 +304,9 @@ test("Spotify search ignores late results and saves just the selected track and 
                 urls: [second],
                 artwork: "data:image/png;base64,invalid",
               });
-              resolve([{ title: "Old", artist: "Old", url: "old" }]);
+              resolve([
+                { kind: "track", title: "Old", artist: "Old", url: "old" },
+              ]);
             },
           });
         });
@@ -315,11 +318,13 @@ test("Spotify search ignores late results and saves just the selected track and 
       });
       return [
         {
+          kind: "track",
           title: "Midnight",
           artist: "City Lights",
           url: first,
         },
         {
+          kind: "album",
           title: "Midnight (Live)",
           artist: "Ayarlar",
           url: second,
@@ -334,7 +339,7 @@ test("Spotify search ignores late results and saves just the selected track and 
   await open();
   const dialog = page.getByRole("dialog");
   const search = dialog.getByRole("combobox", {
-    name: "Şarkı veya sanatçı ara",
+    name: "Şarkı, albüm veya liste ara",
   });
   const link = dialog.getByLabel("Müzik bağlantısı");
   await expect(link).toBeHidden();
@@ -357,6 +362,14 @@ test("Spotify search ignores late results and saves just the selected track and 
   expect(await rows.first().evaluate((el) => el.clientHeight)).toBe(
     initialHeight,
   );
+  await expect(rows.last()).toContainText("Albüm · Ayarlar");
+  const kinds = dialog.getByRole("group", { name: "Sonuç türü" });
+  await expect(kinds.getByRole("button")).toHaveText([
+    "Tümü",
+    "Şarkılar",
+    "Albümler",
+    "Listeler",
+  ]);
   await search.press("ArrowDown");
   await search.press("ArrowDown");
   await expect(
@@ -403,6 +416,7 @@ test("YouTube Music search uses the selected service, supports retry and manual 
     let retry = false;
     api.searchTracks = async (
       source: string,
+      kind: string,
       query: string,
       onCover: (event: SearchCover) => void,
     ) => {
@@ -418,6 +432,7 @@ test("YouTube Music search uses the selected service, supports retry and manual 
       });
       return [
         {
+          kind: kind === "all" ? "video" : kind,
           title: "Bir Şarkı",
           artist: "Bir Sanatçı",
           url: "https://music.youtube.com/watch?v=abcdefghijk",
@@ -435,11 +450,11 @@ test("YouTube Music search uses the selected service, supports retry and manual 
   await page.getByRole("button", { name: /^My rules/ }).click();
   await page.getByRole("button", { name: "Edit Ders çalışma" }).click();
   const dialog = page.getByRole("dialog");
-  const search = dialog.getByLabel("Search for a song or artist");
+  const search = dialog.getByLabel("Search for a song, album or playlist");
   const link = dialog.getByLabel("Music link");
   const original = "https://music.youtube.com/watch?v=ZYXWVUTSRQP";
   await search.fill("empty");
-  await expect(dialog.getByRole("status")).toContainText("No songs found");
+  await expect(dialog.getByRole("status")).toContainText("No results found");
   await expect(link).toBeHidden();
   await dialog.getByText("Paste a link", { exact: true }).click();
   await link.fill(original);
@@ -448,6 +463,11 @@ test("YouTube Music search uses the selected service, supports retry and manual 
   await expect(link).toHaveValue(original);
   await dialog.getByRole("button", { name: "Try again" }).click();
   const song = dialog.getByRole("option", { name: /Bir Şarkı/ });
+  await expect(song).toContainText("Video · Bir Sanatçı");
+  const videos = dialog.getByRole("button", { name: "Videos" });
+  await videos.click();
+  await expect(videos).toHaveAttribute("aria-pressed", "true");
+  await expect(song).toContainText(/^Bir ŞarkıBir Sanatçı$/);
   await expect(song.locator("img")).toHaveJSProperty("hidden", true);
   await expect(song.locator("svg")).toBeVisible();
   await song.click();

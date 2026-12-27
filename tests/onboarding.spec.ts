@@ -119,6 +119,7 @@ async function firstLaunch(page: Page, platform = "macOS") {
           if (cmd === "search_tracks")
             return [
               {
+                kind: "track",
                 title: "Güzel Bir Gün",
                 artist: "Teoman",
                 url: "https://open.spotify.com/track/4LhgwcTWwJQc6DFTkLXVEc",
@@ -229,7 +230,7 @@ test("a first installation goes from the demo to a working rule and never sees i
   );
   await shot(page, "3-app");
   await page.getByRole("button", { name: "Claude" }).click();
-  await page.getByLabel("Şarkı veya sanatçı ara").fill("teoman");
+  await page.getByLabel("Şarkı, albüm veya liste ara").fill("teoman");
   await expect(page.getByRole("option")).toBeVisible();
   await shot(page, "3-search");
   await page.getByRole("option", { name: "Güzel Bir Gün" }).click();

@@ -47,12 +47,19 @@ not create a notch window; their existing quick panel is unchanged.
 
 The search replaces the player inside the expanded notch; the collapsed notch does not
 change. An empty search is a single field, smaller than the player. The panel grows only
-when results arrive: up to four and a half 40-point rows, the rest by scrolling. A
-**Songs / Playlists** switch in the field selects the kind. Each request returns up to eight.
+when results arrive: up to four and a half 36-point rows, the rest by scrolling. A row of
+kinds appears below the field with the first query: **All**, **Songs**, **Videos**,
+**Albums** and **Playlists**. Spotify offers no videos. Each request returns up to twelve.
+
+**All** is the default. YouTube Music ranks every kind together, starting with its top
+result, so uploads from YouTube appear as on its own search page. Spotify returns a group
+per kind; its best groups come first and none is dropped entirely. Each result in this list
+names its kind. Artists, profiles and podcasts are left out because they have no link that
+Deskody can play.
 
 - Typing at least two characters searches after 350 ms. Earlier results stay dimmed until
-  the next ones arrive. Up/Down selects, Return plays, Tab switches the kind, Escape clears
-  the text and then returns to the player. Return never starts a result of an earlier query.
+  the next ones arrive. Up/Down selects, Return plays, Tab and Shift-Tab change the kind,
+  Escape clears the text and then returns to the player. Return never starts a result of an earlier query.
 - It uses the committed player's catalogue, Spotify or YouTube Music. The snapshot names it
   in `searchSource`; without one there is no search button.
 - A chosen result plays at once and the player returns. An error stays above the results.
@@ -224,7 +231,7 @@ wake, panel and hover state across Space notifications,
 top-edge hover at several synthetic display sizes and origins, hover/exit hysteresis, hit testing,
 collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,
 suspension, Reduce Motion and teardown. Search steps cover focus and its release, request
-order, playlists, scrolling, errors and closing. It does not play music or change user settings.
+order, mixed kinds, scrolling, errors and closing. It does not play music or change user settings.
 Set `DESKODY_TEST_REQUIRE_OVERLAY=1` to also require the app-owned Space on a macOS
 version with verified support for the WindowServer functions.
 `tests/native-notch-audio.m` feeds synthetic tones, a dense limited mix and silence through the real

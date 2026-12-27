@@ -21,13 +21,15 @@ Premium, Spotify Developer uygulaması, Client ID, Deskody için OAuth veya tara
 
 Bu değişiklik macOS adaptöründedir. Windows GSMTC ve Linux MPRIS yolları değiştirilmez; Windows’ta URI başlatmanın mevcut Web API gereksinimi bu Mac düzeltmesiyle kalkmış değildir.
 
-## Kural editöründe şarkı araması
+## Müzik araması
 
-Yerel macOS araması, çalışan istemcinin aynı paket yolundan `spotify_cli search <sorgu> --type track --limit 8 --format json` çağırır. Bu komut için aktif Connect cihazı aranmaz. 1.2.99.317 sürümündeki `tracks[]` kayıtlarında `uri`, `name` ve metinlerden oluşan `artists` dizisi bulunur. Spotify Web API açıkken [Search for Item](https://developer.spotify.com/documentation/web-api/reference/search) aynı OAuth bağlantısıyla çağrılır. Bu yoldaki `tracks.items[]` sanatçı nesneleri içerir. Her iki yanıttan da yalnızca doğrulanmış şarkı kimlikleriyle bağlantı oluşturulur.
+Yerel macOS araması, çalışan istemcinin aynı paket yolundan `spotify_cli search <sorgu> --type <türler> --limit 12 --format json` çağırır. Bu komut için aktif Connect cihazı aranmaz. 1.2.99.317 sürümündeki `tracks[]` kayıtlarında `uri`, `name` ve metinlerden oluşan `artists` dizisi bulunur. Spotify Web API açıkken [Search for Item](https://developer.spotify.com/documentation/web-api/reference/search) aynı OAuth bağlantısıyla çağrılır. Bu yoldaki `tracks.items[]` sanatçı nesneleri içerir. Her iki yanıttan da yalnızca doğrulanmış kimliklerle bağlantı oluşturulur.
 
 Yerel aramadaki `spotify:image:` kimliğinin 40 onaltılık karakteri doğrulanıp Spotify görsel adresi oluşturulur. Web API sonuçlarında `album.images` içinden küçük bir kapak seçilir. Deskody, kapakları izin verilen sunuculardan arka planda indirir. Kural dosyasına görsel veya kapak adresi eklenmez.
 
-Notch araması liste de arayabilir (`--type playlist`, Web API’de `type=playlist`). 2026-12-27’de çalışan istemcinin `playlists[]` kayıtlarında `uri`, `name`, `author` ve `image` görüldü. Kapağı olmayan listelerde `image`, dört albüm görselini `spotify:mosaic:` ile sıralar; Deskody ilkini gösterir. Web API `playlists.items[]` içinde kullanılamayan listeler için `null` döndürebilir.
+Varsayılan arama üç türü birlikte ister: `track,album,playlist`. Bu biçim Web API’de de geçerlidir. CLI’da `--limit` toplam sonucu, Web API’de her türün sonucunu sınırlar. Yanıt türlere göre gruplanır, gruplar arasında tek bir sıralama yoktur. CLI’ın `categories_order` alanı en iyi eşleşen grupları önce sayar; Deskody grupları bu sırayla gösterir. Toplam 12’yi aşarsa en uzun grubu kısaltır. Spotify araması video türü sunmaz.
+
+Albüm kayıtları şarkılarla aynı `uri`, `name`, `artists` ve `image` alanlarını taşır. 2026-12-27’de çalışan istemcinin `playlists[]` kayıtlarında `uri`, `name`, `author` ve `image` görüldü. Kapağı olmayan listelerde `image`, dört albüm görselini `spotify:mosaic:` ile sıralar; Deskody ilkini gösterir. Web API `playlists.items[]` içinde kullanılamayan listeler için `null` döndürebilir.
 
 ## Şarkı bağlantıları
 

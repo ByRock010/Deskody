@@ -1832,6 +1832,25 @@ h1 {
   padding: 8px 10px;
   gap: 12px;
 }
+.track-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.track-kinds button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.track-kinds button:hover {
+  color: var(--sage);
+}
+.track-kinds button[aria-pressed="true"] {
+  background: #2c3b30;
+  color: var(--sage);
+}
 .track-cover {
   display: grid;
   place-items: center;

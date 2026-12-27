@@ -2,10 +2,24 @@
 #import "notch_search.h"
 
 static const CGFloat dnFieldTop = 6, dnFieldHeight = 30, dnMargin = 20;
-static const CGFloat dnRowHeight = 40, dnBottom = 10;
+static const CGFloat dnRowHeight = 36, dnKindsHeight = 28, dnBottom = 10;
 static const NSTimeInterval dnSearchDelay = .35;
 
 static NSString *dnSearchText(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
+// The kinds of search.rs, "all" first: field name, switch title, name in a mixed list, symbol.
+static NSArray<NSArray<NSString *> *> *dnKinds(void) {
+    return @[
+        @[@"all", @"Tümü", @"", @"music.note"],
+        @[@"track", @"Şarkılar", @"Şarkı", @"music.note"],
+        @[@"video", @"Videolar", @"Video", @"play.rectangle"],
+        @[@"album", @"Albümler", @"Albüm", @"square.stack"],
+        @[@"playlist", @"Listeler", @"Liste", @"music.note.list"],
+    ];
+}
+static NSArray<NSString *> *dnKindNamed(NSString *name) {
+    for (NSArray *kind in dnKinds()) if ([kind[0] isEqual:name]) return kind;
+    return dnKinds()[0];
+}
 static NSColor *dnWhite(CGFloat alpha) { return [NSColor colorWithWhite:1 alpha:alpha]; }
 static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NSColor *color) {
     NSTextField *label = [NSTextField labelWithString:@""];
@@ -31,7 +45,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 @property(nonatomic) BOOL chosen;
 @end
 @implementation DeskodyNotchResult
-- (instancetype)initWithFrame:(NSRect)frame track:(NSDictionary *)track kind:(NSString *)kind {
+- (instancetype)initWithFrame:(NSRect)frame track:(NSDictionary *)track label:(NSString *)label {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.bordered = NO;
     self.title = @"";
@@ -39,27 +53,28 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.layer.cornerRadius = 9;
     _url = [dnSearchText(track[@"url"]) copy];
     NSString *title = dnSearchText(track[@"title"]), *artist = dnSearchText(track[@"artist"]);
-    CGFloat height = frame.size.height, text = 46, width = frame.size.width - text - 34;
+    NSString *detail = !label.length ? artist : artist.length ? [NSString stringWithFormat:@"%@ · %@", label, artist] : label;
+    CGFloat height = frame.size.height, text = 44, width = frame.size.width - text - 34;
 
-    _cover = [[NSImageView alloc] initWithFrame:NSMakeRect(8, (height - 30) / 2, 30, 30)];
+    _cover = [[NSImageView alloc] initWithFrame:NSMakeRect(8, (height - 28) / 2, 28, 28)];
     _cover.wantsLayer = YES;
     _cover.layer.cornerRadius = 5;
     _cover.layer.masksToBounds = YES;
     _cover.layer.backgroundColor = dnWhite(.08).CGColor;
     _cover.contentTintColor = dnWhite(.4);
-    _cover.image = [NSImage imageWithSystemSymbolName:[kind isEqual:@"playlist"] ? @"music.note.list" : @"music.note"
+    _cover.image = [NSImage imageWithSystemSymbolName:dnKindNamed(track[@"kind"])[3]
         accessibilityDescription:nil];
     [self addSubview:_cover];
     // NSButton is flipped: the title comes first.
-    dnSearchLabel(self, NSMakeRect(text, artist.length ? 4 : 11, width, 17),
+    dnSearchLabel(self, NSMakeRect(text, detail.length ? 2 : 9, width, 17),
         [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium], NSColor.whiteColor).stringValue = title;
-    dnSearchLabel(self, NSMakeRect(text, 21, width, 14), [NSFont systemFontOfSize:10.5], dnWhite(.5)).stringValue = artist;
+    dnSearchLabel(self, NSMakeRect(text, 19, width, 14), [NSFont systemFontOfSize:10.5], dnWhite(.5)).stringValue = detail;
     _playIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(frame.size.width - 27, (height - 14) / 2, 14, 14)];
     _playIcon.image = [NSImage imageWithSystemSymbolName:@"play.fill" accessibilityDescription:nil];
     _playIcon.contentTintColor = dnWhite(.85);
     _playIcon.hidden = YES;
     [self addSubview:_playIcon];
-    [self setAccessibilityLabel:artist.length ? [NSString stringWithFormat:@"%@, %@", title, artist] : title];
+    [self setAccessibilityLabel:detail.length ? [NSString stringWithFormat:@"%@, %@", title, detail] : title];
     self.toolTip = self.accessibilityLabel;
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
         options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect
@@ -100,8 +115,9 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 @property(strong) NSTimer *delay;
 @property(copy) NSString *query;
 @property(copy) NSString *source;
-@property NSUInteger kind;
+@property(copy) NSString *kind;
 @property NSUInteger request;
+@property BOOL searchable;
 @property BOOL pending;
 @property BOOL failed;
 @end
@@ -112,6 +128,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     if (!(self = [super initWithFrame:frame])) return nil;
     self.wantsLayer = YES;
     _query = @"";
+    _kind = @"all";
     _rows = @[];
     _selected = -1;
     _covers = [NSMutableDictionary new];
@@ -143,16 +160,16 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     [_fieldBackground addSubview:_field];
 
     NSMutableArray *kinds = [NSMutableArray new];
-    for (NSInteger i = 0; i < 2; i++) {
+    for (NSArray *kind in dnKinds()) {
         DeskodyNotchKind *button = [[DeskodyNotchKind alloc] initWithFrame:NSZeroRect];
         button.bordered = NO;
         button.wantsLayer = YES;
         button.layer.cornerRadius = 7;
-        button.tag = i;
+        button.identifier = kind[0];
         button.target = self;
         button.action = @selector(kindPressed:);
         [button setAccessibilityRole:NSAccessibilityRadioButtonRole];
-        [_fieldBackground addSubview:button];
+        [self addSubview:button];
         [kinds addObject:button];
     }
     _kinds = kinds;
@@ -174,7 +191,8 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 - (NSView *)hitTest:(NSPoint)point { return self.active ? [super hitTest:point] : nil; }
 - (NSString *)text:(NSString *)key { return self.translate ? self.translate(key) : key; }
 - (NSString *)message { return self.messageLabel.stringValue; }
-- (NSString *)kindName { return self.kind ? @"playlist" : @"track"; }
+// An empty search stays a single field.
+- (CGFloat)kindsHeight { return self.searchable ? dnKindsHeight : 0; }
 
 - (CGFloat)resultsHeight {
     // Half a row stays visible below the fold as the cue to scroll.
@@ -187,27 +205,30 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     return 11 + MIN(30, ceil([self.messageLabel.cell cellSizeForBounds:NSMakeRect(0, 0, width, 100)].height));
 }
 - (CGFloat)desiredHeight {
-    return dnFieldTop + dnFieldHeight + [self messageHeight]
-        + (self.rows.count ? 8 + [self resultsHeight] : 0) + dnBottom;
+    return dnFieldTop + dnFieldHeight + [self kindsHeight] + [self messageHeight]
+        + (self.rows.count ? 6 + [self resultsHeight] : 0) + dnBottom;
 }
 - (void)layoutContents {
     CGFloat width = self.bounds.size.width - dnMargin * 2;
     self.fieldBackground.frame = NSMakeRect(dnMargin, dnFieldTop, width, dnFieldHeight);
-    CGFloat right = width - 4;
-    for (NSButton *button in self.kinds.reverseObjectEnumerator) {
-        CGFloat size = ceil(button.attributedTitle.size.width) + 14;
-        button.frame = NSMakeRect(right - size, 4, size, dnFieldHeight - 8);
-        right -= size + 2;
+    self.field.frame = NSMakeRect(29, 7, MAX(0, width - 38), 17);
+    CGFloat y = dnFieldTop + dnFieldHeight, x = dnMargin;
+    for (NSButton *button in self.kinds) {
+        // Spotify's search returns no videos.
+        button.hidden = ![self kindsHeight] || ([button.identifier isEqual:@"video"] && [self.source isEqual:@"Spotify"]);
+        if (button.hidden) continue;
+        CGFloat size = ceil(button.attributedTitle.size.width) + 18;
+        button.frame = NSMakeRect(x, y + 7, size, dnKindsHeight - 7);
+        x += size + 2;
     }
-    self.field.frame = NSMakeRect(29, 7, MAX(0, right - 35), 17);
-    CGFloat y = dnFieldTop + dnFieldHeight;
+    y += [self kindsHeight];
     self.messageLabel.hidden = !self.message.length;
     if (self.message.length) {
         self.messageLabel.frame = NSMakeRect(dnMargin + 9, y + 8, width - 18, [self messageHeight] - 11);
         y += [self messageHeight];
     }
     self.scroll.hidden = !self.rows.count;
-    self.scroll.frame = NSMakeRect(dnMargin, y + 8, width, [self resultsHeight]);
+    self.scroll.frame = NSMakeRect(dnMargin, y + 6, width, [self resultsHeight]);
 }
 - (void)setFrameSize:(NSSize)size {
     [super setFrameSize:size];
@@ -218,10 +239,9 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     if (self.onResize) self.onResize();
 }
 - (void)updateKinds {
-    NSArray *titles = @[@"Şarkılar", @"Listeler"];
     for (NSButton *button in self.kinds) {
-        BOOL on = (NSUInteger)button.tag == self.kind;
-        NSString *title = [self text:titles[(NSUInteger)button.tag]];
+        BOOL on = [button.identifier isEqual:self.kind];
+        NSString *title = [self text:dnKindNamed(button.identifier)[1]];
         button.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
             NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
             NSForegroundColorAttributeName:dnWhite(on ? 1 : .5),
@@ -260,7 +280,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 }
 - (void)resetForSource:(NSString *)source {
     self.source = source;
-    self.kind = 0;
+    self.kind = @"all";
     self.field.stringValue = @"";
     [self updateKinds];
     [self searchNow:NO];
@@ -281,7 +301,9 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         if (![track isKindOfClass:NSDictionary.class] || !dnSearchText(track[@"url"]).length) continue;
         NSInteger index = (NSInteger)rows.count;
         DeskodyNotchResult *row = [[DeskodyNotchResult alloc]
-            initWithFrame:NSMakeRect(0, index * dnRowHeight, width, dnRowHeight) track:track kind:[self kindName]];
+            initWithFrame:NSMakeRect(0, index * dnRowHeight, width, dnRowHeight) track:track
+            // Only a mixed list needs to say what each result is.
+            label:[self.kind isEqual:@"all"] ? [self text:dnKindNamed(track[@"kind"])[2]] : @""];
         row.target = self;
         row.action = @selector(rowPressed:);
         row.onHover = ^{
@@ -318,7 +340,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
             (void)substring; (void)range; (void)enclosing; (void)stop;
             characters++;
         }];
-    self.pending = characters >= 2;
+    self.searchable = self.pending = characters >= 2;
     self.messageLabel.stringValue = @"";
     if (!self.pending) {
         [self.covers removeAllObjects];
@@ -340,7 +362,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     [self.delay invalidate];
     self.delay = nil;
     [self.covers removeAllObjects];
-    if (self.onSearch) self.onSearch(self.request, [self kindName], self.query);
+    if (self.onSearch) self.onSearch(self.request, self.kind, self.query);
 }
 - (void)receive:(NSDictionary *)payload {
     if (!self.active || [payload[@"request"] unsignedIntegerValue] != self.request) return;
@@ -354,7 +376,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     if (error.length) { [self showError:error]; self.failed = YES; return; }
     self.messageLabel.textColor = dnWhite(.55);
     self.messageLabel.stringValue = self.rows.count ? @""
-        : [self text:self.kind ? @"Liste bulunamadı. Farklı bir ad dene." : @"Şarkı bulunamadı. Farklı bir ad dene."];
+        : [self text:@"Sonuç bulunamadı. Farklı bir ad dene."];
     [self changed];
 }
 - (void)receiveCover:(NSString *)artwork urls:(id)urls {
@@ -394,14 +416,13 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     [self selectRow:(NSInteger)[self.rows indexOfObject:row] scroll:NO];
     self.onPlay(row.url);
 }
-- (void)chooseKind:(NSUInteger)kind {
-    if (kind == self.kind) return;
+- (void)chooseKind:(NSString *)kind {
+    if ([kind isEqual:self.kind]) return;
     self.kind = kind;
     [self updateKinds];
-    [self showTracks:@[]];
     [self searchNow:YES];
 }
-- (void)kindPressed:(NSButton *)button { [self chooseKind:(NSUInteger)button.tag]; }
+- (void)kindPressed:(NSButton *)button { [self chooseKind:button.identifier]; }
 - (void)controlTextDidChange:(NSNotification *)notification { [self searchNow:NO]; }
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
     NSInteger count = (NSInteger)self.rows.count;
@@ -412,7 +433,10 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         if (self.delay || self.failed) [self searchNow:YES];
         else if (!self.pending && self.selected >= 0) [self rowPressed:(DeskodyNotchResult *)self.rows[(NSUInteger)self.selected]];
     } else if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
-        [self chooseKind:1 - self.kind];
+        NSMutableArray *names = [NSMutableArray new];
+        for (NSButton *button in self.kinds) if (!button.hidden) [names addObject:button.identifier];
+        NSUInteger step = command == @selector(insertTab:) ? 1 : names.count - 1;
+        if (names.count) [self chooseKind:names[([names indexOfObject:self.kind] + step) % names.count]];
     } else if (command == @selector(cancelOperation:)) {
         if (self.field.stringValue.length) { self.field.stringValue = @""; [self searchNow:NO]; }
         else if (self.onClose) self.onClose();

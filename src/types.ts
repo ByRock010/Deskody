@@ -16,7 +16,9 @@ export interface SearchCover {
   urls: string[];
   artwork: string;
 }
+export type TrackKind = "track" | "video" | "album" | "playlist";
 export interface TrackResult {
+  kind: TrackKind;
   title: string;
   artist: string;
   url: string;

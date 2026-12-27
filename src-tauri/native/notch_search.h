@@ -4,7 +4,7 @@
 // Decodes a bounded artwork data URI off the main thread. Implemented in notch.m.
 CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
 
-// Search field, song/playlist switch and results. The host owns the panel, its keyboard
+// Search field, result kinds and results. The host owns the panel, its keyboard
 // focus and every command; this view only reports what the user asked for.
 @interface DeskodyNotchSearch : NSView <NSTextFieldDelegate>
 @property(copy) NSString *(^translate)(NSString *key);

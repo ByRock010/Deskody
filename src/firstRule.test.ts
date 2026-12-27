@@ -12,6 +12,7 @@ const app = (name: string) => ({ id: `id.${name}`, name, aliases: [] });
 const track = {
   title: "Song",
   artist: "Artist",
+  kind: "track" as const,
   url: "https://open.spotify.com/track/4LhgwcTWwJQc6DFTkLXVEc",
 };
 

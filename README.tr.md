@@ -48,16 +48,16 @@ macOS'taki `Code` / `com.microsoft.VSCode`, Windows'taki `Code.exe` ve Linux'tak
 
 **Müzik bağlantısı** alanı Spotify şarkı/liste/albüm ve YouTube Music şarkı/liste/radyo/mix bağlantılarını kabul eder. **Diğer oynatıcılar** listesinden Spotify seçilirse de Spotify liste komutları uygulanır; YouTube Music veya Apple Music seçiliyken Spotify bağlantıları korunur ve mevcut müzik kontrol edilir. Otomasyon yalnızca seçili oynatıcıya komut verir; Spotify kapalıyken açık YouTube Music'e kendiliğinden geçmez.
 
-### Kural için şarkı arama
+### Kural için müzik arama
 
-**Ayarlar** bölümünde Spotify veya YouTube Music’i müzik kaynağı olarak kaydedin. Masaüstü uygulamasında kuralı açıp **Müziği çal** seçeneğini seçin. **Şarkı ara** alanına şarkı veya sanatçı adından en az iki karakter yazın. Şarkı ve sanatçı adları hemen görünür. Albüm kapakları ayrıca yüklenir. Kapak bulunamazsa müzik simgesi görünür. Bir sonuca tıklayın ya da ↑/↓ ve Enter ile seçin. Şarkı seçtiğinizde bağlantı alanı kapalı kalır ve çalan müzik değişmez. **Kuralı uygula** ile bağlantı ve şarkı bilgileri kaydedilir.
+**Ayarlar** bölümünde Spotify veya YouTube Music’i müzik kaynağı olarak kaydedin. Masaüstü uygulamasında kuralı açıp **Müziği çal** seçeneğini seçin. **Müzik ara** alanına en az iki karakter yazın. Sonuçlarda şarkılar, albümler ve listeler, YouTube Music’te ayrıca YouTube videoları birlikte görünür. Tek bir türü görmek için alanın altındaki düğmeleri kullanın. Adlar hemen görünür, kapaklar ayrıca yüklenir. Kapak bulunamazsa müzik simgesi görünür. Bir sonuca tıklayın ya da ↑/↓ ve Enter ile seçin. Seçim yaptığınızda bağlantı alanı kapalı kalır ve çalan müzik değişmez. **Kuralı uygula** ile bağlantı ve etiketi kaydedilir.
 
-Şarkıyı bulamazsanız veya bir çalma listesi kullanmak isterseniz aramanın altındaki **Bağlantı yapıştır** bölümünü açın. Bağlantı varsa **Bağlantıyı düzenle** seçeneğini kullanın. Bölümü kapattığınızda bağlantı korunur.
+Aradığınızı bulamazsanız veya bir radyo ya da mix kullanmak isterseniz aramanın altındaki **Bağlantı yapıştır** bölümünü açın. Bağlantı varsa **Bağlantıyı düzenle** seçeneğini kullanın. Bölümü kapattığınızda bağlantı korunur.
 
 - **Spotify** araması macOS’ta açık ve oturum açılmış Spotify uygulamasını kullanır. Spotify Web API etkinse bağlı hesabı kullanır. Windows ve Linux’ta şarkı aramak için bu bağlantı gerekir.
 - **YouTube Music** araması herkese açık katalogda çerez kullanmadan yapılır. Sonuçlar kişisel kitaplığınızdan farklı olabilir. Bu resmî olmayan arayüz değişebilir. Oynatma için eşleştirilmiş Deskody Bridge ve açık bir YouTube Music sekmesi veya PWA gerekir.
 
-Yazmaya kısa bir ara verdiğinizde Deskody arama metnini seçili servise iletir. Arama geçmişi tutmaz. Bağlantıyı elle değiştirirseniz şarkı etiketi kaldırılır.
+Yazmaya kısa bir ara verdiğinizde Deskody arama metnini seçili servise iletir. Arama geçmişi tutmaz. Bağlantıyı elle değiştirirseniz etiket kaldırılır.
 
 ## Platform yetenekleri
 
@@ -166,12 +166,13 @@ Küçült düğmesine bastıktan sonra yeniden açmak için fareyi uzaklaştır�
 Kontrolleri kullanmak mevcut uygulamanızı veya Space’inizi değiştirmez.
 
 Büyüteç düğmesine basarak kayıtlı müzik kaynağınızda (Spotify veya YouTube Music) arama
-yapabilirsiniz. **Şarkılar** veya **Listeler**’i seçip en az iki karakter yazın. Sonuca
-tıklayınca ya da ok tuşlarıyla seçip Enter’a basınca müzik hemen başlar. Tab, şarkılar ile
-listeler arasında geçiş yapar. Esc önce metni temizler, sonra kontrollere döner. Arama
+yapabilirsiniz. En az iki karakter yazınca şarkılar, videolar, albümler ve listeler birlikte
+görünür. Alanın altından tek bir tür de seçebilirsiniz. Spotify’da video yoktur. Sonuca
+tıklayınca ya da ok tuşlarıyla seçip Enter’a basınca müzik hemen başlar. Tab sonraki türe
+geçer. Esc önce metni temizler, sonra kontrollere döner. Arama
 kapanınca klavye kullandığınız uygulamaya geri döner. Seçtiğiniz müzik mevcut kural
 geçerli olduğu sürece çalar. Başka bir çalma kuralı kendi müziğini başlatır, duraklatma
-kuralları da geçerliliğini korur. Kural editöründeki şarkı aramasının koşulları burada da
+kuralları da geçerliliğini korur. Kural editöründeki müzik aramasının koşulları burada da
 geçerlidir.
 
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.

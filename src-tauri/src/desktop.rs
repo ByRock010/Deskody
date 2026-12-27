@@ -387,10 +387,10 @@ struct SearchCover {
 async fn search_tracks(
     covers: tauri::ipc::Channel<SearchCover>,
     source: crate::search::Source,
+    kind: crate::search::Kind,
     query: String,
     service: State<'_, Service>,
 ) -> Result<Vec<crate::search::Track>, String> {
-    let kind = crate::search::Kind::Track;
     search_catalogue(&service, Some(source), kind, query, move |cover| {
         let _ = covers.send(cover);
     })

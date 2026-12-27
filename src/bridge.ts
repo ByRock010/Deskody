@@ -8,6 +8,7 @@ import type {
   InstalledApplication,
   TransportRequest,
   SearchCover,
+  TrackKind,
   TrackResult,
   TrackSource,
 } from "./types";
@@ -96,11 +97,17 @@ export const api = {
   quit: (): Promise<void> => invoke("quit_app"),
   searchTracks: (
     source: TrackSource,
+    kind: TrackKind | "all",
     query: string,
     onCover: (cover: SearchCover) => void,
   ): Promise<TrackResult[]> =>
     desktop
-      ? invoke("search_tracks", { source, query, covers: new Channel(onCover) })
+      ? invoke("search_tracks", {
+          source,
+          kind,
+          query,
+          covers: new Channel(onCover),
+        })
       : Promise.reject(
           new Error("Şarkı aramak için Deskody masaüstü uygulamasını aç."),
         ),

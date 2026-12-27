@@ -48,16 +48,16 @@ With automation on, **Settings → Automation behavior → Pause when other medi
 
 The rule status area shows the latest work application, its identifier, document/tab details, controlled player and last rule event. This diagnostic context stays in memory. VS Code aliases such as `Code`, `Code.exe` and `com.microsoft.VSCode` are recognized.
 
-### Find a song for a rule
+### Find music for a rule
 
-Save Spotify or YouTube Music as your source in **Settings**. In the desktop rule editor, select **Play music** and type at least two characters of a song or artist name in **Search songs**. Results show the title and artist immediately. Album covers load separately, with a music icon for unavailable images. Click a result or use ↑/↓ and Enter. Selecting a song keeps the link field collapsed and leaves playback unchanged. **Apply rule** saves the link and song label.
+Save Spotify or YouTube Music as your source in **Settings**. In the desktop rule editor, select **Play music** and type at least two characters in **Search music**. Results mix songs, albums and playlists, plus YouTube videos with YouTube Music. Use the buttons below the field to see one kind only. Titles and artists appear immediately. Covers load separately, with a music icon for unavailable images. Click a result or use ↑/↓ and Enter. Selecting a result keeps the link field collapsed and leaves playback unchanged. **Apply rule** saves the link and its label.
 
-If you can’t find a song or want to use a playlist, expand **Paste a link** below the search box. For a rule that already has a link, choose **Edit link**. Collapsing the field keeps its value.
+If you can’t find what you want, or want to use a radio or mix, expand **Paste a link** below the search box. For a rule that already has a link, choose **Edit link**. Collapsing the field keeps its value.
 
 - **Spotify** uses the running, signed-in Spotify app on macOS. With Spotify Web API enabled it uses your connected account instead. Windows and Linux require that connection for song search.
 - **YouTube Music** searches the public catalogue without cookies. Results can differ from your personalized library. This unofficial interface may change. Playback still needs the paired Deskody Bridge and an open YouTube Music tab or PWA.
 
-After a short typing pause Deskody sends the query to the selected service. It keeps no search history. Editing the link manually clears the song label.
+After a short typing pause Deskody sends the query to the selected service. It keeps no search history. Editing the link manually clears the label.
 
 ### Select multiple applications
 
@@ -92,12 +92,12 @@ grace keeps it open. After pressing collapse, move away and return to reopen.
 Using it leaves your current application and Space in place.
 
 Press the magnifying glass to search Spotify or YouTube Music, whichever is your saved
-source. Choose **Songs** or **Playlists** and type at least two characters. Click a
-result, or use the arrow keys and Return, to play it right away. Tab switches between songs
-and playlists. Escape clears the text, then returns to the controls. The keyboard goes back
+source. Type at least two characters to see songs, videos, albums and playlists together,
+or choose one kind below the field. Spotify has no videos. Click a result, or use the arrow
+keys and Return, to play it right away. Tab moves to the next kind. Escape clears the text, then returns to the controls. The keyboard goes back
 to your application when search closes. Your choice keeps playing while the current rule
 applies; another play rule starts its own music, and pause rules still apply.
-The search conditions under **Search songs** above also apply here.
+The search conditions under **Find music for a rule** above also apply here.
 
 The compact state shows a cover and seven thin playback bars alongside the camera.
 When tracks change, both notch views keep the previous cover visible briefly while

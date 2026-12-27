@@ -1,8 +1,26 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Music2, Search, X } from "lucide-react";
+import {
+  Check,
+  Disc3,
+  ListMusic,
+  Music2,
+  Search,
+  Video,
+  X,
+} from "lucide-react";
 import { api } from "./bridge";
 import { t } from "./i18n";
-import type { TrackResult, TrackSource } from "./types";
+import type { TrackKind, TrackResult, TrackSource } from "./types";
+
+const kinds: Record<
+  TrackKind,
+  { plural: string; label: string; icon: typeof Music2 }
+> = {
+  track: { plural: "Şarkılar", label: "Şarkı", icon: Music2 },
+  video: { plural: "Videolar", label: "Video", icon: Video },
+  album: { plural: "Albümler", label: "Albüm", icon: Disc3 },
+  playlist: { plural: "Listeler", label: "Liste", icon: ListMusic },
+};
 
 export function TrackPicker({
   source,
@@ -14,6 +32,7 @@ export function TrackPicker({
   onSelect: (track: TrackResult | null) => void;
 }) {
   const [input, setInput] = useState("");
+  const [kind, setKind] = useState<TrackKind | "all">("all");
   const [revision, setRevision] = useState(0);
   const [tracks, setTracks] = useState<TrackResult[]>([]);
   const [covers, setCovers] = useState<Record<string, string>>({});
@@ -32,6 +51,7 @@ export function TrackPicker({
       try {
         const result = await api.searchTracks(
           source,
+          kind,
           query,
           ({ urls, artwork }) => {
             if (stale) return;
@@ -53,7 +73,7 @@ export function TrackPicker({
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [source, query, ready, revision]);
+  }, [source, kind, query, ready, revision]);
 
   useEffect(() => {
     if (tracks.length && document.activeElement === field.current)
@@ -77,6 +97,11 @@ export function TrackPicker({
     setError("");
     setPending(Array.from(next.trim()).length >= 2);
   }
+  function filter(next: TrackKind | "all") {
+    if (next === kind) return;
+    setKind(next);
+    update(input, true);
+  }
   function choose(track: TrackResult | null) {
     update("");
     onSelect(track);
@@ -84,9 +109,9 @@ export function TrackPicker({
   }
 
   return (
-    <section className="track-picker" aria-label={t("Şarkı seçimi")}>
+    <section className="track-picker" aria-label={t("Müzik seçimi")}>
       <div className="application-heading">
-        <strong>{t("Şarkı ara")}</strong>
+        <strong>{t("Müzik ara")}</strong>
         <span>{source === "spotify" ? "Spotify" : "YouTube Music"}</span>
       </div>
       {selected && (
@@ -107,7 +132,7 @@ export function TrackPicker({
         <input
           ref={field}
           role="combobox"
-          aria-label={t("Şarkı veya sanatçı ara")}
+          aria-label={t("Şarkı, albüm veya liste ara")}
           aria-autocomplete="list"
           aria-controls={tracks.length ? listId : undefined}
           aria-expanded={!!tracks.length}
@@ -115,7 +140,7 @@ export function TrackPicker({
             active >= 0 ? `${listId}-${active}` : undefined
           }
           autoComplete="off"
-          placeholder={t("Şarkı veya sanatçı ara…")}
+          placeholder={t("Şarkı, albüm veya liste ara…")}
           maxLength={120}
           value={input}
           onChange={(e) => update(e.target.value)}
@@ -158,12 +183,30 @@ export function TrackPicker({
           </button>
         )}
       </div>
+      {ready && (
+        <div className="track-kinds" role="group" aria-label={t("Sonuç türü")}>
+          {(["all", ...Object.keys(kinds)] as (TrackKind | "all")[])
+            // Spotify's search returns no videos.
+            .filter((k) => k !== "video" || source !== "spotify")
+            .map((k) => (
+              <button
+                type="button"
+                key={k}
+                aria-pressed={k === kind}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => filter(k)}
+              >
+                {t(k === "all" ? "Tümü" : kinds[k].plural)}
+              </button>
+            ))}
+        </div>
+      )}
       {query && !tracks.length && (
         <div className="application-hint" role="status">
           {!ready ? (
             t("En az 2 karakter gir.")
           ) : pending ? (
-            t("Şarkılar aranıyor…")
+            t("Aranıyor…")
           ) : error ? (
             <>
               {t(error)}{" "}
@@ -176,7 +219,7 @@ export function TrackPicker({
               </button>
             </>
           ) : (
-            t("Şarkı bulunamadı. Farklı bir ad dene.")
+            t("Sonuç bulunamadı. Farklı bir ad dene.")
           )}
         </div>
       )}
@@ -185,41 +228,51 @@ export function TrackPicker({
           className="application-list"
           role="listbox"
           id={listId}
-          aria-label={t("Şarkı sonuçları")}
+          aria-label={t("Arama sonuçları")}
         >
-          {tracks.map((track, index) => (
-            <button
-              type="button"
-              key={track.url}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={index === active}
-              tabIndex={-1}
-              className={`application-option ${index === active ? "selected" : ""}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(track)}
-            >
-              <span className="track-cover" aria-hidden="true">
-                <Music2 size={18} />
-                {covers[track.url] && (
-                  <img
-                    src={covers[track.url]}
-                    width={40}
-                    height={40}
-                    alt=""
-                    draggable={false}
-                    onError={(e) => {
-                      e.currentTarget.hidden = true;
-                    }}
-                  />
-                )}
-              </span>
-              <span className="track-result-text">
-                <strong>{track.title}</strong>
-                <small>{track.artist}</small>
-              </span>
-            </button>
-          ))}
+          {tracks.map((track, index) => {
+            const { icon: Icon, label } = kinds[track.kind];
+            return (
+              <button
+                type="button"
+                key={track.url}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                tabIndex={-1}
+                className={`application-option ${index === active ? "selected" : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(track)}
+              >
+                <span className="track-cover" aria-hidden="true">
+                  <Icon size={18} />
+                  {covers[track.url] && (
+                    <img
+                      src={covers[track.url]}
+                      width={40}
+                      height={40}
+                      alt=""
+                      draggable={false}
+                      onError={(e) => {
+                        e.currentTarget.hidden = true;
+                      }}
+                    />
+                  )}
+                </span>
+                <span className="track-result-text">
+                  <strong>{track.title}</strong>
+                  <small>
+                    {(kind === "all"
+                      ? [t(label), track.artist]
+                      : [track.artist]
+                    )
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </section>

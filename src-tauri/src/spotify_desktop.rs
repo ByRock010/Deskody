@@ -35,7 +35,7 @@ pub fn search(query: &str, kind: &str) -> Result<String> {
     process::run(
         &cli_path()?,
         &[
-            "search", query, "--type", kind, "--limit", "8", "--format", "json",
+            "search", query, "--type", kind, "--limit", "12", "--format", "json",
         ],
         Duration::from_secs(6),
     )
