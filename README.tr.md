@@ -165,6 +165,15 @@ uzaklaştırınca küçülür; kısa kapanma gecikmesinde geri dönerseniz açı
 Küçült düğmesine bastıktan sonra yeniden açmak için fareyi uzaklaştırıp geri getirin.
 Kontrolleri kullanmak mevcut uygulamanızı veya Space’inizi değiştirmez.
 
+Büyüteç düğmesine basarak kayıtlı müzik kaynağınızda (Spotify veya YouTube Music) arama
+yapabilirsiniz. **Şarkılar** veya **Listeler**’i seçip en az iki karakter yazın. Sonuca
+tıklayınca ya da ok tuşlarıyla seçip Enter’a basınca müzik hemen başlar. Tab, şarkılar ile
+listeler arasında geçiş yapar. Esc önce metni temizler, sonra kontrollere döner. Arama
+kapanınca klavye kullandığınız uygulamaya geri döner. Seçtiğiniz müzik mevcut kural
+geçerli olduğu sürece çalar. Başka bir çalma kuralı kendi müziğini başlatır, duraklatma
+kuralları da geçerliliğini korur. Kural editöründeki şarkı aramasının koşulları burada da
+geçerlidir.
+
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.
 Parça değiştiğinde hem açık hem kapalı notch, yeni kapak yüklenirken önceki kapağı
 kısa süre gösterir. Yeni kapak yumuşakça görünür ve kapalı notch’taki çubuklar da

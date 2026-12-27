@@ -4,6 +4,7 @@
 #import <dlfcn.h>
 #import "notch.h"
 #import "notch_audio.h"
+#import "notch_search.h"
 
 // An app-owned Space keeps the overlay out of the desktop swipe's sliding
 // surfaces. Resolve the WindowServer SPI at runtime so AppKit remains the fallback.
@@ -76,8 +77,7 @@ static CGFloat dnBarHeight(CGFloat level) { return 1.5 + 15 * level; }
 static NSColor *dnDefaultBarColor(void) { return [NSColor colorWithSRGBRed:.9 green:.9 blue:.9 alpha:1]; }
 static const NSTimeInterval dnArtworkFade = .26;
 static const NSTimeInterval dnArtworkGrace = 5;
-static CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
-static CGImageRef dnCoverImage(NSString *artwork) {
+CGImageRef dnCoverImage(NSString *artwork) {
     if (artwork.length >= 1500000 || !([artwork hasPrefix:@"data:image/png;base64,"]
         || [artwork hasPrefix:@"data:image/jpeg;base64,"] || [artwork hasPrefix:@"data:image/webp;base64,"])) return NULL;
     NSUInteger start = NSMaxRange([artwork rangeOfString:@","]);
@@ -174,10 +174,25 @@ static CGPathRef dnPath(CGRect r) {
 }
 
 @interface DeskodyNotchPanel : NSPanel
+// Only while the user types a search. The panel never activates the application.
+@property BOOL acceptsKeyboard;
 @end
 @implementation DeskodyNotchPanel
-- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeKeyWindow { return self.acceptsKeyboard; }
 - (BOOL)canBecomeMainWindow { return NO; }
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    NSEventModifierFlags flags = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift
+        | NSEventModifierFlagOption | NSEventModifierFlagControl);
+    if (!self.acceptsKeyboard || !(flags & NSEventModifierFlagCommand)) return [super performKeyEquivalent:event];
+    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+    if (flags == NSEventModifierFlagCommand) {
+        NSString *action = @{@"x":@"cut:", @"c":@"copy:", @"v":@"paste:", @"a":@"selectAll:", @"z":@"undo:"}[key];
+        if (action) return [NSApp sendAction:NSSelectorFromString(action) to:nil from:self];
+    }
+    // The app in front still looks active. Its Quit or Close must not reach Deskody's menu.
+    if ([@[@"q", @"w", @"h", @"m", @"n", @","] containsObject:key]) return YES;
+    return [super performKeyEquivalent:event];
+}
 // This overlay intentionally meets the physical top edge, including the menu-bar area.
 - (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen { return frameRect; }
 @end
@@ -331,6 +346,11 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) NSButton *flow;
 @property(strong) NSButton *open;
 @property(strong) NSButton *collapse;
+@property(strong) NSButton *search;
+@property(strong) DeskodyNotchSearch *searchView;
+@property(weak) NSWindow *previousKeyWindow;
+@property BOOL searching;
+@property BOOL choosing;
 @property(strong) NSButton *resume;
 @property(strong) DeskodyNotchSlider *seek;
 @property(strong) NSArray<CALayer *> *bars;
@@ -368,6 +388,7 @@ static CGPathRef dnPath(CGRect r) {
 - (void)setExpanded:(BOOL)expanded animated:(BOOL)animated;
 - (NSDictionary *)player;
 - (void)syncMedia;
+- (void)releaseSearch;
 - (void)seekChanged:(DeskodyNotchSlider *)slider;
 - (void)stop;
 @end
@@ -468,7 +489,10 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.errorLabel.maximumNumberOfLines = 2;
     self.open = dnButton(clipped, NSMakeRect(28, 4, 30, 24), @"arrow.up.right", self, @selector(openPressed:));
     self.collapse = dnButton(clipped, NSMakeRect(406, 4, 30, 24), @"chevron.up", self, @selector(collapsePressed:));
+    self.search = dnButton(clipped, NSMakeRect(374, 4, 30, 24), @"magnifyingglass", self, @selector(searchPressed:));
+    [self createSearchIn:clipped];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(windowResignedKey:) name:NSWindowDidResignKeyNotification object:nil];
     [center addObserver:self selector:@selector(screenChanged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
     NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
     for (NSNotificationName name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification, NSWorkspaceSessionDidResignActiveNotification])
@@ -478,6 +502,73 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [workspace addObserver:self selector:@selector(spaceChanged:) name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
     [workspace addObserver:self selector:@selector(accessibilityChanged:) name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
     return self;
+}
+- (void)createSearchIn:(NSView *)parent {
+    self.searchView = [[DeskodyNotchSearch alloc] initWithFrame:self.body.frame];
+    self.searchView.hidden = YES;
+    self.searchView.layer.opacity = 0;
+    [parent addSubview:self.searchView positioned:NSWindowBelow relativeTo:self.open];
+    __weak DeskodyNotchHost *weakSelf = self;
+    self.searchView.translate = ^NSString *(NSString *key) { return dnL(weakSelf.snapshot, key); };
+    self.searchView.onSearch = ^(NSUInteger request, NSString *kind, NSString *query) {
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"request":@(request), @"kind":kind, @"query":query} options:0 error:nil];
+        if (data) weakSelf.callback("search", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String, false);
+    };
+    self.searchView.onPlay = ^(NSString *url) {
+        DeskodyNotchHost *host = weakSelf;
+        if (host.busy) return;
+        host.choosing = YES;
+        [host send:@"playTarget" payload:url enabled:NO];
+    };
+    self.searchView.onClose = ^{ [weakSelf endSearch]; };
+    self.searchView.onResize = ^{ [weakSelf updateOpenedHeightAnimated:YES]; };
+}
+- (NSString *)searchSource { return dnText(self.snapshot[@"searchSource"]); }
+- (void)beginSearch {
+    if (!self.expanded || self.searching || ![self searchSource].length) return;
+    self.localError = nil;
+    [self.searchView resetForSource:[self searchSource]];
+    self.searching = self.searchView.active = YES;
+    // A nonactivating panel takes the keyboard without changing the frontmost app or Space.
+    self.previousKeyWindow = NSApp.keyWindow;
+    self.panel.acceptsKeyboard = YES;
+    [self.panel makeKeyWindow];
+    [self.panel makeFirstResponder:self.searchView.field];
+    [self updateOpenedHeightAnimated:YES];
+    [self syncMedia];
+}
+// Back to the player.
+- (void)endSearch {
+    if (!self.searching) return;
+    [self releaseSearch];
+    [self updateOpenedHeightAnimated:YES];
+    [self syncMedia];
+}
+- (void)releaseSearch {
+    if (!self.searching) return;
+    self.searching = self.searchView.active = NO;
+    [self.panel makeFirstResponder:nil];
+    self.panel.acceptsKeyboard = NO;
+    if (!self.panel.keyWindow) return;
+    NSWindow *previous = self.previousKeyWindow;
+    // Hand the keyboard back without ordering the panel out, which would drop its Space.
+    if (previous.visible && previous != self.panel) [previous makeKeyWindow];
+    else [self.panel resignKeyWindow];
+}
+- (void)windowResignedKey:(NSNotification *)notification {
+    // Another window took the keyboard; the search can no longer receive text.
+    if (self.searching && notification.object == self.panel) [self setExpanded:NO animated:YES];
+}
+- (void)updateOpenedHeightAnimated:(BOOL)animated {
+    CGFloat height = self.notchSize.height + (self.searching ? 3 + self.searchView.desiredHeight
+        // Reserve an error row only when needed; camera-safe header height never changes.
+        : self.errorLabel.stringValue.length ? 210 : 172);
+    if (self.openedRect.size.height == height) return;
+    NSRect rect = self.openedRect; rect.size.height = height; self.openedRect = rect;
+    [CATransaction begin]; [CATransaction setDisableActions:YES];
+    self.glow.frame = rect;
+    [CATransaction commit];
+    if (self.expanded) [self setExpanded:YES animated:animated];
 }
 - (void)createPanelWithFrame:(NSRect)frame {
     self.panel = [[DeskodyNotchPanel alloc] initWithContentRect:frame
@@ -566,6 +657,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [self updateClosedRect];
     self.openedRect = NSMakeRect(12, 0, width-24, self.notchSize.height+172);
     self.body.frame = NSMakeRect(12, self.notchSize.height+3, width-24, 260);
+    self.searchView.frame = self.body.frame;
     self.glow.frame = self.openedRect;
     CGFloat miniSize = MIN(22, self.notchSize.height-8);
     self.miniCover.frame = NSMakeRect(center-self.notchSize.width/2-29, (self.notchSize.height-miniSize)/2, miniSize, miniSize);
@@ -582,6 +674,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         bar.cornerRadius = barWidth/2;
     }
     self.collapse.frame = NSMakeRect(width-58, 3, 30, self.notchSize.height-5);
+    self.search.frame = NSMakeRect(width-90, 3, 30, self.notchSize.height-5);
     self.open.frame = NSMakeRect(28, 3, 30, self.notchSize.height-5);
     [self setExpanded:NO animated:NO];
     return YES;
@@ -702,7 +795,8 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     BOOL sameScreen = [self containsPointerOnScreen:point];
     if (self.seek.dragging) return;
     if (self.expanded) {
-        BOOL retained = sameScreen && NSPointInRect(local, NSInsetRect(self.openedRect, -10, -8));
+        // Typing keeps the search open; Escape, a click elsewhere or lost focus closes it.
+        BOOL retained = self.searching || (sameScreen && NSPointInRect(local, NSInsetRect(self.openedRect, -10, -8)));
         CGPathRef path = dnPath(self.openedRect);
         self.panel.ignoresMouseEvents = !sameScreen || !CGPathContainsPoint(path, NULL, local, false);
         CGPathRelease(path);
@@ -739,6 +833,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
 - (void)setExpanded:(BOOL)expanded animated:(BOOL)animated {
     [self.hoverTimer invalidate]; self.hoverTimer = nil;
     [self.closeTimer invalidate]; self.closeTimer = nil;
+    if (!expanded) [self releaseSearch];
     BOOL changed = self.expanded != expanded;
     self.expanded = expanded;
     CGRect target = expanded ? self.openedRect : self.closedRect;
@@ -755,18 +850,26 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     float shadowOpacity = shapePresentation ? shapePresentation.shadowOpacity : self.shape.shadowOpacity;
     CALayer *bodyPresentation = self.body.layer.presentationLayer;
     float bodyOpacity = bodyPresentation ? bodyPresentation.opacity : self.body.layer.opacity;
+    CALayer *searchPresentation = self.searchView.layer.presentationLayer;
+    float searchOpacity = self.searchView.hidden ? 0
+        : searchPresentation ? searchPresentation.opacity : self.searchView.layer.opacity;
+    BOOL showBody = expanded && !self.searching;
     CALayer *compactPresentation = self.compact.layer.presentationLayer;
     float compactOpacity = compactPresentation ? compactPresentation.opacity : self.compact.layer.opacity;
     CGPathRef path = dnPath(target);
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     self.shape.path = path; self.shape.shadowPath = path; self.clip.path = path;
     self.shape.shadowOpacity = expanded || self.screen.safeAreaInsets.top <= 0 ? .4 : 0;
-    self.body.layer.opacity = expanded ? 1 : 0;
+    self.body.layer.opacity = showBody ? 1 : 0;
+    [self.body setAccessibilityHidden:!showBody];
+    self.searchView.layer.opacity = self.searching ? 1 : 0;
+    self.searchView.hidden = !self.searching && !(animate && searchOpacity > 0);
     self.glow.opacity = expanded ? 1 : 0;
     self.compact.layer.opacity = !expanded && self.showNowPlaying ? 1 : 0;
     // hitTest:nil permits crossfading the decorative view above interactive controls.
     self.compact.hidden = !self.showNowPlaying;
     self.open.hidden = self.collapse.hidden = !expanded;
+    self.search.hidden = !expanded || ![self searchSource].length;
     [CATransaction commit];
     if (animate) {
         NSMutableArray *values = [NSMutableArray new];
@@ -780,7 +883,8 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
             CGPathRef step = dnPath(r); [values addObject:(__bridge id)step]; CGPathRelease(step);
         }
         CAKeyframeAnimation *morph = [CAKeyframeAnimation animationWithKeyPath:@"path"];
-        morph.values = values; morph.duration = expanded ? .62 : .52;
+        // Resizing open content for search results is quicker than opening it.
+        morph.values = values; morph.duration = !expanded ? .52 : changed ? .62 : .4;
         [self.shape addAnimation:morph forKey:@"morph"]; [self.clip addAnimation:morph forKey:@"morph"];
         CAKeyframeAnimation *shadow = [morph copy]; shadow.keyPath = @"shadowPath"; [self.shape addAnimation:shadow forKey:@"morphShadow"];
         CABasicAnimation *shadowFade = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
@@ -789,12 +893,26 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         shadowFade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
         [self.shape addAnimation:shadowFade forKey:@"shadowFade"];
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @(bodyOpacity); fade.toValue = expanded ? @1 : @0;
-        fade.duration = expanded ? .32 : .18;
-        fade.beginTime = CACurrentMediaTime() + (expanded && bodyOpacity < .01 ? .1 : 0);
+        fade.fromValue = @(bodyOpacity); fade.toValue = showBody ? @1 : @0;
+        fade.duration = showBody ? .32 : .18;
+        fade.beginTime = CACurrentMediaTime() + (showBody && bodyOpacity < .01 ? .1 : 0);
         fade.fillMode = kCAFillModeBackwards;
         fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-        [self.body.layer addAnimation:fade forKey:@"reveal"]; [self.glow addAnimation:fade forKey:@"reveal"];
+        [self.body.layer addAnimation:fade forKey:@"reveal"];
+        // The background only changes with the notch itself, not between player and search.
+        if (changed) [self.glow addAnimation:fade forKey:@"reveal"];
+        CABasicAnimation *searchFade = [fade copy];
+        searchFade.fromValue = @(searchOpacity); searchFade.toValue = @(self.searchView.layer.opacity);
+        searchFade.duration = self.searching ? .24 : .14;
+        searchFade.beginTime = CACurrentMediaTime() + (self.searching && searchOpacity < .01 ? .08 : 0);
+        [CATransaction begin];
+        __weak DeskodyNotchHost *weakSelf = self;
+        [CATransaction setCompletionBlock:^{
+            DeskodyNotchHost *host = weakSelf;
+            if (!host.searching) host.searchView.hidden = YES;
+        }];
+        [self.searchView.layer addAnimation:searchFade forKey:@"reveal"];
+        [CATransaction commit];
         CABasicAnimation *wings = [CABasicAnimation animationWithKeyPath:@"opacity"];
         wings.fromValue = @(compactOpacity); wings.toValue = @(self.compact.layer.opacity);
         wings.duration = expanded ? .16 : .22;
@@ -805,6 +923,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     } else {
         [self.shape removeAllAnimations]; [self.clip removeAllAnimations];
         [self.body.layer removeAllAnimations]; [self.glow removeAllAnimations];
+        [self.searchView.layer removeAllAnimations];
         [self.compact.layer removeAllAnimations];
     }
     CGPathRelease(path);
@@ -840,6 +959,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     id player = self.snapshot[@"status"][@"player"];
     return [player isKindOfClass:NSDictionary.class] ? player : @{};
 }
+- (BOOL)controlsReady { return self.expanded && !self.searching && !self.busy; }
 - (void)syncTimeline {
     NSDictionary *player = [self player];
     double now = NSDate.date.timeIntervalSince1970;
@@ -864,7 +984,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
         self.seek.maxValue = valid ? MAX(0, [duration doubleValue]-.05) : 1;
         self.seek.doubleValue = MAX(0, MIN(self.seek.maxValue, value));
         self.seek.playerID = dnText(player[@"id"]); self.seek.trackID = dnText(player[@"trackId"]);
-        self.seek.enabled = self.expanded && !self.busy && valid && [player[@"canSeek"] boolValue];
+        self.seek.enabled = [self controlsReady] && valid && [player[@"canSeek"] boolValue];
     }
     self.elapsed.stringValue = valid ? dnTime(self.seek.doubleValue) : @"—:—";
     id labelDuration = self.seek.dragging ? (self.seek.dragDisplayDuration > 0 ? @(self.seek.dragDisplayDuration) : duration)
@@ -895,31 +1015,32 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     self.open.toolTip = self.open.accessibilityLabel; self.collapse.toolTip = self.collapse.accessibilityLabel;
     self.previous.toolTip = self.previous.accessibilityLabel; self.next.toolTip = self.next.accessibilityLabel;
     self.resume.toolTip = self.resume.accessibilityLabel;
-    self.play.enabled = self.expanded && !self.busy && [player[playing ? @"canPause" : @"canPlay"] boolValue];
-    self.previous.enabled = self.expanded && !self.busy && [player[@"canPrevious"] boolValue];
-    self.next.enabled = self.expanded && !self.busy && [player[@"canNext"] boolValue];
+    self.play.enabled = [self controlsReady] && [player[playing ? @"canPause" : @"canPlay"] boolValue];
+    self.previous.enabled = [self controlsReady] && [player[@"canPrevious"] boolValue];
+    self.next.enabled = [self controlsReady] && [player[@"canNext"] boolValue];
     BOOL enabled = [self.snapshot[@"settings"][@"enabled"] boolValue];
     self.flow.title = dnL(self.snapshot, @"Akış kontrolü");
     self.flow.image = dnSymbol(enabled ? @"waveform.circle.fill" : @"waveform.circle");
     self.flow.contentTintColor = enabled ? NSColor.whiteColor : [NSColor colorWithWhite:1 alpha:.45];
-    self.flow.enabled = self.expanded && !self.busy;
+    self.flow.enabled = [self controlsReady];
     [self.flow setAccessibilityLabel:dnL(self.snapshot, @"Akış kontrolü")];
     [self.flow setAccessibilityValue:enabled ? @1 : @0];
     [self.flow setAccessibilityRole:NSAccessibilityCheckBoxRole];
     self.resume.hidden = !manualPause && !stayQuiet;
-    self.resume.enabled = self.expanded && !self.busy && enabled;
+    self.resume.enabled = [self controlsReady] && enabled;
     NSString *context = @"";
     for (NSDictionary *rule in self.snapshot[@"settings"][@"rules"]) if ([rule[@"id"] isEqual:status[@"activeRule"]]) { context = dnText(rule[@"name"]); break; }
     self.contextLabel.stringValue = context.length ? context : (enabled ? dnL(self.snapshot, @"Aktif kural yok") : dnL(self.snapshot, @"Otomasyon kapalı"));
     self.contextLabel.toolTip = self.contextLabel.stringValue;
     self.errorLabel.stringValue = self.localError ?: dnText(status[@"error"]);
     self.errorLabel.toolTip = self.errorLabel.stringValue;
-    // Reserve an error row only when needed; camera-safe header height never changes.
-    CGFloat desiredHeight = self.notchSize.height + (self.errorLabel.stringValue.length ? 210 : 172);
-    if (self.openedRect.size.height != desiredHeight) {
-        NSRect rect = self.openedRect; rect.size.height = desiredHeight; self.openedRect = rect;
-        if (self.expanded) { [self setExpanded:YES animated:NO]; return; }
-    }
+    if (self.searching && ![self searchSource].length) { [self endSearch]; return; }
+    self.searchView.busy = self.choosing && self.busy;
+    self.search.hidden = !self.expanded || ![self searchSource].length;
+    self.search.image = dnSymbol(self.searching ? @"xmark" : @"magnifyingglass");
+    [self.search setAccessibilityLabel:dnL(self.snapshot, self.searching ? @"Aramayı kapat" : @"Müzik ara")];
+    self.search.toolTip = self.search.accessibilityLabel;
+    [self updateOpenedHeightAnimated:NO];
     [self updateArtwork:dnText(player[@"artwork"])];
     [self.cover setAccessibilityLabel:dnL(self.snapshot, @"Albüm kapağı")];
     self.miniCover.toolTip = self.titleLabel.stringValue;
@@ -1137,6 +1258,19 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [self send:stayQuiet ? @"pause" : @"resumeAutomation" payload:nil enabled:NO];
 }
 - (void)openPressed:(id)sender { [self setExpanded:NO animated:NO]; self.callback("open", "", false); }
+- (void)searchPressed:(id)sender { if (self.searching) [self endSearch]; else [self beginSearch]; }
+- (void)finishCommand:(NSString *)error {
+    BOOL chose = self.choosing;
+    self.busy = self.choosing = NO;
+    if (error) self.pendingSeek = nil;
+    if (chose && self.searching) {
+        self.searchView.busy = NO;
+        if (error) [self.searchView showError:error]; else [self endSearch];
+        return;
+    }
+    self.localError = error;
+    [self syncMedia];
+}
 - (void)collapsePressed:(id)sender {
     self.hoverSuppressed = YES;
     [self setExpanded:NO animated:YES];
@@ -1145,6 +1279,7 @@ static NSButton *dnButton(NSView *parent, NSRect frame, NSString *symbol, id tar
     [self.spaceTimer invalidate]; self.spaceTimer = nil;
     [self.visibilityTimer invalidate]; self.visibilityTimer = nil;
     self.enabled = NO;
+    [self releaseSearch];
     [self stopInteraction];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
@@ -1183,7 +1318,15 @@ void deskody_notch_snapshot(const char *json) {
 void deskody_notch_result(const char *error) {
     @autoreleasepool {
         NSString *message = error ? [NSString stringWithUTF8String:error] : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{ notchHost.busy = NO; notchHost.localError = message; if (message) notchHost.pendingSeek = nil; [notchHost syncMedia]; });
+        dispatch_async(dispatch_get_main_queue(), ^{ [notchHost finishCommand:message]; });
+    }
+}
+void deskody_notch_search(const char *json) {
+    if (!json) return;
+    @autoreleasepool {
+        id payload = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
+        if (![payload isKindOfClass:NSDictionary.class]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ [notchHost.searchView receive:payload]; });
     }
 }
 void deskody_notch_hide(void) { if (NSThread.isMainThread) [notchHost setExpanded:NO animated:NO]; }

@@ -27,7 +27,7 @@ fn cli_path() -> Result<String> {
     }
 }
 
-pub fn search(query: &str) -> Result<String> {
+pub fn search(query: &str, kind: &str) -> Result<String> {
     // Never interpret a search term as a CLI flag.
     if query.starts_with('-') {
         return Err(err("Spotify araması kısa çizgiyle başlayamaz."));
@@ -35,7 +35,7 @@ pub fn search(query: &str) -> Result<String> {
     process::run(
         &cli_path()?,
         &[
-            "search", query, "--type", "track", "--limit", "8", "--format", "json",
+            "search", query, "--type", kind, "--limit", "8", "--format", "json",
         ],
         Duration::from_secs(6),
     )

@@ -7,3 +7,5 @@ void deskody_notch_hide(void);
 // Any-thread, coalesced delivery to AppKit. Results belong only to notch-origin commands.
 void deskody_notch_snapshot(const char *json);
 void deskody_notch_result(const char *error);
+// Any-thread replies to the notch's "search" action, matched by request number.
+void deskody_notch_search(const char *json);

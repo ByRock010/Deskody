@@ -1,6 +1,7 @@
 #import "native-notch-audio.m"
 #define DeskodyNotchAudio FixtureNotchAudio
 #import "../src-tauri/native/notch.m"
+#import "../src-tauri/native/notch_search.m"
 #undef DeskodyNotchAudio
 #import <ApplicationServices/ApplicationServices.h>
 static void check(BOOL ok, NSString *message) {
@@ -11,6 +12,25 @@ static NSMutableDictionary *fixture;
 static NSDictionary *lastTransport;
 static BOOL failNext;
 static NSUInteger mediaCommands;
+static NSDictionary *lastSearch;
+static NSUInteger searches;
+static NSString *lastTarget;
+static NSString *coverFixture(void);
+static void reply(NSDictionary *payload) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    deskody_notch_search([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+}
+static void answerSearch(NSDictionary *search) {
+    BOOL lists = [search[@"kind"] isEqual:@"playlist"];
+    NSMutableArray *tracks = [NSMutableArray new];
+    for (NSUInteger i = 0; i < (lists ? 3 : 8); i++) [tracks addObject:@{
+        @"title":[NSString stringWithFormat:lists ? @"Night playlist %lu" : @"Night Drive %lu", (unsigned long)i + 1],
+        @"artist":lists ? @"Deskody" : @"Chromatic City",
+        @"url":[NSString stringWithFormat:@"https://music.youtube.com/%@=%lu", lists ? @"playlist?list" : @"watch?v", (unsigned long)i]}];
+    // Covers may overtake the results they belong to.
+    reply(@{@"request":search[@"request"], @"urls":@[tracks[0][@"url"], tracks[1][@"url"]], @"artwork":coverFixture()});
+    reply(@{@"request":search[@"request"], @"tracks":tracks});
+}
 static void publish(void) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:fixture options:0 error:nil];
     deskody_notch_snapshot([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
@@ -19,7 +39,16 @@ static void action(const char *name, const char *payload, bool enabled) {
     NSString *kind = [NSString stringWithUTF8String:name];
     if ([kind isEqual:@"observe"] || [kind isEqual:@"observeCompact"]) return;
     check(![kind isEqual:@"open"], @"media interaction never opens the main application");
-    mediaCommands++;
+    if ([kind isEqual:@"search"]) {
+        lastSearch = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:payload length:strlen(payload)] options:0 error:nil];
+        searches++;
+        answerSearch(lastSearch);
+        return;
+    }
+    if ([kind isEqual:@"playTarget"]) {
+        lastTarget = [NSString stringWithUTF8String:payload];
+        check(notchHost.searchView.busy, @"a chosen result shows progress until it starts");
+    } else mediaCommands++;
     BOOL failed = failNext; failNext = NO;
     if (!failed) {
         if ([kind isEqual:@"transport"]) {
@@ -89,6 +118,10 @@ static void move(NSPoint global) {
     CGWarpMouseCursorPosition(CGPointMake(global.x, top-global.y));
     [notchHost updatePointer:global];
 }
+static void typeCommand(SEL command) {
+    [notchHost.searchView control:notchHost.searchView.field
+        textView:(NSTextView *)notchHost.searchView.field.currentEditor doCommandBySelector:command];
+}
 static NSPoint inside(void) {
     return NSMakePoint(NSMidX(notchHost.panel.frame), NSMaxY(notchHost.panel.frame)-notchHost.notchSize.height-100);
 }
@@ -134,6 +167,7 @@ static void checkOverlayMembership(NSString *message) {
             @"id":@"browser:music.youtube.com",@"name":@"YouTube Music",@"trackId":@"track-a",@"track":@"Night Drive",@"artist":@"Chromatic City",
             @"artwork":coverFixture(),@"duration":@212,@"position":@34,@"playing":@YES,@"sampledAt":@(NSDate.date.timeIntervalSince1970),
             @"canSeek":@YES,@"canNext":@YES,@"canPrevious":@YES,@"canPause":@YES,@"canPlay":@YES}},
+        @"searchSource":@"YouTube Music",
         @"translations":[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:@"locales/en.json"] options:0 error:nil]
     };
     fixture = [NSJSONSerialization JSONObjectWithData:[NSJSONSerialization dataWithJSONObject:data options:0 error:nil] options:NSJSONReadingMutableContainers error:nil];
@@ -487,6 +521,97 @@ static void checkOverlayMembership(NSString *message) {
             break;
         }
         case 19: {
+            NSView *hit = [notchHost.root hitTest:[notchHost.search convertPoint:NSMakePoint(15,10) toView:notchHost.root.superview]];
+            check(!notchHost.search.hidden && (hit == notchHost.search || [hit isDescendantOf:notchHost.search]),
+                @"the search button sits beside the camera area");
+            check(NSMinX(notchHost.search.frame) > NSMidX(notchHost.root.bounds) + notchHost.notchSize.width/2
+                && NSMaxX(notchHost.search.frame) <= NSMinX(notchHost.collapse.frame), @"the search button overlaps neither the camera nor collapse");
+            check(!notchHost.panel.canBecomeKeyWindow && !notchHost.panel.keyWindow, @"media controls never accept the keyboard");
+            CGFloat player = notchHost.openedRect.size.height;
+            [notchHost.search performClick:nil];
+            check(notchHost.searching && notchHost.panel.keyWindow && notchHost.searchView.field.currentEditor == notchHost.panel.firstResponder,
+                @"opening search focuses its field in the nonactivating panel");
+            check(notchHost.openedRect.size.height < player / 2 + notchHost.notchSize.height, @"an empty search is smaller than the player");
+            check(!notchHost.play.enabled && !notchHost.seek.enabled && !notchHost.flow.enabled, @"covered media controls are disabled");
+            NSEvent *quit = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
+                timestamp:0 windowNumber:notchHost.panel.windowNumber context:nil characters:@"q" charactersIgnoringModifiers:@"q" isARepeat:NO keyCode:12];
+            check([notchHost.panel performKeyEquivalent:quit], @"Command-Q for the app in front never reaches Deskody");
+            [notchHost.searchView.field.currentEditor insertText:@"n"];
+            check(!notchHost.searchView.message.length && !searches, @"a single character does not search");
+            [notchHost.searchView.field.currentEditor insertText:@"ight"];
+            NSPoint p = inside(); move(NSMakePoint(p.x+400,p.y-100));
+            break;
+        }
+        case 20: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check(searches == 1 && [lastSearch[@"query"] isEqual:@"night"] && [lastSearch[@"kind"] isEqual:@"track"],
+                @"typing sends one delayed request with the whole query");
+            check(notchHost.expanded && notchHost.searching, @"a pointer outside the panel does not interrupt typing");
+            check(view.rows.count == 8 && view.selected == 0 && [((DeskodyNotchResult *)view.rows[0]).cover.image isEqual:((DeskodyNotchResult *)view.rows[1]).cover.image],
+                @"results show covers that arrived before them");
+            check(NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height,
+                @"a full result list fits the fixed canvas");
+            typeCommand(@selector(moveUp:));
+            check(view.selected == 7 && NSMinY(view.rows[7].visibleRect) == 0 && view.rows[7].visibleRect.size.height == 40,
+                @"arrow keys wrap around and scroll to the selected result");
+            typeCommand(@selector(moveDown:));
+            check(view.selected == 0, @"arrow keys return to the first result");
+            capture(@"/tmp/deskody-notch-search.png");
+            move(inside());
+            answerSearch(@{@"request":@1, @"kind":@"playlist"});
+            typeCommand(@selector(insertTab:));
+            check(searches == 2 && [lastSearch[@"kind"] isEqual:@"playlist"] && [lastSearch[@"query"] isEqual:@"night"],
+                @"Tab repeats the query for playlists at once");
+            break;
+        }
+        case 21: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check(view.rows.count == 3 && [view.rows[0].accessibilityLabel isEqual:@"Night playlist 1, Deskody"], @"playlists replace songs");
+            capture(@"/tmp/deskody-notch-playlists.png");
+            answerSearch(@{@"request":@1, @"kind":@"track"});
+            NSView *hit = [notchHost.root hitTest:[view.rows[1] convertPoint:NSMakePoint(80,20) toView:notchHost.root.superview]];
+            check(hit == view.rows[1], @"results receive real AppKit hit testing");
+            failNext = YES;
+            [view.rows[1] performClick:nil];
+            check([lastTarget isEqual:@"https://music.youtube.com/playlist?list=1"], @"choosing a result plays its own target");
+            break;
+        }
+        case 22: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check(view.rows.count == 3, @"late results of an earlier request are ignored");
+            check(notchHost.searching && !view.busy && [view.message containsString:@"save failed"], @"a failed start keeps the results and shows why");
+            CGFloat oneLine = view.desiredHeight;
+            [view showError:[@"" stringByPaddingToLength:240 withString:@"A long provider error " startingAtIndex:0]];
+            check(view.desiredHeight > oneLine && NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height,
+                @"a long error wraps within the fixed canvas");
+            capture(@"/tmp/deskody-notch-search-error.png");
+            lastTarget = nil;
+            typeCommand(@selector(insertNewline:));
+            check([lastTarget isEqual:@"https://music.youtube.com/playlist?list=1"], @"Return plays the selected result");
+            break;
+        }
+        case 23: {
+            check(!notchHost.searching && notchHost.expanded && notchHost.flow.enabled && notchHost.searchView.hidden,
+                @"a started result returns to the player");
+            check(!notchHost.panel.keyWindow && !notchHost.panel.canBecomeKeyWindow && !NSApp.active, @"closing search hands the keyboard back");
+            [notchHost.search performClick:nil];
+            check(!notchHost.searchView.field.stringValue.length && !notchHost.searchView.rows.count, @"search reopens empty");
+            [notchHost.searchView.field.currentEditor insertText:@"x"];
+            typeCommand(@selector(cancelOperation:));
+            check(notchHost.searching && !notchHost.searchView.field.stringValue.length, @"Escape clears the query first");
+            typeCommand(@selector(cancelOperation:));
+            check(!notchHost.searching && notchHost.expanded, @"Escape on an empty field returns to the player");
+            [notchHost beginSearch];
+            [notchHost setExpanded:NO animated:YES];
+            check(!notchHost.searching && !notchHost.panel.keyWindow, @"collapsing releases the keyboard");
+            [notchHost setExpanded:YES animated:NO];
+            [notchHost beginSearch];
+            fixture[@"searchSource"] = NSNull.null;
+            [notchHost applySnapshot:fixture];
+            check(!notchHost.searching && notchHost.search.hidden && searches == 2, @"a player without a catalogue offers no search");
+            break;
+        }
+        case 24: {
             check(notchHost.cover.artwork.sublayers.count == 1, @"the expanded fade releases its outgoing layer");
             [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
             [notchHost applySnapshot:fixture];
@@ -499,7 +624,7 @@ static void checkOverlayMembership(NSString *message) {
             [notchHost applySnapshot:fixture];
             break;
         }
-        case 20: {
+        case 25: {
             check(!notchHost.overlaySpace, @"desktop-only notch uses AppKit Space membership");
             if (self.expected) {
                 check(!notchHost.panel.onActiveSpace && !notchHost.globalMonitor && !notchHost.compactTimer && !notchHost.progressTimer,
@@ -518,7 +643,7 @@ static void checkOverlayMembership(NSString *message) {
             }
             break;
         }
-        case 21: {
+        case 26: {
             if (self.expected) check([notchHost panelIsOnScreen] && notchHost.globalMonitor && notchHost.compactTimer,
                 @"fullscreen opt-in restores controls in place without changing focus");
             DeskodyNotchHost *host = notchHost;
@@ -526,7 +651,7 @@ static void checkOverlayMembership(NSString *message) {
             check(!host.globalMonitor && !host.localMonitor && !host.compactTimer && !host.progressTimer
                 && !host.panel.visible && !host.overlaySpace, @"teardown releases native resources");
             move(self.originalPointer);
-            check(mediaCommands == 5, @"only explicit test controls produced media commands");
+            check(mediaCommands == 5 && searches == 2, @"only explicit test controls produced media commands");
             [self.timer invalidate]; [NSApp terminate:nil];
             break;
         }
@@ -537,6 +662,6 @@ static void checkOverlayMembership(NSString *message) {
 int main(int argc, const char **argv) { @autoreleasepool {
     [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     NotchTest *test = [NotchTest new]; if (argc>1) test.expected = atoi(argv[1]); NSApp.delegate = test;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25*NSEC_PER_SEC),dispatch_get_main_queue(),^{ check(NO,@"notch test timed out"); });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 28*NSEC_PER_SEC),dispatch_get_main_queue(),^{ check(NO,@"notch test timed out"); });
     [NSApp run]; return 0;
 } }

@@ -59,6 +59,7 @@ mod mac_menu {
         pub fn deskody_notch_hide();
         fn deskody_notch_snapshot(json: *const c_char);
         fn deskody_notch_result(error: *const c_char);
+        fn deskody_notch_search(json: *const c_char);
         pub fn mo_observe_activation(changed: unsafe extern "C" fn());
     }
     pub unsafe extern "C" fn application_activated() {
@@ -71,6 +72,12 @@ mod mac_menu {
     }
     pub fn publish(snapshot: &Snapshot) {
         let mut payload = serde_json::to_value(snapshot).unwrap_or_default();
+        // Names the catalogue the notch can search; absent when there is none.
+        payload["searchSource"] = match crate::search::source(&snapshot.settings) {
+            Some(crate::search::Source::Spotify) => "Spotify".into(),
+            Some(crate::search::Source::YoutubeMusic) => "YouTube Music".into(),
+            None => serde_json::Value::Null,
+        };
         payload["translations"] =
             serde_json::to_value(crate::i18n::catalogue()).unwrap_or_default();
         if let Some(error) = snapshot.status.error.as_ref() {
@@ -86,6 +93,47 @@ mod mac_menu {
                 deskody_notch_snapshot(json.as_ptr());
             }
         }
+    }
+    #[derive(serde::Deserialize)]
+    struct NotchSearch {
+        request: u64,
+        kind: crate::search::Kind,
+        query: String,
+    }
+    fn send_search(payload: serde_json::Value) {
+        if let Ok(json) = CString::new(payload.to_string()) {
+            unsafe { deskody_notch_search(json.as_ptr()) };
+        }
+    }
+    /// Outside the command queue, like the main window's search. Never starts playback.
+    async fn search(app: &tauri::AppHandle, payload: &str) {
+        let Ok(NotchSearch {
+            request,
+            kind,
+            query,
+        }) = serde_json::from_str(payload)
+        else {
+            return;
+        };
+        let service = app.state::<Service>();
+        let result = search_catalogue(&service, None, kind, query, move |cover| {
+            send_search(serde_json::json!({
+                "request": request, "urls": cover.urls, "artwork": cover.artwork,
+            }));
+        })
+        .await;
+        send_search(match result {
+            Ok(tracks) => serde_json::json!({ "request": request, "tracks": tracks }),
+            Err(error) => {
+                let language = service
+                    .get()
+                    .map(|s| s.settings.language)
+                    .unwrap_or_default();
+                serde_json::json!({
+                    "request": request, "error": crate::i18n::text(language, &error),
+                })
+            }
+        });
     }
     pub unsafe extern "C" fn action(action: *const c_char, rule: *const c_char, enabled: bool) {
         unsafe {
@@ -138,6 +186,10 @@ mod mac_menu {
             return;
         }
         tauri::async_runtime::spawn(async move {
+            if action == "search" {
+                search(&app, &rule).await;
+                return;
+            }
             let service = app.state::<Service>();
             if action == "quit" {
                 service.stop().await;
@@ -170,6 +222,7 @@ mod mac_menu {
                     Err(_) => Err(crate::model::err("Geçersiz medya komutu")),
                 },
                 "play" | "pause" | "resumeAutomation" => service.media(action).await,
+                "playTarget" => service.play_target(rule).await,
                 _ => Err(crate::model::err("Bilinmeyen menü komutu")),
             };
             if let Ok(snapshot) = service.get() {
@@ -337,6 +390,21 @@ async fn search_tracks(
     query: String,
     service: State<'_, Service>,
 ) -> Result<Vec<crate::search::Track>, String> {
+    let kind = crate::search::Kind::Track;
+    search_catalogue(&service, Some(source), kind, query, move |cover| {
+        let _ = covers.send(cover);
+    })
+    .await
+}
+
+/// Shared by the main window and the notch. Without a source, use the committed player's.
+async fn search_catalogue(
+    service: &Service,
+    source: Option<crate::search::Source>,
+    kind: crate::search::Kind,
+    query: String,
+    covers: impl Fn(SearchCover) + Clone + Send + 'static,
+) -> Result<Vec<crate::search::Track>, String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static LATEST: AtomicU64 = AtomicU64::new(0);
     static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
@@ -345,10 +413,13 @@ async fn search_tracks(
         .try_acquire()
         .map_err(|_| "Arama devam ediyor. Biraz sonra tekrar dene.")?;
     let settings = service.get().map_err(|e| e.to_string())?.settings;
+    let source = source
+        .or_else(|| crate::search::source(&settings))
+        .ok_or("Arama için önce müzik kaynağını Ayarlar’da kaydet.")?;
     let generation = LATEST.fetch_add(1, Ordering::Relaxed) + 1;
     let tracks = tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
-        crate::search::search(&settings, source, &query)
+        crate::search::search(&settings, source, kind, &query)
     })
     .await
     .map_err(|_| "Şarkı araması tamamlanamadı.")?
@@ -366,7 +437,7 @@ async fn search_tracks(
             .map(|t| t.url.clone())
             .collect();
         let image = image.clone();
-        let channel = covers.clone();
+        let covers = covers.clone();
         tauri::async_runtime::spawn(async move {
             let Ok(permit) = DOWNLOADS.acquire().await else {
                 return;
@@ -378,7 +449,7 @@ async fn search_tracks(
                 let _permit = permit;
                 if let Some(artwork) = crate::artwork::search_cover(&image) {
                     if generation == LATEST.load(Ordering::Relaxed) {
-                        let _ = channel.send(SearchCover { urls, artwork });
+                        covers(SearchCover { urls, artwork });
                     }
                 }
             })

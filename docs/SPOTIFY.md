@@ -27,6 +27,8 @@ Yerel macOS araması, çalışan istemcinin aynı paket yolundan `spotify_cli se
 
 Yerel aramadaki `spotify:image:` kimliğinin 40 onaltılık karakteri doğrulanıp Spotify görsel adresi oluşturulur. Web API sonuçlarında `album.images` içinden küçük bir kapak seçilir. Deskody, kapakları izin verilen sunuculardan arka planda indirir. Kural dosyasına görsel veya kapak adresi eklenmez.
 
+Notch araması liste de arayabilir (`--type playlist`, Web API’de `type=playlist`). 2026-12-27’de çalışan istemcinin `playlists[]` kayıtlarında `uri`, `name`, `author` ve `image` görüldü. Kapağı olmayan listelerde `image`, dört albüm görselini `spotify:mosaic:` ile sıralar; Deskody ilkini gösterir. Web API `playlists.items[]` içinde kullanılamayan listeler için `null` döndürebilir.
+
 ## Şarkı bağlantıları
 
 React ve Rust doğrulayıcıları Spotify `track`, `playlist`, `album` HTTPS bağlantılarını ve karşılık gelen `spotify:` URI’larını kabul eder. `si` gibi paylaşım parametreleri temizlenir. Sahte alan adı, kimlik bilgileri, fazladan yol segmenti ve desteklenmeyen türler reddedilir. Ortak fixture iki dili aynı örneklerle sınar; mevcut ayar alanı ve kullanıcı kuralları korunur.

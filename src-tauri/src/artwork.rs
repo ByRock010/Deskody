@@ -20,8 +20,12 @@ pub fn allowed_url(raw: &str) -> bool {
         && url.host_str().is_some_and(|h| {
             [
                 "i.scdn.co",
+                "mosaic.scdn.co",
                 "image-cdn-ak.spotifycdn.com",
                 "image-cdn-fa.spotifycdn.com",
+                "seed-mix-image.spotifycdn.com",
+                // YouTube Music serves community playlist covers from here.
+                "yt3.ggpht.com",
             ]
             .contains(&h)
                 || ["ytimg.com", "googleusercontent.com", "mzstatic.com"]

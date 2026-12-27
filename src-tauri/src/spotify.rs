@@ -459,13 +459,13 @@ impl WebApi {
 
 // Independent of the automation worker and its player cache. Keep Retry-After
 // across searches without keeping another copy of credentials between requests.
-pub fn search(id: &str, query: &str) -> Result<serde_json::Value> {
+pub fn search(id: &str, query: &str, kind: &str) -> Result<serde_json::Value> {
     static RETRY: Mutex<Option<Instant>> = Mutex::new(None);
     check_client_id(id)?;
     let mut web = WebApi::new();
     web.client_id = id.into();
     let params = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs([("type", "track"), ("limit", "8"), ("q", query)])
+        .extend_pairs([("type", kind), ("limit", "8"), ("q", query)])
         .finish();
     if let Some(until) = *RETRY
         .lock()

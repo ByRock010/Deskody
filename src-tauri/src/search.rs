@@ -16,6 +16,36 @@ pub enum Source {
     YoutubeMusic,
 }
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    #[default]
+    Track,
+    Playlist,
+}
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Track => "track",
+            Self::Playlist => "playlist",
+        }
+    }
+}
+
+/// The searchable catalogue of the committed player, if it has one.
+pub fn source(settings: &Settings) -> Option<Source> {
+    if settings.targets_spotify() {
+        Some(Source::Spotify)
+    } else if settings.provider == Provider::System
+        && settings.target_player == "browser:music.youtube.com"
+    {
+        Some(Source::YoutubeMusic)
+    } else {
+        None
+    }
+}
+
+/// A song, or a playlist whose `artist` is its owner.
 #[derive(Debug, Serialize)]
 pub struct Track {
     title: String,
@@ -25,37 +55,34 @@ pub struct Track {
     pub cover: Option<String>,
 }
 
-pub fn search(settings: &Settings, source: Source, query: &str) -> Result<Vec<Track>> {
+pub fn search(settings: &Settings, source: Source, kind: Kind, query: &str) -> Result<Vec<Track>> {
     let query = query.trim();
     if !(2..=120).contains(&query.chars().count()) || query.chars().any(char::is_control) {
         return Err(err("Arama için 2–120 karakter gir."));
     }
     // Never redirect a stale search to a different service.
+    if self::source(settings) != Some(source) {
+        return Err(err("Arama için önce müzik kaynağını Ayarlar’da kaydet."));
+    }
     match source {
-        Source::YoutubeMusic
-            if settings.provider == Provider::System
-                && settings.target_player == "browser:music.youtube.com" =>
-        {
-            youtube(query, settings.language)
-        }
-        Source::Spotify if settings.targets_spotify() => {
+        Source::YoutubeMusic => youtube(query, kind, settings.language),
+        Source::Spotify => {
             if settings.provider == Provider::Spotify && settings.spotify_web {
-                return spotify_tracks(&crate::spotify::search(
-                    &settings.spotify_client_id,
-                    query,
-                )?);
+                return spotify_results(
+                    &crate::spotify::search(&settings.spotify_client_id, query, kind.name())?,
+                    kind,
+                );
             }
             #[cfg(target_os = "macos")]
             {
-                let raw = crate::spotify_desktop::search(query)?;
-                spotify_tracks(&serde_json::from_str(&raw).map_err(|_| err(INVALID))?)
+                let raw = crate::spotify_desktop::search(query, kind.name())?;
+                spotify_results(&serde_json::from_str(&raw).map_err(|_| err(INVALID))?, kind)
             }
             #[cfg(not(target_os = "macos"))]
             Err(err(
                 "Şarkı aramak için Ayarlar’dan Spotify Web API’yi etkinleştirip hesabını bağla.",
             ))
         }
-        _ => Err(err("Arama için önce müzik kaynağını Ayarlar’da kaydet.")),
     }
 }
 
@@ -93,7 +120,13 @@ fn thumbnail(images: &Value) -> Option<String> {
 
 fn spotify_cover(item: &Value) -> Option<String> {
     if let Some(image) = item["image"].as_str() {
-        if let Some(id) = image.strip_prefix("spotify:image:") {
+        // Playlists without their own cover list four album images. Use the first.
+        let id = image.strip_prefix("spotify:image:").or_else(|| {
+            image
+                .strip_prefix("spotify:mosaic:")
+                .and_then(|ids| ids.split(':').next())
+        });
+        if let Some(id) = id {
             if id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Some(format!("https://i.scdn.co/image/{id}"));
             }
@@ -101,7 +134,7 @@ fn spotify_cover(item: &Value) -> Option<String> {
             return Some(image.to_owned());
         }
     }
-    thumbnail(&item["album"]["images"])
+    thumbnail(&item["album"]["images"]).or_else(|| thumbnail(&item["images"]))
 }
 
 fn track(title: &str, artist: String, url: String, cover: Option<String>) -> Option<Track> {
@@ -117,13 +150,43 @@ fn track(title: &str, artist: String, url: String, cover: Option<String>) -> Opt
     })
 }
 
-fn spotify_tracks(response: &Value) -> Result<Vec<Track>> {
-    // CLI returns tracks[] with artist strings, Web API returns tracks.items[] with objects.
-    let rows = response["tracks"]
+fn spotify_results(response: &Value, kind: Kind) -> Result<Vec<Track>> {
+    match kind {
+        Kind::Track => spotify_tracks(response),
+        Kind::Playlist => spotify_playlists(response),
+    }
+}
+
+// CLI returns the rows directly, Web API under items. It uses null for unavailable playlists.
+fn spotify_rows<'a>(response: &'a Value, key: &str) -> Result<impl Iterator<Item = &'a Value>> {
+    let rows = &response[key];
+    Ok(rows
         .as_array()
-        .or_else(|| response["tracks"]["items"].as_array())
-        .ok_or_else(|| err(INVALID))?;
-    collect(rows.iter(), |item| {
+        .or_else(|| rows["items"].as_array())
+        .ok_or_else(|| err(INVALID))?
+        .iter()
+        .filter(|row| !row.is_null()))
+}
+
+fn spotify_playlists(response: &Value) -> Result<Vec<Track>> {
+    collect(spotify_rows(response, "playlists")?, |item| {
+        let uri = config::spotify_uri(item["uri"].as_str()?).ok()?;
+        let id = uri.strip_prefix("spotify:playlist:")?;
+        let owner = item["author"]
+            .as_str()
+            .or_else(|| item["owner"]["display_name"].as_str());
+        track(
+            item["name"].as_str()?,
+            owner.unwrap_or_default().to_owned(),
+            format!("https://open.spotify.com/playlist/{id}"),
+            spotify_cover(item),
+        )
+    })
+}
+
+fn spotify_tracks(response: &Value) -> Result<Vec<Track>> {
+    // CLI lists artists as strings, Web API as objects.
+    collect(spotify_rows(response, "tracks")?, |item| {
         let uri = item["uri"].as_str()?;
         let id = uri.strip_prefix("spotify:track:")?;
         if id.len() != 22 {
@@ -145,8 +208,12 @@ fn spotify_tracks(response: &Value) -> Result<Vec<Track>> {
     })
 }
 
-fn youtube(query: &str, language: Language) -> Result<Vec<Track>> {
-    // Public WEB_REMIX song filter. No cookies, browser session, API key or tab navigation.
+fn youtube(query: &str, kind: Kind, language: Language) -> Result<Vec<Track>> {
+    let filter = match kind {
+        Kind::Track => "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D",
+        Kind::Playlist => "EgeKAQQoAEABagoQAxAEEAkQChAF",
+    };
+    // Public WEB_REMIX song and playlist filters. No cookies, browser session, API key or tab navigation.
     let response = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(8))
         .connect_timeout(Duration::from_secs(3))
@@ -157,7 +224,7 @@ fn youtube(query: &str, language: Language) -> Result<Vec<Track>> {
         .json(&json!({
             "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20261213.01.00", "hl": language}},
             "query": query,
-            "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
+            "params": filter
         }))
         .send().map_err(|_| err(YOUTUBE_ERROR))?;
     if !response.status().is_success() {
@@ -165,10 +232,30 @@ fn youtube(query: &str, language: Language) -> Result<Vec<Track>> {
     }
     let data: Value = serde_json::from_reader(std::io::BufReader::new(response.take(1024 * 1024)))
         .map_err(|_| err(INVALID))?;
-    youtube_tracks(&data)
+    youtube_results(&data, kind)
 }
 
-fn youtube_tracks(response: &Value) -> Result<Vec<Track>> {
+// An ID must not smuggle in further playback parameters.
+fn youtube_id(id: &str) -> Option<&str> {
+    id.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        .then_some(id)
+}
+
+fn youtube_track_url(item: &Value) -> Option<String> {
+    let id = youtube_id(item["playlistItemData"]["videoId"].as_str()?)?;
+    config::youtube_music_uri(&format!("https://music.youtube.com/watch?v={id}")).ok()
+}
+
+fn youtube_playlist_url(item: &Value) -> Option<String> {
+    let id = item["navigationEndpoint"]["browseEndpoint"]["browseId"]
+        .as_str()?
+        .strip_prefix("VL")
+        .and_then(youtube_id)?;
+    config::youtube_music_uri(&format!("https://music.youtube.com/playlist?list={id}")).ok()
+}
+
+fn youtube_results(response: &Value, kind: Kind) -> Result<Vec<Track>> {
     let sections = response.pointer("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents")
         .and_then(Value::as_array).ok_or_else(|| err(INVALID))?;
     let mut shelves = sections
@@ -182,34 +269,33 @@ fn youtube_tracks(response: &Value) -> Result<Vec<Track>> {
     {
         return Err(err(INVALID));
     }
-    collect(shelves.flatten(), |row| {
-        let item = &row["musicResponsiveListItemRenderer"];
-        let id = item["playlistItemData"]["videoId"].as_str()?;
-        if id.len() != 11
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        {
-            return None;
-        }
-        let columns = &item["flexColumns"];
-        let title = columns[0]
-            .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")?
-            .as_str()?;
-        let artist = columns[1]
-            .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")?
-            .as_array()?
-            .iter()
-            .filter_map(|run| run["text"].as_str())
-            .take_while(|s| !s.contains('•'))
-            .collect::<String>();
-        track(
-            title,
-            artist,
-            format!("https://music.youtube.com/watch?v={id}"),
-            thumbnail(&item["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]),
-        )
-    })
+    let parse: fn(&Value) -> Option<Track> = match kind {
+        Kind::Track => |row| youtube_row(row, youtube_track_url),
+        Kind::Playlist => |row| youtube_row(row, youtube_playlist_url),
+    };
+    collect(shelves.flatten(), parse)
+}
+
+fn youtube_row(row: &Value, target: fn(&Value) -> Option<String>) -> Option<Track> {
+    let item = &row["musicResponsiveListItemRenderer"];
+    let url = target(item)?;
+    let columns = &item["flexColumns"];
+    let title = columns[0]
+        .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")?
+        .as_str()?;
+    let artist = columns[1]
+        .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")?
+        .as_array()?
+        .iter()
+        .filter_map(|run| run["text"].as_str())
+        .take_while(|s| !s.contains('•'))
+        .collect::<String>();
+    track(
+        title,
+        artist,
+        url,
+        thumbnail(&item["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"]),
+    )
 }
 
 #[cfg(test)]
@@ -235,6 +321,68 @@ mod tests {
         assert!(spotify_tracks(&json!({"tracks":[]})).unwrap().is_empty());
         assert!(spotify_tracks(&json!({"tracks":[bad]})).is_err());
         assert!(spotify_tracks(&json!({})).is_err());
+    }
+
+    #[test]
+    fn spotify_playlists_accept_both_formats_and_name_their_owner() {
+        let id = "1234567890123456789012";
+        let image = "0123456789abcdef0123456789abcdef01234567";
+        let cli = json!({"uri":format!("spotify:playlist:{id}"),"name":"Mix","author":"Baha",
+            "image":format!("spotify:mosaic:{image}:{image}:{image}:{image}")});
+        let web = json!({"uri":format!("spotify:playlist:{id}"),"name":"Mix","owner":{"display_name":"Baha"},
+            "images":[{"url":"https://i.scdn.co/image/cover","width":null}]});
+        let song = json!({"uri":format!("spotify:track:{id}"),"name":"Song"});
+        for (response, cover) in [
+            (json!({"tracks":[],"playlists":[song, cli]}), image),
+            (json!({"playlists":{"items":[null, web]}}), "cover"),
+        ] {
+            let items = spotify_results(&response, Kind::Playlist).unwrap();
+            assert_eq!(items.len(), 1);
+            assert_eq!(
+                (items[0].title.as_str(), items[0].artist.as_str()),
+                ("Mix", "Baha")
+            );
+            assert_eq!(
+                items[0].url,
+                format!("https://open.spotify.com/playlist/{id}")
+            );
+            assert_eq!(
+                items[0].cover,
+                Some(format!("https://i.scdn.co/image/{cover}"))
+            );
+        }
+        assert!(
+            spotify_results(&json!({"playlists":{"items":[null]}}), Kind::Playlist)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn youtube_playlists_use_their_own_identifier() {
+        let row = |id: &str| {
+            json!({"musicResponsiveListItemRenderer":{
+                "navigationEndpoint":{"browseEndpoint":{"browseId":id}},
+                "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[
+                    {"width":192,"url":"https://yt3.ggpht.com/cover"}
+                ]}}},
+                "flexColumns":[
+                  {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Rock"}]}}},
+                  {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Owner"},{"text":" • "},{"text":"53 songs"}]}}}
+                ]
+            }})
+        };
+        let response = json!({"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicShelfRenderer":{"contents":[row("MPREb_album"),row("VLPL1&index=2"),row("VLPL_abc-1")]}}
+        ]}}}}]}}});
+        let items = youtube_results(&response, Kind::Playlist).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].url,
+            "https://music.youtube.com/playlist?list=PL_abc-1"
+        );
+        assert_eq!(items[0].artist, "Owner");
+        assert!(items[0].cover.is_some());
     }
 
     #[test]
@@ -290,7 +438,7 @@ mod tests {
         let response = json!({"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
             {"musicShelfRenderer":{"contents":[song("invalid&v=x"),song("a12345678_-"),song("a12345678_-")]}}
         ]}}}}]}}});
-        let items = youtube_tracks(&response).unwrap();
+        let items = youtube_results(&response, Kind::Track).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "Şarkı");
         assert_eq!(
@@ -302,22 +450,22 @@ mod tests {
             items[0].url,
             "https://music.youtube.com/watch?v=a12345678_-"
         );
-        assert!(youtube_tracks(&json!({})).is_err());
+        assert!(youtube_results(&json!({}), Kind::Track).is_err());
     }
 
     #[test]
     fn rejects_stale_source_and_bad_search_terms_before_io() {
         let settings = Settings::default();
-        assert!(search(&settings, Source::YoutubeMusic, "song").is_err());
+        assert!(search(&settings, Source::YoutubeMusic, Kind::Track, "song").is_err());
         for q in ["  a ", "a\nb", &"a".repeat(121)] {
-            assert!(search(&settings, Source::Spotify, q).is_err());
+            assert!(search(&settings, Source::Spotify, Kind::Track, q).is_err());
         }
         let settings = Settings {
             provider: Provider::System,
             target_player: "browser:music.youtube.com".into(),
             ..settings
         };
-        assert!(search(&settings, Source::Spotify, "song").is_err());
+        assert!(search(&settings, Source::Spotify, Kind::Track, "song").is_err());
     }
 
     #[test]
@@ -340,16 +488,26 @@ mod tests {
     }
 
     fn check_live(settings: &Settings, source: Source) {
-        let tracks = search(settings, source, "Oasis Wonderwall").unwrap();
-        assert!(!tracks.is_empty() && tracks.len() <= LIMIT);
-        let cover = tracks[0].cover.as_deref().expect("missing cover");
-        assert!(artwork::search_cover(cover).is_some_and(|image| image.starts_with("data:image/")));
-        assert!(tracks
-            .iter()
-            .all(|t| config::target_for_settings(&t.url, settings)));
-        assert!(tracks
-            .iter()
-            .any(|t| t.title.to_lowercase().contains("wonderwall")
-                && t.artist.to_lowercase().contains("oasis")));
+        for (kind, query) in [(Kind::Track, "Oasis Wonderwall"), (Kind::Playlist, "rock")] {
+            let tracks = search(settings, source, kind, query).unwrap();
+            assert!(!tracks.is_empty() && tracks.len() <= LIMIT);
+            assert!(tracks
+                .iter()
+                .all(|t| config::target_for_settings(&t.url, settings)));
+            assert!(tracks
+                .iter()
+                .filter_map(|t| t.cover.as_deref())
+                .take(2)
+                .any(|url| artwork::search_cover(url)
+                    .is_some_and(|image| image.starts_with("data:image/"))));
+            match kind {
+                Kind::Track => assert!(tracks.iter().any(|t| t
+                    .title
+                    .to_lowercase()
+                    .contains("wonderwall")
+                    && t.artist.to_lowercase().contains("oasis"))),
+                Kind::Playlist => assert!(tracks.iter().all(|t| t.url.contains("playlist"))),
+            }
+        }
     }
 }

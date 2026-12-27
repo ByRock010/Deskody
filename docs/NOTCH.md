@@ -39,8 +39,44 @@ not create a notch window; their existing quick panel is unchanged.
   Expanded content adds 172 points below the camera header (210 for an error),
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
+- The magnifying glass beside the collapse button opens music search. See below.
 - `Settings → Deskody Notch` or the native menu's `Show notch` saves the preference
   immediately. Turning it off removes mouse monitors, the window and polling timers.
+
+## Music search
+
+The search replaces the player inside the expanded notch; the collapsed notch does not
+change. An empty search is a single field, smaller than the player. The panel grows only
+when results arrive: up to four and a half 40-point rows, the rest by scrolling. A
+**Songs / Playlists** switch in the field selects the kind. Each request returns up to eight.
+
+- Typing at least two characters searches after 350 ms. Earlier results stay dimmed until
+  the next ones arrive. Up/Down selects, Return plays, Tab switches the kind, Escape clears
+  the text and then returns to the player. Return never starts a result of an earlier query.
+- It uses the committed player's catalogue, Spotify or YouTube Music. The snapshot names it
+  in `searchSource`; without one there is no search button.
+- A chosen result plays at once and the player returns. An error stays above the results.
+- Pointer exit does not close an open search. A click elsewhere, Escape, the header buttons
+  or losing keyboard focus does.
+
+`native/notch_search.m` draws the view and numbers each request. The host sends `search`
+`{request, kind, query}` and `playTarget` (a URL) through the notch callback. `desktop.rs`
+answers searches with `deskody_notch_search`, first the text, then each cover. It shares
+`search_catalogue`, its limits and the artwork allowlist with the main window. Replies with
+an old request number are dropped. Searching never starts or changes playback.
+
+`Service::play_target` validates the link against the committed source, then uses the same
+background open command as rules. No player is activated. The chosen music stays for the
+work rule in effect, including pause/resume and rule reevaluation. A different settled play
+rule starts its own music, as does returning to automation. User pause rules still win.
+
+**Keyboard focus.** The panel can become key only while search is open. It is nonactivating,
+so the frontmost application and Space do not change. On close it calls `resignKeyWindow`,
+after which WindowServer gives the keyboard back to the previous application. Ordering the
+panel out would do the same but drop its overlay Space. If a Deskody window had the keyboard,
+that window becomes key again. While it is key, the panel handles the editing shortcuts and
+swallows Quit, Close, Hide, Minimize, New and Settings, which would otherwise act on Deskody
+although another application looks active.
 
 ## Live audio
 
@@ -79,7 +115,8 @@ This remains independent of interruption detection and media polling.
 
 ## AppKit integration
 
-`NSPanel` is borderless/nonactivating and cannot become the key/main window.
+`NSPanel` is borderless/nonactivating, never becomes the main window and accepts the
+keyboard only during a search.
 It is never activated to handle media. Its collection behavior joins Spaces,
 stays stationary and ignores window cycling. Fullscreen presentation is opt-in:
 `notchFullscreen` defaults to false, including for legacy settings. AppKit collection
@@ -186,7 +223,8 @@ opt-in/off without focus changes, exclusive overlay membership after re-enabling
 wake, panel and hover state across Space notifications,
 top-edge hover at several synthetic display sizes and origins, hover/exit hysteresis, hit testing,
 collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,
-suspension, Reduce Motion and teardown. It does not play music or change user settings.
+suspension, Reduce Motion and teardown. Search steps cover focus and its release, request
+order, playlists, scrolling, errors and closing. It does not play music or change user settings.
 Set `DESKODY_TEST_REQUIRE_OVERLAY=1` to also require the app-owned Space on a macOS
 version with verified support for the WindowServer functions.
 `tests/native-notch-audio.m` feeds synthetic tones, a dense limited mix and silence through the real

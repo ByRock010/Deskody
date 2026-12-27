@@ -1,3 +1,21 @@
+# Music search in the notch — 2026-12-27
+
+- The native notch suite passed on a desktop Space and over an external fullscreen app.
+  New steps cover keyboard focus and its release, request order, playlists, scrolling,
+  errors, Escape and closing. The frontmost application never changed.
+- A separate probe confirmed that another application's window loses the keyboard while
+  the panel is key and regains it after `resignKeyWindow`, without being deactivated.
+- An isolated debug copy of the app, with its own identity and settings, searched the live
+  YouTube Music catalogue from its real notch: songs, playlists and covers appeared, and
+  choosing one without a player showed the error. The live read-only Rust searches for
+  songs and playlists passed for Spotify and YouTube Music.
+- Core Rust tests, Clippy for macOS, Vitest and the app, tray and language Playwright
+  tests passed.
+- Not tested: starting a chosen result in a real Spotify or YouTube Music session, playlist
+  search through the Spotify Web API, typing on a physical keyboard, and input methods.
+
+---
+
 # Deskody 0.1.19 introduction and permissions — 2026-12-25
 
 - Browser tests with a mocked desktop cover the first-installation introduction:

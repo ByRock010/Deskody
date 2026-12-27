@@ -28,6 +28,8 @@ pub struct Controller {
     expected_playing: bool,
     work_rule: WorkRule,
     manual_pause: Option<WorkRule>,
+    /// The work rule during which the user picked their own music.
+    chosen_during: Option<WorkRule>,
     interrupted: Option<InterruptedPlayback>,
     /// The play rule in effect, cleared when its context is left.
     applied_rule: Option<String>,
@@ -84,6 +86,18 @@ impl Controller {
         self.expected_playing = false;
         self.cancel_interruption_resume();
     }
+    /// The user started something specific. The work rule in effect keeps it instead of
+    /// its own music; a different rule or an explicit return to automation ends that.
+    pub fn choose_music(&mut self, player_id: &str) {
+        self.owned = Some(player_id.to_owned());
+        self.chosen_during = Some(self.work_rule.clone());
+        // Never record the chosen track as the one this rule started.
+        self.started_track.get_or_insert_with(String::new);
+        self.continue_interrupted_playback();
+    }
+    pub fn has_chosen_music(&self) -> bool {
+        self.chosen_during.is_some()
+    }
     pub fn has_interrupted_playback(&self) -> bool {
         self.interrupted.is_some()
     }
@@ -119,6 +133,11 @@ impl Controller {
             (WorkRule::Matched(previous), Some(id)) if previous == id => {}
             (_, Some(id)) => self.work_rule = WorkRule::Matched(id.to_owned()),
             (_, None) => self.work_rule = WorkRule::Unmatched,
+        }
+        match &mut self.chosen_during {
+            Some(rule @ WorkRule::Unobserved) => *rule = self.work_rule.clone(),
+            Some(rule) if stable && *rule != self.work_rule => self.chosen_during = None,
+            _ => {}
         }
         match &mut self.manual_pause {
             Some(rule @ WorkRule::Unobserved) => *rule = self.work_rule.clone(),
@@ -241,17 +260,15 @@ impl Controller {
                     .as_ref()
                     .map(|u| crate::config::media_uri(u))
                     .transpose()?;
-                let change_playlist = canonical.as_ref().is_some_and(|uri| {
-                    self.last_playlist != canonical
-                        || self.owned.as_deref() != Some(&player.id)
-                        || (enters_rule && self.song_was_replaced(uri, player))
-                });
-                if change_playlist && !player.can_open_uri {
-                    return Err(err(if player.id == "browser:music.youtube.com" {
-                        "Liste başlatmak için Deskody Bridge eklentisini güncelleyip YouTube Music sayfasını yenileyin"
-                    } else {
-                        "Bu oynatıcı liste açmayı desteklemiyor; mevcut müzik kuralını kullanın"
-                    }));
+                let keeps_choice = self.chosen_during.as_ref() == Some(&self.work_rule);
+                let change_playlist = !keeps_choice
+                    && canonical.as_ref().is_some_and(|uri| {
+                        self.last_playlist != canonical
+                            || self.owned.as_deref() != Some(&player.id)
+                            || (enters_rule && self.song_was_replaced(uri, player))
+                    });
+                if change_playlist {
+                    require_open(player)?;
                 }
                 if player.playing == Some(true) && !change_playlist {
                     self.owned = Some(player.id.clone());
@@ -277,7 +294,9 @@ impl Controller {
                 if change_playlist {
                     self.started_track = None;
                 }
-                self.last_playlist = canonical;
+                if !keeps_choice {
+                    self.last_playlist = canonical;
+                }
                 self.applied_rule = Some(rule_id.clone());
                 self.paused_by_us = false;
                 self.expected_playing = true;
@@ -286,6 +305,17 @@ impl Controller {
             }
         }
     }
+}
+
+pub fn require_open(player: &Player) -> Result<()> {
+    if player.can_open_uri {
+        return Ok(());
+    }
+    Err(err(if player.id == "browser:music.youtube.com" {
+        "Liste başlatmak için Deskody Bridge eklentisini güncelleyip YouTube Music sayfasını yenileyin"
+    } else {
+        "Bu oynatıcı liste açmayı desteklemiyor; mevcut müzik kuralını kullanın"
+    }))
 }
 
 fn is_music(track_id: &str) -> bool {
@@ -793,5 +823,51 @@ mod tests {
             .apply(&mut adapter, &player, &work, 0, &cancel, 0)
             .unwrap();
         assert!(adapter.calls.is_empty());
+    }
+
+    #[test]
+    fn chosen_music_outlives_its_work_rule_only_until_another_rule_starts() {
+        let mut adapter = Fake {
+            calls: vec![],
+            fail_play: false,
+        };
+        let mut controller = Controller::default();
+        let player = Player {
+            id: "browser:music.youtube.com".into(),
+            playing: Some(true),
+            can_play: true,
+            can_open_uri: true,
+            track_id: "chosen".into(),
+            ..Player::default()
+        };
+        let cancel = Arc::new(AtomicU64::new(0));
+        let play = |rule: &str, list: &str| Decision::Play {
+            rule_id: rule.into(),
+            name: rule.into(),
+            playlist: Some(format!("https://music.youtube.com/playlist?list={list}")),
+        };
+        let code = play("code", "PLcode");
+        controller.observe_work_rule(&code, true);
+        controller.choose_music(&player.id);
+        // Covers a pending rule, a saved setting and a retry after an error.
+        for _ in 0..2 {
+            controller
+                .apply(&mut adapter, &player, &code, 0, &cancel, 0)
+                .unwrap();
+        }
+        assert!(adapter.calls.is_empty() && controller.has_chosen_music());
+
+        let mail = play("mail", "PLmail");
+        controller.observe_work_rule(&mail, false);
+        controller.observe_work_rule(&code, true);
+        assert!(controller.has_chosen_music(), "a brief switch keeps it");
+        for (rule, list) in [(&mail, "PLmail"), (&code, "PLcode")] {
+            controller.observe_work_rule(rule, true);
+            assert!(!controller.has_chosen_music());
+            controller
+                .apply(&mut adapter, &player, rule, 0, &cancel, 0)
+                .unwrap();
+            assert!(adapter.calls.last().unwrap().ends_with(list));
+        }
     }
 }

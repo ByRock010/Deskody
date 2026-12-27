@@ -2,7 +2,7 @@ use crate::{
     browser::{Bridge, SharedBridge, WithBrowser},
     config::Store,
     engine::{self, Decision, Gate},
-    media::Controller,
+    media::{self, Controller},
     model::*,
     platform::{self, Platform},
 };
@@ -80,6 +80,7 @@ enum Command {
     Save(SettingsUpdate, oneshot::Sender<Result<Settings>>),
     Permission(String, oneshot::Sender<Result<Permissions>>),
     Media(String, oneshot::Sender<Result<()>>),
+    PlayTarget(String, oneshot::Sender<Result<()>>),
     Refresh,
     ContextChanged,
     ObserveMedia,
@@ -203,6 +204,16 @@ impl Service {
         self.cancel.fetch_add(1, Ordering::Relaxed);
         self.tx
             .try_send(Command::Media(action, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// Start a song or playlist the user picked, on the selected player only.
+    pub async fn play_target(&self, target: String) -> Result<()> {
+        let target = crate::config::media_uri(&target)?;
+        let (tx, rx) = oneshot::channel();
+        self.cancel.fetch_add(1, Ordering::Relaxed);
+        self.tx
+            .try_send(Command::PlayTarget(target, tx))
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
@@ -513,6 +524,9 @@ fn worker(
                                 if bypass_media_interrupt {
                                     controller.continue_interrupted_playback();
                                     status.media_interrupted = false;
+                                } else if controller.has_chosen_music() {
+                                    // Resuming the user's own pick must not replace it.
+                                    controller.choose_music(&player.id);
                                 } else {
                                     controller.relinquish();
                                 }
@@ -524,6 +538,48 @@ fn worker(
                     }
                     _ => Err(err("Bilinmeyen medya komutu")),
                 };
+                status.error = result.as_ref().err().map(ToString::to_string);
+                if result.is_ok() {
+                    refresh_command_player(
+                        adapter.as_mut(),
+                        &settings,
+                        &mut status,
+                        &mut players,
+                        &artwork,
+                    );
+                }
+                status.manual_override = controller.is_manually_paused();
+                publish_snapshot(
+                    &settings,
+                    &status,
+                    &players,
+                    adapter.permissions(),
+                    &shared,
+                    &emit,
+                );
+                let _ = reply.send(result);
+                refresh = true;
+                next_poll = Instant::now();
+            }
+            Ok(Command::PlayTarget(target, reply)) => {
+                let result: Result<()> = (|| {
+                    // The source may have changed after the search returned.
+                    if !crate::config::target_for_settings(&target, &settings) {
+                        return Err(err("Bu şarkı başka bir müzik kaynağına ait."));
+                    }
+                    let player = adapter
+                        .selected_player(&settings)?
+                        .ok_or_else(|| err("Önce açık bir oynatıcı seçin"))?;
+                    media::require_open(&player)?;
+                    adapter.play(&player.id, Some(&target))?;
+                    bypass_media_interrupt = settings.enabled
+                        && engine::evaluate(&settings, &status.context).is_media_interrupt();
+                    if bypass_media_interrupt {
+                        status.media_interrupted = false;
+                    }
+                    controller.choose_music(&player.id);
+                    Ok(())
+                })();
                 status.error = result.as_ref().err().map(ToString::to_string);
                 if result.is_ok() {
                     refresh_command_player(
@@ -1151,6 +1207,71 @@ mod tests {
                 .playing,
             Some(false)
         );
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_chosen_song_replaces_the_rule_music_and_survives_pause_and_resume() {
+        let mut settings = Settings {
+            provider: Provider::System,
+            target_player: "com.spotify.client".into(),
+            ..Settings::default()
+        };
+        settings.rules.truncate(1);
+        settings.rules[0].action = Action::Play {
+            track_label: None,
+            playlist: Some("spotify:playlist:1234567890123456789012".into()),
+        };
+        let harness = Harness::new(settings);
+        harness.wait(|_| harness.input.lock().unwrap().calls.len() == 1);
+        for rejected in [
+            "https://example.org/track",
+            "https://music.youtube.com/watch?v=a12345678_-",
+        ] {
+            assert!(harness.service.play_target(rejected.into()).await.is_err());
+        }
+        harness
+            .service
+            .play_target("https://open.spotify.com/track/4LhgwcTWwJQc6DFTkLXVEc?si=x".into())
+            .await
+            .unwrap();
+        harness.service.media("pause".into()).await.unwrap();
+        harness.service.media("play".into()).await.unwrap();
+        // The gate evaluates the unchanged rule again after its settle delay.
+        let deadline = Instant::now() + Duration::from_millis(1600);
+        while Instant::now() < deadline {
+            harness.wait(|_| true);
+        }
+        assert_eq!(
+            harness.input.lock().unwrap().calls[1..],
+            [
+                "play:spotify:track:4LhgwcTWwJQc6DFTkLXVEc",
+                "pause",
+                "play:resume"
+            ]
+        );
+        harness
+            .service
+            .media("resumeAutomation".into())
+            .await
+            .unwrap();
+        harness.wait(|_| {
+            harness.input.lock().unwrap().calls.last().unwrap()
+                == "play:spotify:playlist:1234567890123456789012"
+        });
+        harness
+            .input
+            .lock()
+            .unwrap()
+            .player
+            .as_mut()
+            .unwrap()
+            .can_open_uri = false;
+        assert!(harness
+            .service
+            .play_target("spotify:track:4LhgwcTWwJQc6DFTkLXVEc".into())
+            .await
+            .is_err());
         harness.service.stop().await;
     }
 

@@ -5,6 +5,7 @@ fn main() {
             .file("native/menu.m")
             .file("native/notch.m")
             .file("native/notch_audio.m")
+            .file("native/notch_search.m")
             .file("native/spotify.m")
             .flag("-fobjc-arc")
             .flag("-mmacosx-version-min=12.0")
@@ -25,6 +26,8 @@ fn main() {
         println!("cargo:rerun-if-changed=native/notch.h");
         println!("cargo:rerun-if-changed=native/notch_audio.m");
         println!("cargo:rerun-if-changed=native/notch_audio.h");
+        println!("cargo:rerun-if-changed=native/notch_search.m");
+        println!("cargo:rerun-if-changed=native/notch_search.h");
         println!("cargo:rerun-if-changed=native/spotify.m");
     }
     if std::env::var_os("CARGO_FEATURE_DESKTOP").is_some() {

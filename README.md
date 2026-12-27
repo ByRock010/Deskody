@@ -91,6 +91,14 @@ rule and flow control. Move away to collapse it; returning during the short clos
 grace keeps it open. After pressing collapse, move away and return to reopen.
 Using it leaves your current application and Space in place.
 
+Press the magnifying glass to search Spotify or YouTube Music, whichever is your saved
+source. Choose **Songs** or **Playlists** and type at least two characters. Click a
+result, or use the arrow keys and Return, to play it right away. Tab switches between songs
+and playlists. Escape clears the text, then returns to the controls. The keyboard goes back
+to your application when search closes. Your choice keeps playing while the current rule
+applies; another play rule starts its own music, and pause rules still apply.
+The search conditions under **Search songs** above also apply here.
+
 The compact state shows a cover and seven thin playback bars alongside the camera.
 When tracks change, both notch views keep the previous cover visible briefly while
 artwork loads, then crossfade to the new one. The compact bars change color with the
