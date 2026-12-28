@@ -91,6 +91,11 @@ rule and flow control. Move away to collapse it; returning during the short clos
 grace keeps it open. After pressing collapse, move away and return to reopen.
 Using it leaves your current application and Space in place.
 
+Click the **waveform** at the top left to open your rules; it is filled while flow control is on.
+Turn flow control or any rule on or off by clicking its row. **Open Deskody** there leads to the
+main window, where you add and edit rules. Each page of the notch closes with the button that
+opened it.
+
 Press the magnifying glass to search Spotify or YouTube Music, whichever is your saved
 source. Type at least two characters to see songs, videos, albums and playlists together,
 or choose one kind below the field. Spotify has no videos. Click a result, or use the arrow
@@ -124,7 +129,7 @@ These actions appear when your player supports them:
   off to the whole list, then to one song. The Spotify app does not tell Deskody when it repeats
   one song, so there the button only turns list repeat on and off. In YouTube Music, shuffle works
   like its own button and may move on to another song.
-- **Pin** (beside flow control) always plays the current music in the application you are
+- **Pin** (at the bottom right) always plays the current music in the application you are
   using. Deskody updates that application's play rule or creates one. **Undo** is offered for
   a few seconds. If a pause rule or a more specific rule applies, nothing changes and Deskody names the rule.
   The pin is shown only while flow control is on.

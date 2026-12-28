@@ -1,5 +1,6 @@
 #import <Cocoa/Cocoa.h>
 #import "menu.h"
+#import "rules.h"
 
 static NSLock *stateLock;
 static NSDictionary *latestSnapshot;
@@ -88,14 +89,6 @@ static NSImageView *icon(NSView *parent, NSString *name, NSRect frame) {
     [parent addSubview:view];
     return view;
 }
-static NSString *matcherName(NSDictionary *matcher) {
-    id value = matcher[@"value"];
-    if (![value isKindOfClass:NSArray.class]) return textValue(value);
-    NSMutableArray *names = [NSMutableArray new];
-    for (NSDictionary *app in value) [names addObject:textValue(app[@"name"])];
-    return [names componentsJoinedByString:@", "];
-}
-
 @interface DeskodyNativeMenu : NSObject <NSMenuDelegate>
 @property(strong) NSStatusItem *statusItem;
 @property(strong) NSMenu *previousMenu;
@@ -186,12 +179,7 @@ static NSString *matcherName(NSDictionary *matcher) {
 }
 - (void)build {
     NSDictionary *settings = self.snapshot[@"settings"] ?: @{};
-    NSArray *rules = [settings[@"rules"] isKindOfClass:NSArray.class] ? settings[@"rules"] : @[];
-    rules = [rules sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        BOOL ap = [a[@"action"][@"kind"] isEqual:@"pause"], bp = [b[@"action"][@"kind"] isEqual:@"pause"];
-        if (ap != bp) return ap ? NSOrderedAscending : NSOrderedDescending;
-        return [b[@"priority"] compare:a[@"priority"]];
-    }];
+    NSArray *rules = deskodySortedRules(settings);
     self.content = [[DeskodyMenuView alloc] initWithFrame:NSMakeRect(0, 0, 326, 280)];
     self.content.autoresizingMask = NSViewWidthSizable;
     [self.content setAccessibilityLabel:L(self.snapshot, @"Deskody hızlı kontrol")];
@@ -259,7 +247,7 @@ static NSString *matcherName(NSDictionary *matcher) {
         CGFloat y = index * 48;
         icon(list, [rule[@"action"][@"kind"] isEqual:@"pause"] ? @"pause.circle" : @"headphones", NSMakeRect(17, y + 10, 25, 25));
         label(list, textValue(rule[@"name"]), NSMakeRect(53, y + 3, 210, 23), YES);
-        self.ruleLabels[rid] = label(list, matcherName(rule[@"matcher"]), NSMakeRect(53, y + 26, 212, 17), NO);
+        self.ruleLabels[rid] = label(list, deskodyMatcherName(rule[@"matcher"]), NSMakeRect(53, y + 26, 212, 17), NO);
         DeskodyMenuSwitch *control = [[DeskodyMenuSwitch alloc] initWithFrame:NSMakeRect(272, y + 12, 38, 24)];
         control.ruleID = rid; control.target = self; control.action = @selector(ruleChanged:);
         [control setAccessibilityLabel:[textValue(rule[@"name"]) stringByAppendingString:L(self.snapshot, @" kuralı")]];
@@ -368,7 +356,7 @@ static NSString *matcherName(NSDictionary *matcher) {
         if (!self.busy) self.ruleSwitches[rid].state = on ? NSControlStateValueOn : NSControlStateValueOff;
         self.ruleSwitches[rid].enabled = !self.busy;
         BOOL active = enabled && on && [status[@"activeRule"] isEqual:rid];
-        self.ruleLabels[rid].stringValue = [NSString stringWithFormat:@"%@%@", active ? L(self.snapshot, @"Şu anda · ") : @"", matcherName(rule[@"matcher"])];
+        self.ruleLabels[rid].stringValue = [NSString stringWithFormat:@"%@%@", active ? L(self.snapshot, @"Şu anda · ") : @"", deskodyMatcherName(rule[@"matcher"])];
     }
     self.ruleCount.stringValue = [NSString stringWithFormat:L(self.snapshot, @"%lu / %lu açık"), (unsigned long)count, (unsigned long)[settings[@"rules"] count]];
     NSString *message = self.localError ?: textValue(status[@"error"]);

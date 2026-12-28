@@ -1,3 +1,16 @@
+# Rules page in the notch — 2026-12-29
+
+- The full native notch suite passed on a desktop Space and over an external fullscreen app. New
+  steps cover the header button, switching between pages, rule order, hit testing, several switches flipped in a
+  row, a failed change, and turning pages of equal height. The native menu suite passed too; the
+  menu now shares its rule order with the notch.
+- Clippy for the macOS desktop app, the core Rust tests, Vitest and the language Playwright tests
+  passed. English and Turkish captures of the player and the page were inspected.
+- The tests used fixture rules. The build was then installed locally with settings and pairing
+  unchanged, and the owner confirmed that it works. VoiceOver was not run.
+
+---
+
 # Ten-second skips and saving to playlists in the notch — 2026-12-27
 
 - Rust tests (101), Clippy for the macOS desktop app, Vitest and all 38 Playwright tests passed.

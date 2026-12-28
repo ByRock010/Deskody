@@ -168,6 +168,11 @@ uzaklaştırınca küçülür; kısa kapanma gecikmesinde geri dönerseniz açı
 Küçült düğmesine bastıktan sonra yeniden açmak için fareyi uzaklaştırıp geri getirin.
 Kontrolleri kullanmak mevcut uygulamanızı veya Space’inizi değiştirmez.
 
+Kurallarınızı açmak için sol üstteki **dalga** düğmesine tıklayın; akış kontrolü açıkken içi dolu
+görünür. Akış kontrolünü veya bir kuralı açıp kapatmak için satırına tıklamanız yeterli. Oradaki
+**Deskody’yi aç**, kural ekleyip düzenlediğiniz ana pencereyi açar. Notch’taki her sayfa, açıldığı
+düğmeyle kapanır.
+
 Büyüteç düğmesine basarak kayıtlı müzik kaynağınızda (Spotify veya YouTube Music) arama
 yapabilirsiniz. En az iki karakter yazınca şarkılar, videolar, albümler ve listeler birlikte
 görünür. Alanın altından tek bir tür de seçebilirsiniz. Spotify’da video yoktur. Sonuca
@@ -198,7 +203,7 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
   kapalı, liste ve tek şarkı arasında geçer. Spotify uygulaması tek şarkıyı tekrarladığını
   bildirmediği için orada düğme yalnızca liste tekrarını açıp kapatır. YouTube Music’te
   karıştırma, sayfanın kendi düğmesi gibi çalışır ve başka bir şarkıya geçebilir.
-- **Raptiye** (akış kontrolünün yanında) çalan müziği, kullandığınız uygulamada hep çalınacak müzik yapar. Deskody o
+- **Raptiye** (sağ altta) çalan müziği, kullandığınız uygulamada hep çalınacak müzik yapar. Deskody o
   uygulamanın çalma kuralını günceller, yoksa yeni kural oluşturur. Birkaç saniye boyunca
   **Geri al** görünür. Bir duraklatma kuralı veya daha özel bir kural geçerliyse hiçbir şey
   değişmez ve Deskody o kuralın adını gösterir. Raptiye yalnızca

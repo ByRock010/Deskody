@@ -5,6 +5,7 @@
 #import "notch.h"
 #import "notch_audio.h"
 #import "notch_search.h"
+#import "notch_rules.h"
 
 // An app-owned Space keeps the overlay out of the desktop swipe's sliding
 // surfaces. Resolve the WindowServer SPI at runtime so AppKit remains the fallback.
@@ -337,18 +338,27 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) NSTextField *elapsed;
 @property(strong) NSTextField *duration;
 @property(strong) NSTextField *errorLabel;
-@property(strong) NSTextField *contextLabel;
 @property(strong) DeskodyNotchCover *cover;
 @property(strong) DeskodyNotchCover *miniCover;
 @property(strong) NSButton *previous;
 @property(strong) NSButton *play;
 @property(strong) NSButton *next;
+// Opens and closes the page with flow control and the rules.
 @property(strong) NSButton *flow;
-@property(strong) NSButton *open;
+// The rule in effect. Only while flow control is on, in a row of its own.
+@property(strong) NSTextField *contextLabel;
+@property(strong) NSImageView *contextIcon;
 @property(strong) NSButton *browse;
 @property(strong) NSButton *collapse;
 @property(strong) NSButton *search;
 @property(strong) DeskodyNotchSearch *searchView;
+@property(strong) DeskodyNotchRules *rulesView;
+@property BOOL showingRules;
+// Switches the service has not confirmed yet ({rule ID: on}; flow control has an empty ID),
+// and the one on its way.
+@property(strong) NSMutableDictionary<NSString *, NSNumber *> *toggles;
+@property(copy) NSString *toggling;
+@property BOOL toggled;
 @property(weak) NSWindow *previousKeyWindow;
 @property BOOL searching;
 @property BOOL choosing;
@@ -504,10 +514,13 @@ static NSString *dnJSON(NSDictionary *value) {
     self.back = dnButton(self.body, NSMakeRect(154, 104, 32, 30), @"gobackward.10", self, @selector(backPressed:));
     self.forward = dnButton(self.body, NSMakeRect(254, 104, 32, 30), @"goforward.10", self, @selector(forwardPressed:));
     self.play.image = [dnSymbol(@"play.fill") imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:24 weight:NSFontWeightSemibold]];
-    self.flow = dnButton(self.body, NSMakeRect(24, 140, 110, 24), @"waveform.circle", self, @selector(flowPressed:));
-    self.flow.imagePosition = NSImageLeading; self.flow.font = [NSFont systemFontOfSize:10 weight:NSFontWeightMedium];
-    self.contextLabel = dnLabel(self.body, NSMakeRect(146, 144, 269, 15), 10, NO);
-    self.contextLabel.alignment = NSTextAlignmentRight;
+    self.contextIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(26, 146, 12, 12)];
+    self.contextIcon.image = dnSymbol(@"waveform.circle.fill");
+    self.contextIcon.imageScaling = NSImageScaleProportionallyUpOrDown;
+    self.contextIcon.contentTintColor = [NSColor colorWithWhite:1 alpha:.5];
+    [self.contextIcon setAccessibilityElement:NO];
+    [self.body addSubview:self.contextIcon];
+    self.contextLabel = dnLabel(self.body, NSMakeRect(41, 145, 300, 14), 10, NO);
     self.resume = dnButton(self.body, NSMakeRect(164, 140, 24, 24), @"arrow.counterclockwise", self, @selector(resumePressed:));
     self.like = dnButton(self.body, NSMakeRect(34, 104, 30, 30), @"heart", self, @selector(likePressed:));
     self.save = dnButton(self.body, NSMakeRect(72, 104, 30, 30), @"plus.circle", self, @selector(savePressed:));
@@ -520,11 +533,12 @@ static NSString *dnJSON(NSDictionary *value) {
     self.undo = dnButton(self.body, NSMakeRect(346, 172, 72, 20), @"arrow.uturn.backward", self, @selector(undoPressed:));
     self.undo.imagePosition = NSNoImage; self.undo.font = [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold];
     self.undo.hidden = YES;
-    self.open = dnButton(clipped, NSMakeRect(28, 4, 30, 24), @"arrow.up.right", self, @selector(openPressed:));
+    self.flow = dnButton(clipped, NSMakeRect(28, 4, 30, 24), @"waveform.circle", self, @selector(flowPressed:));
     self.browse = dnButton(clipped, NSMakeRect(60, 4, 30, 24), @"books.vertical", self, @selector(browsePressed:));
     self.collapse = dnButton(clipped, NSMakeRect(406, 4, 30, 24), @"chevron.up", self, @selector(collapsePressed:));
     self.search = dnButton(clipped, NSMakeRect(374, 4, 30, 24), @"magnifyingglass", self, @selector(searchPressed:));
     [self createSearchIn:clipped];
+    [self createRulesIn:clipped];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(windowResignedKey:) name:NSWindowDidResignKeyNotification object:nil];
     [center addObserver:self selector:@selector(screenChanged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
@@ -541,7 +555,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.searchView = [[DeskodyNotchSearch alloc] initWithFrame:self.body.frame];
     self.searchView.hidden = YES;
     self.searchView.layer.opacity = 0;
-    [parent addSubview:self.searchView positioned:NSWindowBelow relativeTo:self.open];
+    [parent addSubview:self.searchView positioned:NSWindowBelow relativeTo:self.flow];
     __weak DeskodyNotchHost *weakSelf = self;
     self.searchView.translate = ^NSString *(NSString *key) { return dnL(weakSelf.snapshot, key); };
     self.searchView.onSearch = ^(NSUInteger request, NSString *kind, NSString *query) {
@@ -580,6 +594,45 @@ static NSString *dnJSON(NSDictionary *value) {
     self.searchView.onClose = ^{ [weakSelf endSearch]; };
     self.searchView.onResize = ^{ [weakSelf updateOpenedHeightAnimated:YES]; };
 }
+- (void)createRulesIn:(NSView *)parent {
+    self.toggles = [NSMutableDictionary new];
+    self.rulesView = [[DeskodyNotchRules alloc] initWithFrame:self.body.frame];
+    self.rulesView.hidden = YES;
+    self.rulesView.layer.opacity = 0;
+    [parent addSubview:self.rulesView positioned:NSWindowBelow relativeTo:self.flow];
+    __weak DeskodyNotchHost *weakSelf = self;
+    self.rulesView.translate = ^NSString *(NSString *key) { return dnL(weakSelf.snapshot, key); };
+    self.rulesView.onToggle = ^(NSString *rule, BOOL enabled) {
+        weakSelf.toggles[rule] = @(enabled);
+        [weakSelf sendToggle];
+        [weakSelf syncMedia];
+    };
+    self.rulesView.onOpen = ^{ [weakSelf openPressed:nil]; };
+}
+// Several switches can be flipped in a row; each follows the command before it.
+- (void)sendToggle {
+    NSString *rule = self.toggles.allKeys.firstObject;
+    if (self.busy || !rule) return;
+    self.toggling = rule;
+    self.toggled = self.toggles[rule].boolValue;
+    [self send:rule.length ? @"rule" : @"enabled" payload:rule enabled:self.toggled];
+}
+// The page needs no keyboard. Like the player, it closes when the pointer leaves.
+- (void)showRules:(BOOL)show {
+    if (self.showingRules == show || (show && !self.expanded)) return;
+    [self releaseSearch];
+    self.localError = nil;
+    // Settles the player's own height first, so that turning the page moves straight to it.
+    if (show) [self showNotice:nil]; else [self syncMedia];
+    self.showingRules = self.rulesView.active = show;
+    [self syncRules];
+    if (show) [self.rulesView scrollToTop];
+    [self turnPage];
+}
+- (void)syncRules {
+    if (self.showingRules) [self.rulesView showSnapshot:self.snapshot waiting:self.toggles
+        error:self.localError ?: dnText(self.snapshot[@"status"][@"error"])];
+}
 - (NSString *)searchSource { return dnText(self.snapshot[@"searchSource"]); }
 // The user's library at the service of the committed player.
 - (BOOL)hasCollection { return [self searchSource].length && [self.snapshot[@"hasCollection"] isEqual:@YES]; }
@@ -591,6 +644,7 @@ static NSString *dnJSON(NSDictionary *value) {
     if (!song) self.saving = nil;
     self.savedNotice = nil;
     [self showNotice:nil];
+    self.showingRules = self.rulesView.active = NO;
     self.searching = self.searchView.active = YES;
     if (browsing) [self.searchView resetForCollectionOf:[self searchSource]];
     else [self.searchView resetForSource:[self searchSource] song:song];
@@ -599,15 +653,13 @@ static NSString *dnJSON(NSDictionary *value) {
     self.panel.acceptsKeyboard = YES;
     [self.panel makeKeyWindow];
     [self.panel makeFirstResponder:self.searchView.field];
-    [self updateOpenedHeightAnimated:YES];
-    [self syncMedia];
+    [self turnPage];
 }
 // Back to the player.
 - (void)endSearch {
     if (!self.searching) return;
     [self releaseSearch];
-    [self updateOpenedHeightAnimated:YES];
-    [self syncMedia];
+    [self turnPage];
 }
 - (void)releaseSearch {
     if (!self.searching) return;
@@ -625,16 +677,26 @@ static NSString *dnJSON(NSDictionary *value) {
     // Another window took the keyboard; the search can no longer receive text.
     if (self.searching && notification.object == self.panel) [self setExpanded:NO animated:YES];
 }
-- (void)updateOpenedHeightAnimated:(BOOL)animated {
+// Shows the player, the search or the rules, whichever is current now.
+- (void)turnPage {
+    // The height also changes the page; pages of equal height still need to change places.
+    if (![self updateOpenedHeightAnimated:YES]) [self setExpanded:self.expanded animated:YES];
+}
+// Without flow control there is no rule to name and nothing to pin: the last row goes away.
+- (CGFloat)playerHeight { return [self.snapshot[@"settings"][@"enabled"] isEqual:@YES] ? 172 : 148; }
+- (BOOL)updateOpenedHeightAnimated:(BOOL)animated {
     CGFloat height = self.notchSize.height + (self.searching ? 3 + self.searchView.desiredHeight
+        : self.showingRules ? 3 + self.rulesView.desiredHeight
         // Reserve an error row only when needed; camera-safe header height never changes.
-        : self.errorLabel.stringValue.length ? 210 : 172);
-    if (self.openedRect.size.height == height) return;
+        : [self playerHeight] + (self.errorLabel.stringValue.length ? 38 : 0));
+    if (self.openedRect.size.height == height) return NO;
     NSRect rect = self.openedRect; rect.size.height = height; self.openedRect = rect;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
     self.glow.frame = rect;
     [CATransaction commit];
-    if (self.expanded) [self setExpanded:YES animated:animated];
+    if (!self.expanded) return NO;
+    [self setExpanded:YES animated:animated];
+    return YES;
 }
 - (void)createPanelWithFrame:(NSRect)frame {
     self.panel = [[DeskodyNotchPanel alloc] initWithContentRect:frame
@@ -721,9 +783,9 @@ static NSString *dnJSON(NSDictionary *value) {
     self.shape.frame = self.root.bounds; self.clip.frame = self.root.bounds;
     CGFloat center = width/2;
     [self updateClosedRect];
-    self.openedRect = NSMakeRect(12, 0, width-24, self.notchSize.height+172);
+    self.openedRect = NSMakeRect(12, 0, width-24, self.notchSize.height+[self playerHeight]);
     self.body.frame = NSMakeRect(12, self.notchSize.height+3, width-24, 260);
-    self.searchView.frame = self.body.frame;
+    self.searchView.frame = self.rulesView.frame = self.body.frame;
     self.glow.frame = self.openedRect;
     CGFloat miniSize = MIN(22, self.notchSize.height-8);
     self.miniCover.frame = NSMakeRect(center-self.notchSize.width/2-29, (self.notchSize.height-miniSize)/2, miniSize, miniSize);
@@ -741,7 +803,7 @@ static NSString *dnJSON(NSDictionary *value) {
     }
     self.collapse.frame = NSMakeRect(width-58, 3, 30, self.notchSize.height-5);
     self.search.frame = NSMakeRect(width-90, 3, 30, self.notchSize.height-5);
-    self.open.frame = NSMakeRect(28, 3, 30, self.notchSize.height-5);
+    self.flow.frame = NSMakeRect(28, 3, 30, self.notchSize.height-5);
     self.browse.frame = NSMakeRect(60, 3, 30, self.notchSize.height-5);
     [self setExpanded:NO animated:NO];
     return YES;
@@ -900,7 +962,7 @@ static NSString *dnJSON(NSDictionary *value) {
 - (void)setExpanded:(BOOL)expanded animated:(BOOL)animated {
     [self.hoverTimer invalidate]; self.hoverTimer = nil;
     [self.closeTimer invalidate]; self.closeTimer = nil;
-    if (!expanded) [self releaseSearch];
+    if (!expanded) { [self releaseSearch]; self.showingRules = self.rulesView.active = NO; }
     BOOL changed = self.expanded != expanded;
     self.expanded = expanded;
     CGRect target = expanded ? self.openedRect : self.closedRect;
@@ -912,7 +974,10 @@ static NSString *dnJSON(NSDictionary *value) {
         start.origin.x += ear; start.size.width = MAX(0, start.size.width-ear*2);
     }
     BOOL geometryChanged = !CGRectEqualToRect(start, target);
-    BOOL animate = animated && geometryChanged && !self.reducedMotion;
+    BOOL showBody = expanded && !self.searching && !self.showingRules;
+    BOOL turned = showBody != (self.body.layer.opacity > 0) || self.searching != (self.searchView.layer.opacity > 0)
+        || self.showingRules != (self.rulesView.layer.opacity > 0);
+    BOOL animate = animated && (geometryChanged || turned) && !self.reducedMotion;
     // Read presentation values before replacing animations: hover reversals stay continuous.
     float shadowOpacity = shapePresentation ? shapePresentation.shadowOpacity : self.shape.shadowOpacity;
     CALayer *bodyPresentation = self.body.layer.presentationLayer;
@@ -920,7 +985,9 @@ static NSString *dnJSON(NSDictionary *value) {
     CALayer *searchPresentation = self.searchView.layer.presentationLayer;
     float searchOpacity = self.searchView.hidden ? 0
         : searchPresentation ? searchPresentation.opacity : self.searchView.layer.opacity;
-    BOOL showBody = expanded && !self.searching;
+    CALayer *rulesPresentation = self.rulesView.layer.presentationLayer;
+    float rulesOpacity = self.rulesView.hidden ? 0
+        : rulesPresentation ? rulesPresentation.opacity : self.rulesView.layer.opacity;
     CALayer *compactPresentation = self.compact.layer.presentationLayer;
     float compactOpacity = compactPresentation ? compactPresentation.opacity : self.compact.layer.opacity;
     CGPathRef path = dnPath(target);
@@ -931,11 +998,13 @@ static NSString *dnJSON(NSDictionary *value) {
     [self.body setAccessibilityHidden:!showBody];
     self.searchView.layer.opacity = self.searching ? 1 : 0;
     self.searchView.hidden = !self.searching && !(animate && searchOpacity > 0);
+    self.rulesView.layer.opacity = self.showingRules ? 1 : 0;
+    self.rulesView.hidden = !self.showingRules && !(animate && rulesOpacity > 0);
     self.glow.opacity = expanded ? 1 : 0;
     self.compact.layer.opacity = !expanded && self.showNowPlaying ? 1 : 0;
     // hitTest:nil permits crossfading the decorative view above interactive controls.
     self.compact.hidden = !self.showNowPlaying;
-    self.open.hidden = self.collapse.hidden = !expanded;
+    self.flow.hidden = self.collapse.hidden = !expanded;
     self.search.hidden = !expanded || ![self searchSource].length;
     self.browse.hidden = !expanded || ![self hasCollection];
     [CATransaction commit];
@@ -969,18 +1038,8 @@ static NSString *dnJSON(NSDictionary *value) {
         [self.body.layer addAnimation:fade forKey:@"reveal"];
         // The background only changes with the notch itself, not between player and search.
         if (changed) [self.glow addAnimation:fade forKey:@"reveal"];
-        CABasicAnimation *searchFade = [fade copy];
-        searchFade.fromValue = @(searchOpacity); searchFade.toValue = @(self.searchView.layer.opacity);
-        searchFade.duration = self.searching ? .24 : .14;
-        searchFade.beginTime = CACurrentMediaTime() + (self.searching && searchOpacity < .01 ? .08 : 0);
-        [CATransaction begin];
-        __weak DeskodyNotchHost *weakSelf = self;
-        [CATransaction setCompletionBlock:^{
-            DeskodyNotchHost *host = weakSelf;
-            if (!host.searching) host.searchView.hidden = YES;
-        }];
-        [self.searchView.layer addAnimation:searchFade forKey:@"reveal"];
-        [CATransaction commit];
+        [self fadePage:self.searchView from:searchOpacity like:fade];
+        [self fadePage:self.rulesView from:rulesOpacity like:fade];
         CABasicAnimation *wings = [CABasicAnimation animationWithKeyPath:@"opacity"];
         wings.fromValue = @(compactOpacity); wings.toValue = @(self.compact.layer.opacity);
         wings.duration = expanded ? .16 : .22;
@@ -991,7 +1050,7 @@ static NSString *dnJSON(NSDictionary *value) {
     } else {
         [self.shape removeAllAnimations]; [self.clip removeAllAnimations];
         [self.body.layer removeAllAnimations]; [self.glow removeAllAnimations];
-        [self.searchView.layer removeAllAnimations];
+        [self.searchView.layer removeAllAnimations]; [self.rulesView.layer removeAllAnimations];
         [self.compact.layer removeAllAnimations];
     }
     CGPathRelease(path);
@@ -1004,6 +1063,19 @@ static NSString *dnJSON(NSDictionary *value) {
         [self updatePointer:self.lastPointer];
     } else self.panel.ignoresMouseEvents = YES;
     [self syncMedia];
+}
+// Moves a page to its new opacity and hides it once it is gone.
+- (void)fadePage:(NSView *)page from:(float)opacity like:(CABasicAnimation *)reveal {
+    BOOL shown = page.layer.opacity > 0;
+    CABasicAnimation *fade = [reveal copy];
+    fade.fromValue = @(opacity); fade.toValue = @(page.layer.opacity);
+    fade.duration = shown ? .24 : .14;
+    fade.beginTime = CACurrentMediaTime() + (shown && opacity < .01 ? .08 : 0);
+    [CATransaction begin];
+    __weak NSView *weakPage = page;
+    [CATransaction setCompletionBlock:^{ if (weakPage.layer.opacity == 0) weakPage.hidden = YES; }];
+    [page.layer addAnimation:fade forKey:@"reveal"];
+    [CATransaction commit];
 }
 - (void)updateProgressObservation {
     if (!self.expanded || !self.globalMonitor) {
@@ -1029,7 +1101,7 @@ static NSString *dnJSON(NSDictionary *value) {
 }
 // Not while a command is on its way: that would dim every control and light it up again.
 // `send` ignores a second command instead.
-- (BOOL)controlsReady { return self.expanded && !self.searching; }
+- (BOOL)controlsReady { return self.expanded && !self.searching && !self.showingRules; }
 - (void)syncTimeline {
     NSDictionary *player = [self player];
     double now = NSDate.date.timeIntervalSince1970;
@@ -1077,7 +1149,6 @@ static NSString *dnJSON(NSDictionary *value) {
         ([status[@"mediaInterrupted"] boolValue] ? @"Bu sefer devam et" : @"Müziği çal"))];
     [self.previous setAccessibilityLabel:dnL(self.snapshot, @"Önceki parça")];
     [self.next setAccessibilityLabel:dnL(self.snapshot, @"Sonraki parça")];
-    [self.open setAccessibilityLabel:dnL(self.snapshot, @"Deskody’yi aç")];
     [self.collapse setAccessibilityLabel:dnL(self.snapshot, @"Notch’u küçült")];
     BOOL manualPause = [status[@"manualOverride"] boolValue];
     BOOL stayQuiet = !manualPause && [status[@"mediaInterrupted"] boolValue] && [player[@"canPause"] boolValue];
@@ -1086,26 +1157,25 @@ static NSString *dnJSON(NSDictionary *value) {
     [self.back setAccessibilityLabel:dnL(self.snapshot, @"10 saniye geri")];
     [self.forward setAccessibilityLabel:dnL(self.snapshot, @"10 saniye ileri")];
     self.back.toolTip = self.back.accessibilityLabel; self.forward.toolTip = self.forward.accessibilityLabel;
-    self.open.toolTip = self.open.accessibilityLabel; self.collapse.toolTip = self.collapse.accessibilityLabel;
+    self.collapse.toolTip = self.collapse.accessibilityLabel;
     self.previous.toolTip = self.previous.accessibilityLabel; self.next.toolTip = self.next.accessibilityLabel;
     self.resume.toolTip = self.resume.accessibilityLabel;
     self.play.enabled = [self controlsReady] && [player[playing ? @"canPause" : @"canPlay"] boolValue];
     self.previous.enabled = [self controlsReady] && [player[@"canPrevious"] boolValue];
     self.next.enabled = [self controlsReady] && [player[@"canNext"] boolValue];
     BOOL enabled = [self.snapshot[@"settings"][@"enabled"] boolValue];
-    self.flow.title = dnL(self.snapshot, @"Akış kontrolü");
-    self.flow.image = dnSymbol(enabled ? @"waveform.circle.fill" : @"waveform.circle");
-    self.flow.contentTintColor = enabled ? NSColor.whiteColor : [NSColor colorWithWhite:1 alpha:.45];
-    self.flow.enabled = [self controlsReady];
-    [self.flow setAccessibilityLabel:dnL(self.snapshot, @"Akış kontrolü")];
-    [self.flow setAccessibilityValue:enabled ? @1 : @0];
-    [self.flow setAccessibilityRole:NSAccessibilityCheckBoxRole];
-    self.resume.hidden = !manualPause && !stayQuiet;
+    self.resume.hidden = !enabled || (!manualPause && !stayQuiet);
     self.resume.enabled = [self controlsReady] && enabled;
     NSString *context = @"";
     for (NSDictionary *rule in self.snapshot[@"settings"][@"rules"]) if ([rule[@"id"] isEqual:status[@"activeRule"]]) { context = dnText(rule[@"name"]); break; }
-    self.contextLabel.stringValue = context.length ? context : (enabled ? dnL(self.snapshot, @"Aktif kural yok") : dnL(self.snapshot, @"Otomasyon kapalı"));
-    self.contextLabel.toolTip = self.contextLabel.stringValue;
+    if (!context.length) context = dnL(self.snapshot, enabled ? @"Aktif kural yok" : @"Otomasyon kapalı");
+    self.contextLabel.stringValue = self.contextLabel.toolTip = context;
+    self.contextLabel.hidden = self.contextIcon.hidden = !enabled;
+    // Each page closes with the button that opened it.
+    self.flow.image = dnSymbol(self.showingRules ? @"xmark" : enabled ? @"waveform.circle.fill" : @"waveform.circle");
+    self.flow.toolTip = self.showingRules ? dnL(self.snapshot, @"Kuralları kapat")
+        : [NSString stringWithFormat:@"%@ · %@", dnL(self.snapshot, @"Akış kontrolü"), context];
+    [self.flow setAccessibilityLabel:self.flow.toolTip];
     // The heart needs an answer from the player; the pin needs music it can start again.
     BOOL liked = [player[@"liked"] isEqual:@YES];
     self.like.hidden = ![player[@"liked"] isKindOfClass:NSNumber.class];
@@ -1129,15 +1199,15 @@ static NSString *dnJSON(NSDictionary *value) {
         : keepTitle.length ? [NSString stringWithFormat:@"%@: %@", dnL(self.snapshot, @"Bu uygulamada hep bunu çal"), keepTitle]
         : dnL(self.snapshot, @"Bu uygulamada hep bunu çal");
     [self.keep setAccessibilityLabel:self.keep.toolTip];
-    // Beside flow control, which both belong to. The rule's name takes the rest of the row.
-    CGFloat edge = NSMaxX(self.flow.frame) + 2;
+    // At the end of the rule's row. Its name takes the rest.
+    CGFloat edge = 420;
     for (NSButton *button in @[self.keep, self.resume]) {
         if (button.hidden) continue;
-        button.frame = NSMakeRect(edge, 140, 24, 24);
-        edge = NSMaxX(button.frame) + 4;
+        button.frame = NSMakeRect(edge - 24, 140, 24, 24);
+        edge = NSMinX(button.frame) - 4;
     }
-    self.contextLabel.frame = NSMakeRect(edge + 8, 144, 415 - edge - 8, 15);
-    // Like flow control, both are dimmed while off. Hidden unless the player reports them.
+    self.contextLabel.frame = NSMakeRect(41, 145, MIN(edge, 415) - 41, 14);
+    // Both are dimmed while off. Hidden unless the player reports them.
     BOOL shuffling = [player[@"shuffle"] isEqual:@YES];
     self.shuffle.hidden = ![player[@"shuffle"] isKindOfClass:NSNumber.class];
     self.shuffle.enabled = [self controlsReady];
@@ -1156,27 +1226,28 @@ static NSString *dnJSON(NSDictionary *value) {
     BOOL noticed = !error.length && self.notice.length;
     self.errorLabel.stringValue = noticed ? self.notice : error;
     self.errorLabel.textColor = noticed ? [NSColor colorWithWhite:1 alpha:.75] : [NSColor colorWithRed:1 green:.66 blue:.55 alpha:1];
-    self.errorLabel.frame = NSMakeRect(24, 174, noticed && self.undoable ? 312 : 394, 28);
+    self.errorLabel.frame = NSMakeRect(24, [self playerHeight] + 2, noticed && self.undoable ? 312 : 394, 28);
     self.undo.hidden = !noticed || !self.undoable;
     self.undo.enabled = [self controlsReady];
     self.undo.title = dnL(self.snapshot, @"Geri al");
     // The text ends where the other right-hand labels do; the hover shape surrounds it evenly.
     CGFloat undoText = ceil([self.undo.title sizeWithAttributes:@{NSFontAttributeName:self.undo.font}].width);
-    self.undo.frame = NSMakeRect(NSMaxX(self.contextLabel.frame) - 2 - undoText - 10, 170.5, undoText + 20, 20);
+    self.undo.frame = NSMakeRect(NSMaxX(self.duration.frame) - 2 - undoText - 10, [self playerHeight] - 1.5, undoText + 20, 20);
     self.errorLabel.toolTip = self.errorLabel.stringValue;
     if (self.searching && ![self searchSource].length) { [self endSearch]; return; }
     self.searchView.busy = self.choosing && self.busy;
     self.searchView.canQueue = [player[@"canQueue"] isEqual:@YES];
     self.searchView.library = self.snapshot[@"library"];
+    BOOL browsing = self.searching && self.searchView.browsing, searching = self.searching && !browsing;
     self.search.hidden = !self.expanded || ![self searchSource].length;
-    self.search.image = dnSymbol(self.searching ? @"xmark" : @"magnifyingglass");
-    [self.search setAccessibilityLabel:dnL(self.snapshot, !self.searching ? @"Müzik ara" : self.searchView.browsing ? @"Kitaplığı kapat" : self.saving ? @"Liste seçimini kapat" : @"Aramayı kapat")];
-    self.search.toolTip = self.search.accessibilityLabel;
-    BOOL browsing = self.searching && self.searchView.browsing;
+    self.search.image = dnSymbol(searching ? @"xmark" : @"magnifyingglass");
+    self.search.toolTip = dnL(self.snapshot, !searching ? @"Müzik ara" : self.saving ? @"Liste seçimini kapat" : @"Aramayı kapat");
+    [self.search setAccessibilityLabel:self.search.toolTip];
     self.browse.hidden = !self.expanded || ![self hasCollection];
-    self.browse.image = dnSymbol(browsing ? @"books.vertical.fill" : @"books.vertical");
+    self.browse.image = dnSymbol(browsing ? @"xmark" : @"books.vertical");
     self.browse.toolTip = dnL(self.snapshot, browsing ? @"Kitaplığı kapat" : @"Kitaplık");
     [self.browse setAccessibilityLabel:self.browse.toolTip];
+    [self syncRules];
     [self updateOpenedHeightAnimated:NO];
     [self updateArtwork:dnText(player[@"artwork"])];
     [self.cover setAccessibilityLabel:dnL(self.snapshot, @"Albüm kapağı")];
@@ -1452,14 +1523,21 @@ static NSString *dnJSON(NSDictionary *value) {
     [self transport:@"seek" slider:slider];
 }
 - (void)playPressed:(id)sender { [self send:[[self player][@"playing"] isEqual:@YES] ? @"pause" : @"play" payload:nil enabled:NO]; }
-- (void)flowPressed:(id)sender { [self send:@"enabled" payload:nil enabled:![self.snapshot[@"settings"][@"enabled"] boolValue]]; }
+- (void)flowPressed:(id)sender { [self showRules:!self.showingRules]; }
 - (void)resumePressed:(id)sender {
     NSDictionary *status = self.snapshot[@"status"];
     BOOL stayQuiet = [status[@"mediaInterrupted"] boolValue] && ![status[@"manualOverride"] boolValue];
     [self send:stayQuiet ? @"pause" : @"resumeAutomation" payload:nil enabled:NO];
 }
 - (void)openPressed:(id)sender { [self setExpanded:NO animated:NO]; self.callback("open", "", false); }
-- (void)searchPressed:(id)sender { if (self.searching) [self endSearch]; else [self beginSearch]; }
+- (void)searchPressed:(id)sender {
+    if (!self.searching) { [self beginSearch]; return; }
+    if (!self.searchView.browsing) { [self endSearch]; return; }
+    // From the library; a command from there still ends in that view.
+    if (self.busy) return;
+    [self.searchView resetForSource:[self searchSource]];
+    [self syncMedia];
+}
 - (void)browsePressed:(id)sender {
     if (self.searching && self.searchView.browsing) { [self endSearch]; return; }
     if (!self.searching) { [self beginSearchForSong:nil browsing:YES]; return; }
@@ -1470,6 +1548,14 @@ static NSString *dnJSON(NSDictionary *value) {
     [self syncMedia];
 }
 - (void)finishCommand:(NSString *)error {
+    if (error) [self.toggles removeAllObjects];
+    // Flipped again meanwhile: that change still has to be sent.
+    else if (self.toggling && self.toggles[self.toggling].boolValue == self.toggled) [self.toggles removeObjectForKey:self.toggling];
+    self.toggling = nil;
+    [self endCommand:error];
+    [self sendToggle];
+}
+- (void)endCommand:(NSString *)error {
     BOOL chose = self.choosing, searched = self.searchCommand, again = self.seekAgain;
     self.seekAgain = NO;
     self.busy = self.choosing = self.searchCommand = NO;

@@ -205,6 +205,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     if (argc > 2 && strcmp(argv[1],"--panel") == 0) { test.expectedForegroundPID = atoi(argv[2]); test.path = @"/tmp/deskody-native-menu-fullscreen.png"; }
     [NSApp setActivationPolicy:test.host ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory];
     NSApp.delegate = test;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC),dispatch_get_main_queue(),^{ require(NO,@"native test timed out"); });
+    // As a fullscreen host it has to outlast the notch suite, which stops itself after 36 seconds.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (test.host ? 45 : 30) * NSEC_PER_SEC),dispatch_get_main_queue(),^{ require(NO,@"native test timed out"); });
     [NSApp run]; return 0;
 } }

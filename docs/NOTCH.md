@@ -30,17 +30,21 @@ not create a notch window; their existing quick panel is unchanged.
   The captured provider `displayDuration` labels the total when available; the precise
   `duration` still bounds the seek position. A provider label never extends the range.
 - Expanded controls include artwork, title/artist/provider, timeline, previous/play/
-  next, flow toggle, current rule and return-to-automation when manually paused.
-  Explicit open-main and collapse actions sit outside the camera area.
+  next, and while flow control is on a last row with the current rule, the pin and
+  return-to-automation when manually paused.
+- The header holds two buttons on each side of the camera: flow control and library, search and
+  collapse. Each of the first three opens a page in place of the player and turns into an X that
+  closes it again, so a page always closes where it was opened. The others switch pages directly.
 - Original black silhouette, monochrome SF Symbols, restrained ambient shading,
   system typography and an interruptible, critically damped Core Animation path
   morph without overshoot (620 ms open / 520 ms close). Content and decorative wings
   crossfade in sequence, continuing from presentation values when interrupted.
-  Expanded content adds 172 points below the camera header (210 for an error),
+  Expanded content adds 172 points below the camera header, 148 while flow control is off and
+  38 more for an error,
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
 - The magnifying glass beside the collapse button opens music search. See below.
-- The books beside the open-main button show the user's library. They are hidden unless the
+- The books beside flow control show the user's library. They are hidden unless the
   snapshot sets `hasCollection`. See **Library**.
 - Ten-second skips sit on both sides of play. They use the same seek and position hold as the
   timeline and stop at its ends. Presses during a running seek add up, show at once and are
@@ -52,10 +56,29 @@ not create a notch window; their existing quick panel is unchanged.
 - Repeat and shuffle sit right of the transport. Each is hidden unless the player reports its
   state (`Player.repeat`, `Player.shuffle`) and is dimmed while off. Repeat steps through off,
   the whole list and one song; the last step needs `Player.canRepeatOne`.
-- A pin beside flow control makes the current music the rule of the application in use. See
-  **Always play this here**. The resume/stay-quiet button follows it when it applies.
+- A pin at the end of the rule's row makes the current music the rule of the application in use. See
+  **Always play this here**. The resume/stay-quiet button sits before it when it applies.
 - `Settings → Deskody Notch` or the native menu's `Show notch` saves the preference
   immediately. Turning it off removes mouse monitors, the window and polling timers.
+
+## Rules
+
+The waveform button at the top left opens a page in place of the player, like the search. It is
+filled while flow control is on, and its tooltip names the current rule.
+
+- The page has flow control on top and every rule below, in the menu's order (`native/rules.h`):
+  pause rules first, then by priority. Each row names what the rule applies to; the current one
+  is marked. Four and a half rows are visible, the rest by scrolling.
+- The whole row is the target; its `NSSwitch` only shows the state. VoiceOver sees one switch per row.
+- The page takes no keyboard and closes when the pointer leaves, like the player. The notch
+  always opens with the player.
+- **Open Deskody** beside the heading opens the main window, where rules are edited.
+- Rows send the same `enabled` and `rule` actions as the menu. A switch moves at once. Switches
+  flipped while a command runs wait and follow it one by one. An error returns every unconfirmed
+  switch to the committed settings and is shown above the rules.
+- Hiding the notch, refreshing and quitting stay in the menu.
+
+`native/notch_rules.m` draws the page; the host keeps the unconfirmed switches (`toggles`).
 
 ## Music search
 
@@ -290,7 +313,8 @@ wake, panel and hover state across Space notifications,
 top-edge hover at several synthetic display sizes and origins, hover/exit hysteresis, hit testing,
 collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,
 suspension, Reduce Motion and teardown. Search steps cover focus and its release, request
-order, mixed kinds, scrolling, errors and closing. It does not play music or change user settings.
+order, mixed kinds, scrolling, errors and closing. Rules steps cover order, hit testing, several
+switches in a row, a failed change and turning pages of equal height. It does not play music or change user settings.
 Set `DESKODY_TEST_REQUIRE_OVERLAY=1` to also require the app-owned Space on a macOS
 version with verified support for the WindowServer functions.
 `tests/native-notch-audio.m` feeds synthetic tones, a dense limited mix and silence through the real

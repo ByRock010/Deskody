@@ -2,6 +2,7 @@
 #define DeskodyNotchAudio FixtureNotchAudio
 #import "../src-tauri/native/notch.m"
 #import "../src-tauri/native/notch_search.m"
+#import "../src-tauri/native/notch_rules.m"
 #undef DeskodyNotchAudio
 #import <ApplicationServices/ApplicationServices.h>
 static void check(BOOL ok, NSString *message) {
@@ -16,6 +17,7 @@ static NSDictionary *lastSearch;
 static NSUInteger searches;
 static NSString *lastTarget;
 static NSDictionary *lastSave;
+static NSMutableArray<NSString *> *switched;
 static NSString *coverFixture(void);
 static void reply(NSDictionary *payload) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
@@ -102,6 +104,12 @@ static void action(const char *name, const char *payload, bool enabled) {
         }
         if ([kind isEqual:@"pause"]) fixture[@"status"][@"player"][@"playing"] = @NO;
         if ([kind isEqual:@"enabled"]) fixture[@"settings"][@"enabled"] = @(enabled);
+        if ([kind isEqual:@"rule"]) {
+            NSString *identifier = [NSString stringWithUTF8String:payload];
+            if (!switched) switched = [NSMutableArray new];
+            [switched addObject:[NSString stringWithFormat:@"%@:%d", identifier, enabled]];
+            for (NSMutableDictionary *rule in fixture[@"settings"][@"rules"]) if ([rule[@"id"] isEqual:identifier]) rule[@"enabled"] = @(enabled);
+        }
         if ([kind isEqual:@"like"]) {
             check(CFGetTypeID((__bridge CFTypeRef)object(payload)[@"liked"]) == CFBooleanGetTypeID(), @"a like is sent as a JSON boolean, which Rust requires");
             check([object(payload)[@"trackId"] isEqual:fixture[@"status"][@"player"][@"trackId"]], @"a like names the track on screen");
@@ -148,6 +156,12 @@ static NSString *tealCoverFixture(void) {
     NSRectFill(NSMakeRect(0,0,24,24));
     [image unlockFocus];
     return coverDataURI(image);
+}
+static NSMutableDictionary *ruleFixture(NSString *name, NSArray *apps, BOOL pause, NSInteger priority) {
+    NSMutableArray *value = [NSMutableArray new];
+    for (NSString *app in apps) [value addObject:@{@"id":app, @"name":app}];
+    return [@{@"id":name, @"name":name, @"enabled":@NO, @"priority":@(priority), @"action":@{@"kind":pause ? @"pause" : @"play"},
+        @"matcher":@{@"kind":@"apps", @"value":value}} mutableCopy];
 }
 static NSColor *barTint(void) {
     return [[NSColor colorWithCGColor:notchHost.bars.firstObject.backgroundColor] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
@@ -388,14 +402,19 @@ static void checkOverlayMembership(NSString *message) {
                 [NSString stringWithFormat:@"flow control ready after seek completion (expanded=%d, enabled=%d, busy=%d, pointer=%@, actual=%@)",
                     notchHost.expanded, notchHost.flow.enabled, notchHost.busy,
                     NSStringFromPoint(notchHost.lastPointer), NSStringFromPoint(NSEvent.mouseLocation)]);
-            failNext = YES; [notchHost.flow performClick:nil];
+            [notchHost.flow performClick:nil];
+            check(notchHost.showingRules, @"the button in the header opens flow control and the rules");
+            failNext = YES; [notchHost.rulesView.flow performClick:nil];
             break;
         case 5:
-            check(!notchHost.busy && [fixture[@"settings"][@"enabled"] isEqual:@YES] && [notchHost.errorLabel.stringValue containsString:@"save failed"], @"failed quick action retains committed state and shows error");
-            [notchHost.flow performClick:nil];
+            check(!notchHost.busy && [fixture[@"settings"][@"enabled"] isEqual:@YES] && [notchHost.rulesView.message containsString:@"save failed"], @"failed quick action retains committed state and shows error");
+            [notchHost.rulesView.flow performClick:nil];
             break;
         case 6: {
             check([fixture[@"settings"][@"enabled"] isEqual:@NO], @"flow toggle commits through service action");
+            [notchHost.flow performClick:nil];
+            check(!notchHost.showingRules && notchHost.contextLabel.hidden && notchHost.openedRect.size.height == notchHost.notchSize.height + 148,
+                @"the same button returns to the player, which has no rule row while flow control is off");
             NSPoint p = inside(); move(NSMakePoint(p.x+400,p.y-100));
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{ move(p); });
             break;
@@ -589,7 +608,7 @@ static void checkOverlayMembership(NSString *message) {
             check(notchHost.searching && notchHost.panel.keyWindow && notchHost.searchView.field.currentEditor == notchHost.panel.firstResponder,
                 @"opening search focuses its field in the nonactivating panel");
             check(notchHost.openedRect.size.height < player / 2 + notchHost.notchSize.height, @"an empty search is smaller than the player");
-            check(!notchHost.play.enabled && !notchHost.seek.enabled && !notchHost.flow.enabled, @"covered media controls are disabled");
+            check(!notchHost.play.enabled && !notchHost.seek.enabled && !notchHost.next.enabled, @"covered media controls are disabled");
             NSEvent *quit = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand
                 timestamp:0 windowNumber:notchHost.panel.windowNumber context:nil characters:@"q" charactersIgnoringModifiers:@"q" isARepeat:NO keyCode:12];
             check([notchHost.panel performKeyEquivalent:quit], @"Command-Q for the app in front never reaches Deskody");
@@ -692,8 +711,8 @@ static void checkOverlayMembership(NSString *message) {
             [notchHost applySnapshot:fixture];
             move(inside());
             check(reaches(notchHost.like) && reaches(notchHost.keep) && reaches(notchHost.resume), @"like, keep and resume receive clicks");
-            check(NSMinX(notchHost.keep.frame) - NSMaxX(notchHost.flow.frame) == 2 && NSMaxX(notchHost.keep.frame) <= NSMinX(notchHost.resume.frame)
-                && NSMaxX(notchHost.resume.frame) <= NSMinX(notchHost.contextLabel.frame), @"the pin and resume sit beside flow control");
+            check(NSMaxX(notchHost.contextLabel.frame) <= NSMinX(notchHost.resume.frame) && NSMaxX(notchHost.resume.frame) <= NSMinX(notchHost.keep.frame)
+                && !notchHost.contextLabel.hidden, @"the pin and resume end the row that names the rule");
             check(notchHost.repeat.hidden && notchHost.shuffle.hidden, @"a player that reports neither repeat nor shuffle shows neither button");
             check(NSMaxX(notchHost.like.frame) <= NSMinX(notchHost.previous.frame), @"the new buttons overlap no other control");
             check([notchHost.keep.toolTip isEqual:@"Always play this in this app: Deep Focus"], @"keep names the music it would use");
@@ -846,9 +865,9 @@ static void checkOverlayMembership(NSString *message) {
             check(notchHost.browse.hidden, @"a player without a library shows no library button");
             fixture[@"hasCollection"] = @YES;
             [notchHost applySnapshot:fixture];
-            check(reaches(notchHost.browse) && NSMinX(notchHost.browse.frame) >= NSMaxX(notchHost.open.frame)
+            check(reaches(notchHost.browse) && NSMinX(notchHost.browse.frame) >= NSMaxX(notchHost.flow.frame)
                 && NSMaxX(notchHost.browse.frame) <= NSMidX(notchHost.root.bounds) - notchHost.notchSize.width/2,
-                @"the library button sits between the app button and the camera");
+                @"the library button sits between flow control and the camera");
             // From the search straight into the library.
             [notchHost beginSearch];
             [notchHost browsePressed:nil];
@@ -864,7 +883,13 @@ static void checkOverlayMembership(NSString *message) {
             check(!view.kinds[0].hidden && view.kinds[1].hidden && view.kinds[2].hidden && !view.kinds[3].hidden && !view.kinds[4].hidden,
                 @"the library offers only the kinds it holds");
             check(NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height, @"the library fits the fixed canvas");
-            check([notchHost.search.toolTip isEqual:@"Close library"] && [notchHost.browse.toolTip isEqual:@"Close library"], @"both header buttons say that they close the library");
+            check([notchHost.search.toolTip isEqual:@"Search music"] && [notchHost.browse.toolTip isEqual:@"Close library"], @"the library closes with the button that opened it");
+            [notchHost searchPressed:nil];
+            check(notchHost.searching && !view.browsing && [notchHost.search.toolTip isEqual:@"Close search"], @"the other header button moves from the library to the search");
+            [notchHost flowPressed:nil];
+            check(notchHost.showingRules && !notchHost.searching && !notchHost.panel.keyWindow, @"flow control replaces an open search and releases the keyboard");
+            [notchHost browsePressed:nil];
+            check(!notchHost.showingRules && view.browsing && notchHost.panel.keyWindow && view.rows.count == 7, @"the library replaces the rules");
             capture(@"/tmp/deskody-notch-library.png");
             typeCommand(@selector(insertTab:));
             check(view.rows.count == 2 && [view.rows[0].accessibilityLabel isEqual:@"Quiet Harbor, Example Trio · 2019"], @"Tab narrows the library to albums");
@@ -919,6 +944,87 @@ static void checkOverlayMembership(NSString *message) {
             break;
         }
         case 40: {
+            NSMutableArray *rules = [NSMutableArray new];
+            for (NSArray *rule in @[@[@"Study", @[@"Preview", @"Visual Studio Code"]], @[@"Writing", @[@"Microsoft Word"]], @[@"Code", @[@"Visual Studio Code"]],
+                @[@"Browsing", @[@"Google Chrome"]], @[@"Design", @[@"Figma"]], @[@"Mail", @[@"Mail"]]])
+                [rules addObject:ruleFixture(rule[0], rule[1], NO, 60 - (NSInteger)rules.count)];
+            [rules addObject:ruleFixture(@"Watching", @[@"QuickTime Player"], YES, 1)];
+            rules[0][@"enabled"] = @YES;
+            fixture[@"settings"][@"rules"] = rules;
+            fixture[@"status"][@"activeRule"] = @"Study";
+            fixture[@"status"][@"context"] = @{@"app":@"Visual Studio Code"};
+            [notchHost applySnapshot:fixture];
+            move(inside());
+            check([notchHost.contextLabel.stringValue isEqual:@"Study"] && [notchHost.flow.toolTip isEqual:@"Flow control · Study"], @"the player names the rule in effect");
+            capture(@"/tmp/deskody-notch-rules-entry.png");
+            check(reaches(notchHost.flow) && NSMaxX(notchHost.flow.frame) < NSMidX(notchHost.root.bounds) - notchHost.notchSize.width/2, @"flow control sits beside the camera area");
+            [notchHost.flow performClick:nil];
+            check(notchHost.showingRules && !notchHost.panel.canBecomeKeyWindow && !notchHost.panel.keyWindow, @"the rules open without taking the keyboard");
+            check(!notchHost.play.enabled && !notchHost.like.enabled, @"the covered player is disabled");
+            check([notchHost.shape animationForKey:@"morph"] && [notchHost.rulesView.layer animationForKey:@"reveal"], @"the notch grows into the rules");
+            break;
+        }
+        case 41: {
+            DeskodyNotchRules *view = notchHost.rulesView;
+            check(notchHost.expanded && !view.hidden && notchHost.body.layer.opacity == 0, @"the rules replace the player");
+            check([[view.rows valueForKey:@"rule"] isEqual:@[@"Watching", @"Study", @"Writing", @"Code", @"Browsing", @"Design", @"Mail"]],
+                @"pause rules come first, then higher priorities, as in the menu");
+            check([view.rows[1].accessibilityLabel isEqual:@"Study, Active now · Preview, Visual Studio Code"] && [view.rows[1].accessibilityValue isEqual:@1]
+                && [view.rows[2].accessibilityValue isEqual:@0], @"each rule says where it applies, whether it is on and which one is current");
+            check(reaches(view.flow) && reaches(view.rows[0]) && NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height,
+                @"whole rows receive clicks and the page fits the fixed canvas");
+            check(reaches(notchHost.flow) && notchHost.search.hidden && [notchHost.flow.toolTip isEqual:@"Close rules"], @"the page closes with the button that opened it");
+            check(reaches(view.open) && [view.open.accessibilityLabel isEqual:@"Open Deskody"], @"the page leads to the main window");
+            capture(@"/tmp/deskody-notch-rules.png");
+            // Not performClick:, which runs the main queue and so may deliver the answer first.
+            [NSApp sendAction:view.rows[2].action to:view.rows[2].target from:view.rows[2]];
+            [NSApp sendAction:view.rows[3].action to:view.rows[3].target from:view.rows[3]];
+            [NSApp sendAction:view.rows[4].action to:view.rows[4].target from:view.rows[4]];
+            [NSApp sendAction:view.rows[4].action to:view.rows[4].target from:view.rows[4]];
+            check(notchHost.busy && switched.count == 1 && [view.rows[2].accessibilityValue isEqual:@1] && [view.rows[3].accessibilityValue isEqual:@1]
+                && [view.rows[4].accessibilityValue isEqual:@0], @"several switches respond at once while the first is being saved");
+            break;
+        }
+        case 42: {
+            DeskodyNotchRules *view = notchHost.rulesView;
+            NSArray *rules = fixture[@"settings"][@"rules"];
+            check(!notchHost.busy && !notchHost.toggles.count && [rules[1][@"enabled"] isEqual:@YES] && [rules[2][@"enabled"] isEqual:@YES]
+                && [rules[3][@"enabled"] isEqual:@NO], @"every switch is saved, one after the other");
+            capture(@"/tmp/deskody-notch-rules-on.png");
+            failNext = YES;
+            [NSApp sendAction:view.rows[0].action to:view.rows[0].target from:view.rows[0]];
+            check([view.rows[0].accessibilityValue isEqual:@1], @"a switch moves before it is saved");
+            break;
+        }
+        case 43: {
+            DeskodyNotchRules *view = notchHost.rulesView;
+            check([view.rows[0].accessibilityValue isEqual:@0] && [view.message containsString:@"save failed"] && notchHost.showingRules, @"a failed change returns the switch and says why");
+            check(NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height, @"the error fits the fixed canvas");
+            capture(@"/tmp/deskody-notch-rules-error.png");
+            [notchHost.flow performClick:nil];
+            check(notchHost.openedRect.size.height == notchHost.notchSize.height + 172
+                && fabs(CGPathGetBoundingBox((__bridge CGPathRef)((CAKeyframeAnimation *)[notchHost.shape animationForKey:@"morph"]).values.lastObject).size.height
+                    - notchHost.openedRect.size.height) < .01, @"closing the page after an error moves straight to the player's height");
+            check(!notchHost.showingRules && notchHost.expanded && notchHost.like.enabled && !notchHost.errorLabel.stringValue.length, @"closing the page returns to the player");
+            NSArray *rules = fixture[@"settings"][@"rules"];
+            fixture[@"settings"][@"rules"] = @[];
+            [notchHost applySnapshot:fixture];
+            [notchHost.flow performClick:nil];
+            check(notchHost.body.layer.opacity == 0 && notchHost.rulesView.layer.opacity == 1
+                && [view.message isEqual:@"Create your first rule in Deskody."], @"without rules the page says where to start");
+            // Pages of equal height still change places.
+            notchHost.openedRect = NSMakeRect(12, 0, notchHost.openedRect.size.width, notchHost.notchSize.height + 172);
+            [notchHost flowPressed:nil];
+            check(notchHost.body.layer.opacity == 1 && notchHost.rulesView.layer.opacity == 0, @"pages of equal height change places");
+            [notchHost flowPressed:nil];
+            fixture[@"settings"][@"rules"] = rules;
+            [notchHost setExpanded:NO animated:NO];
+            [notchHost applySnapshot:fixture];
+            [notchHost setExpanded:YES animated:NO];
+            check(!notchHost.showingRules && notchHost.body.layer.opacity == 1 && notchHost.rulesView.hidden, @"the notch opens with the player again");
+            break;
+        }
+        case 44: {
             check(notchHost.cover.artwork.sublayers.count == 1, @"the expanded fade releases its outgoing layer");
             [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
             [notchHost applySnapshot:fixture];
@@ -931,7 +1037,7 @@ static void checkOverlayMembership(NSString *message) {
             [notchHost applySnapshot:fixture];
             break;
         }
-        case 41: {
+        case 45: {
             check(!notchHost.overlaySpace, @"desktop-only notch uses AppKit Space membership");
             if (self.expected) {
                 check(!notchHost.panel.onActiveSpace && !notchHost.globalMonitor && !notchHost.compactTimer && !notchHost.progressTimer,
@@ -950,7 +1056,7 @@ static void checkOverlayMembership(NSString *message) {
             }
             break;
         }
-        case 42: {
+        case 46: {
             if (self.expected) check([notchHost panelIsOnScreen] && notchHost.globalMonitor && notchHost.compactTimer,
                 @"fullscreen opt-in restores controls in place without changing focus");
             DeskodyNotchHost *host = notchHost;
@@ -958,7 +1064,7 @@ static void checkOverlayMembership(NSString *message) {
             check(!host.globalMonitor && !host.localMonitor && !host.compactTimer && !host.progressTimer
                 && !host.panel.visible && !host.overlaySpace, @"teardown releases native resources");
             move(self.originalPointer);
-            check(mediaCommands == 20 && searches == 2, @"only explicit test controls produced media commands");
+            check(mediaCommands == 24 && searches == 2, @"only explicit test controls produced media commands");
             [self.timer invalidate]; [NSApp terminate:nil];
             break;
         }
