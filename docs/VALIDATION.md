@@ -1,3 +1,13 @@
+# Deskody 0.1.22 packages — 2026-12-29
+
+- Only the version changed, to give 0.1.21 a first update from GitHub. The DMG and the update package
+  hold the same application; the owner's signature was checked against the key, package and version.
+- Rust (114), Vitest (56), Playwright (47) and Clippy passed. The CI run of 0.1.21 on `main` passed on
+  macOS, Windows and Linux.
+- The update from an installed 0.1.21 was still to be tried when this was written.
+
+---
+
 # Deskody 0.1.21 packages — 2026-12-29
 
 - Built the universal DMG, the update package and the Bridge 0.1.15 ZIP. The DMG and the update
