@@ -17,6 +17,7 @@ fn main() {
             "CoreAudio",
             "ImageIO",
             "QuartzCore",
+            "Security",
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }

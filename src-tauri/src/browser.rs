@@ -6,9 +6,10 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -107,6 +108,7 @@ pub struct Bridge {
     pub enabled: bool,
     pub error: Option<String>,
     token: String,
+    path: PathBuf,
     sample: Option<(Instant, BrowserContext)>,
     command: Option<(Instant, BrowserCommand)>,
     command_changed: Arc<tokio::sync::Notify>,
@@ -119,22 +121,23 @@ impl Bridge {
         let token = match std::fs::read_to_string(&path) {
             Ok(token) if token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()) => token,
             Ok(_) => return Err(err("Tarayıcı eşleştirme anahtarı bozuk")),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let token = format!(
-                    "{}{}",
-                    uuid::Uuid::new_v4().simple(),
-                    uuid::Uuid::new_v4().simple()
-                );
-                crate::config::atomic_write(&path, token.as_bytes())?;
-                token
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => create_token(&path)?,
             Err(e) => return Err(e.into()),
         };
         Ok(Self {
             enabled,
             token,
+            path,
             ..Self::default()
         })
+    }
+    /// Replaces the pairing key. A browser with the old one is refused at once.
+    pub fn renew(&mut self) -> Result<String> {
+        self.token = create_token(&self.path)?;
+        self.sample = None;
+        self.command = None;
+        self.command_changed.notify_waiters();
+        Ok(self.token())
     }
     pub fn token(&self) -> String {
         self.token.clone()
@@ -182,7 +185,18 @@ fn valid_playlist(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
-fn authorized(headers: &HeaderMap, token: &str) -> bool {
+fn create_token(path: &Path) -> Result<String> {
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    crate::config::atomic_write(path, token.as_bytes())?;
+    Ok(token)
+}
+
+/// Neither a web page nor a name that merely resolves to this computer.
+fn local(headers: &HeaderMap) -> bool {
     let origin = headers
         .get("origin")
         .and_then(|h| h.to_str().ok())
@@ -197,7 +211,11 @@ fn authorized(headers: &HeaderMap, token: &str) -> bool {
         .get("host")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    if host != format!("127.0.0.1:{PORT}") {
+    host == format!("127.0.0.1:{PORT}")
+}
+
+fn authorized(headers: &HeaderMap, token: &str) -> bool {
+    if !local(headers) {
         return false;
     }
     let supplied = headers
@@ -206,6 +224,31 @@ fn authorized(headers: &HeaderMap, token: &str) -> bool {
         .and_then(|h| h.strip_prefix("Bearer "))
         .unwrap_or("");
     supplied.as_bytes().ct_eq(token.as_bytes()).into()
+}
+
+/// Proves that this is the paired app before the extension sends the key or a tab.
+/// Another program could own the port while Deskody is closed.
+async fn hello(State(bridge): State<SharedBridge>, headers: HeaderMap) -> impl IntoResponse {
+    let Ok(bridge) = bridge.lock() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, String::new());
+    };
+    if !bridge.enabled || !local(&headers) {
+        return (StatusCode::UNAUTHORIZED, String::new());
+    }
+    let nonce = headers
+        .get("x-deskody-nonce")
+        .map(|v| v.as_bytes())
+        .filter(|v| v.len() == 64 && v.iter().all(u8::is_ascii_hexdigit));
+    let (Some(nonce), Ok(mut mac)) = (
+        nonce,
+        Hmac::<sha2::Sha256>::new_from_slice(bridge.token.as_bytes()),
+    ) else {
+        return (StatusCode::BAD_REQUEST, String::new());
+    };
+    mac.update(b"deskody-bridge:");
+    mac.update(nonce);
+    let proof = mac.finalize().into_bytes();
+    (StatusCode::OK, format!("{proof:x}"))
 }
 
 async fn context(
@@ -343,6 +386,16 @@ async fn commands(State(bridge): State<SharedBridge>, headers: HeaderMap) -> imp
         .into_response()
 }
 
+fn router(bridge: SharedBridge) -> Router {
+    Router::new()
+        .route("/hello", get(hello))
+        .route("/context", post(context))
+        .route("/commands", get(commands))
+        // A long library with its cover links is the largest report.
+        .layer(DefaultBodyLimit::max(262144))
+        .with_state(bridge)
+}
+
 pub async fn serve(bridge: SharedBridge) {
     let listener = match tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, PORT)).await
     {
@@ -354,13 +407,7 @@ pub async fn serve(bridge: SharedBridge) {
             return;
         }
     };
-    let app = Router::new()
-        .route("/context", post(context))
-        .route("/commands", get(commands))
-        // A long library with its cover links is the largest report.
-        .layer(DefaultBodyLimit::max(262144))
-        .with_state(bridge.clone());
-    if let Err(e) = axum::serve(listener, app).await {
+    if let Err(e) = axum::serve(listener, router(bridge.clone())).await {
         if let Ok(mut b) = bridge.lock() {
             b.error = Some(e.to_string());
         }
@@ -972,6 +1019,98 @@ mod tests {
                 .status(),
             StatusCode::UNAUTHORIZED
         );
+    }
+
+    #[tokio::test]
+    async fn the_app_proves_that_it_knows_the_key_without_revealing_it() {
+        let bridge = Arc::new(Mutex::new(Bridge {
+            enabled: true,
+            token: "a".repeat(64),
+            ..Bridge::default()
+        }));
+        let mut headers = HeaderMap::new();
+        headers.insert("host", "127.0.0.1:43827".parse().unwrap());
+        headers.insert("x-deskody-nonce", "b".repeat(64).parse().unwrap());
+        let ask = |headers: &HeaderMap| hello(State(bridge.clone()), headers.clone());
+        let answer = ask(&headers).await.into_response();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(answer.into_body(), 4096)
+            .await
+            .unwrap();
+        // HMAC-SHA256 computed independently (Python's hmac module).
+        assert_eq!(
+            body,
+            "9802560e09a04d9112086344ef9e4135bb41e1037db8a16dbec92710c46c7db4"
+        );
+        for (name, value, status) in [
+            ("origin", "https://example.com", StatusCode::UNAUTHORIZED),
+            ("host", "evil.example:43827", StatusCode::UNAUTHORIZED),
+            ("x-deskody-nonce", "short", StatusCode::BAD_REQUEST),
+        ] {
+            let mut changed = headers.clone();
+            changed.insert(name, value.parse().unwrap());
+            assert_eq!(ask(&changed).await.into_response().status(), status);
+        }
+        bridge.lock().unwrap().set_enabled(false);
+        assert_eq!(
+            ask(&headers).await.into_response().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    #[tokio::test]
+    async fn the_running_server_answers_the_check_without_a_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let bridge = Bridge::load(directory.path(), true).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = router(Arc::new(Mutex::new(bridge)));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ask = |path: &str| {
+            reqwest::Client::new()
+                .get(format!("http://{address}{path}"))
+                .header("host", "127.0.0.1:43827")
+                .header("x-deskody-nonce", "b".repeat(64))
+                .send()
+        };
+        let answer = ask("/hello").await.unwrap();
+        assert_eq!(answer.status().as_u16(), 200);
+        assert_eq!(answer.text().await.unwrap().len(), 64);
+        assert_eq!(ask("/commands").await.unwrap().status().as_u16(), 401);
+    }
+    #[tokio::test]
+    async fn a_new_key_replaces_the_old_one_at_once_and_after_a_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let bridge = Bridge::load(directory.path(), true).unwrap();
+        let old = bridge.token();
+        let bridge = Arc::new(Mutex::new(bridge));
+        bridge.lock().unwrap().accept(BrowserContext::default());
+        let ask = |key: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("host", "127.0.0.1:43827".parse().unwrap());
+            headers.insert("authorization", format!("Bearer {key}").parse().unwrap());
+            tokio::spawn(commands_response(bridge.clone(), headers))
+        };
+        // A request that is already waiting must not outlive its key either.
+        let waiting = ask(&old);
+        tokio::task::yield_now().await;
+        let new = bridge.lock().unwrap().renew().unwrap();
+        assert_ne!(old, new);
+        assert!(new.len() == 64 && new.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(bridge.lock().unwrap().sample().is_none());
+        for request in [waiting, ask(&old)] {
+            let status = tokio::time::timeout(Duration::from_secs(1), request)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        assert_eq!(Bridge::load(directory.path(), true).unwrap().token(), new);
+    }
+    async fn commands_response(bridge: SharedBridge, headers: HeaderMap) -> StatusCode {
+        commands(State(bridge), headers)
+            .await
+            .into_response()
+            .status()
     }
 
     #[test]

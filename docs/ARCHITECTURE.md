@@ -74,6 +74,7 @@ Algılama aralığı 750–10000 ms, varsayılan 1500 ms'dir. Aktif olmayan otom
 | `media_action`       | `{ action: "play" \| "pause" \| "mediaKey" \| "resumeAutomation" }`                                                                       | `void`                                                |
 | `refresh_status`     | —                                                                                                                                         | `void`; worker taraması istenir                       |
 | `get_pairing_token`  | —                                                                                                                                         | Yerel tarayıcı eşleştirme anahtarı                    |
+| `renew_pairing_token`| —                                                                                                                                         | Yeni anahtar; eskisi hemen geçersiz olur              |
 | `download_extension` | —                                                                                                                                         | Bu sürümün Bridge ZIP’ini tarayıcıda açar             |
 | `spotify_connect`    | `{ disconnect: boolean }`                                                                                                                 | Sistem tarayıcısında OAuth veya yerel kimliği silme   |
 
@@ -118,6 +119,10 @@ Tam sayfa navigasyonu, link tıklama, beforeunload dinleyicisi silme ve sekme/pe
 
 - [Chrome content script dünyaları](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts)
 - [YouTube Music oynatıcı API'sini kullanan Pear Desktop renderer](https://github.com/pear-devs/pear-desktop/blob/master/src/renderer.ts)
+
+### Karşılıklı doğrulama (Bridge 0.1.15)
+
+Deskody kapalıyken 43827 portunu başka bir yerel program açabilir. Bu yüzden eklenti her `/context` ve `/commands` isteğinden önce `/hello` adresine tek kullanımlık 32 baytlık bir değer (`x-deskody-nonce`) gönderir. Uygulama `HMAC-SHA256(anahtar, "deskody-bridge:" + değer)` ile yanıtlar. Yanıt tutmazsa eklenti ne anahtarı ne de sekme bilgisini gönderir. `/hello` anahtar istemez ama Host, Origin ve köprü ayarını kontrol eder. Eski uygulamada bu adres yoktur; eklenti bu durumda bilerek eski davranışa dönmez, uygulamanın güncellenmesini ister. Eski eklentiler yeni uygulamayla çalışır.
 
 ## Uygulama kataloğu ve Apps eşleştiricisi (0.1.5)
 

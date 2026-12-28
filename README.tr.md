@@ -120,7 +120,7 @@ npm run extension:build
 
 Eklenti `tabs`, `storage`, `alarms` ve yerel sunucu erişimi kullanır. HTTP(S) sayfalarındaki küçük heartbeat script'i sayfa içeriğini okumadan MV3 bağlantısını canlı tutar. `music.js` yalnızca music.youtube.com üzerinde medya elementine erişir. Algılanan bağlamdan gizli sekmeler, URL sorguları, fragment'ler ve tarayıcı geçmişi gönderilmez. Kullanıcının kurala yazdığı oynatma bağlantısı ayrı bir komut olarak, yalnızca gerekli oynatma parametreleriyle (`v`, `list`, `start_radio`, `index`, `params`) eklentiye iletilir. Sistem sesi kaydedilmez.
 
-Köprü yalnızca `127.0.0.1:43827` dinler. İstekler 16 KiB ile sınırlıdır; Host, Origin ve sabit zamanda Bearer anahtarı kontrol edilir. Eski bağlam sekiz saniye sonra geçersizdir. Web sayfalarına CORS izni verilmez. Anahtar kullanıcıya özel izinlerle diskte tutulur; aynı kullanıcı yetkisine sahip zararlı süreçlere karşı işletim sistemi izolasyonunun yerini almaz.
+Köprü yalnızca `127.0.0.1:43827` dinler. İstekler 256 KiB ile sınırlıdır; Host, Origin ve sabit zamanda Bearer anahtarı kontrol edilir. Bridge 0.1.15’ten itibaren eklenti, anahtarı ve sekme bilgisini ancak uygulama anahtarı bildiğini kanıtladıktan sonra gönderir; bu yüzden eklentiden önce uygulamayı güncelleyin. Anahtar sızmış olabilirse **Eşleştirme anahtarını göster → Yeni anahtar oluştur** seçeneğini kullanıp yeni anahtarı eklentiye yapıştırın. Eski bağlam sekiz saniye sonra geçersizdir. Web sayfalarına CORS izni verilmez. Anahtar kullanıcıya özel izinlerle diskte tutulur; aynı kullanıcı yetkisine sahip zararlı süreçlere karşı işletim sistemi izolasyonunun yerini almaz.
 
 ### Uygulama seçimi ve ortak kurallar (masaüstü 0.1.5)
 

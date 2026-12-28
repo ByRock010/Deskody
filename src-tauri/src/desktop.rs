@@ -637,6 +637,16 @@ fn get_pairing_token(service: State<'_, Service>) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn renew_pairing_token(service: State<'_, Service>) -> Result<String, String> {
+    service
+        .bridge
+        .lock()
+        .map_err(|_| "Kilit hatası".to_string())?
+        .renew()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn download_extension() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
         crate::browser::download_url().and_then(|url| crate::spotify::open_browser(&url))
@@ -704,6 +714,7 @@ pub fn run() {
             media_action,
             refresh_status,
             get_pairing_token,
+            renew_pairing_token,
             download_extension,
             spotify_connect
         ])

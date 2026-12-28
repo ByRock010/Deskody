@@ -1520,6 +1520,20 @@ export default function App() {
                       {t("Kopyala")}{" "}
                     </button>
                     <button
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() =>
+                        void execute(
+                          async () => setToken(await api.renewToken()),
+                          t(
+                            "Yeni anahtar hazır. Eski anahtar artık çalışmaz; yenisini eklentinin ayarlarına yapıştır.",
+                          ),
+                        )
+                      }
+                    >
+                      {t("Yeni anahtar oluştur")}
+                    </button>
+                    <button
                       className="icon-button"
                       aria-label={t("Anahtarı gizle")}
                       onClick={() => setToken("")}

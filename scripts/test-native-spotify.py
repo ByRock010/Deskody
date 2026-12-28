@@ -28,7 +28,7 @@ env = {**os.environ, 'DEVELOPER_DIR': '/Library/Developer/CommandLineTools'}
 def compile_test(name):
     binary = root / '.tools' / name
     subprocess.run(['clang', '-fobjc-arc', '-mmacosx-version-min=12.0', '-Wall',
-                    '-Wextra', '-Wno-unused-parameter', '-Werror', '-framework', 'Cocoa',
+                    '-Wextra', '-Wno-unused-parameter', '-Werror', '-framework', 'Cocoa', '-framework', 'Security',
                     str(root / 'tests' / (name + '.m')), '-o', str(binary)], env=env, check=True)
     return binary
 

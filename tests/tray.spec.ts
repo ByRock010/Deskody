@@ -105,6 +105,11 @@ async function panel(page: Page, count = 4) {
             publish();
             return structuredClone(snapshot.settings);
           }
+          if (cmd === "get_pairing_token") return "a".repeat(64);
+          if (cmd === "renew_pairing_token") {
+            if ((window as any).trayTest.fail) throw new Error("Anahtar yenilenemedi");
+            return "b".repeat(64);
+          }
           if (cmd === "media_transport") {
             if ((window as any).trayTest.fail) throw new Error("Oynatıcı medya komutunu reddetti");
             const action = args.request.action;
@@ -416,4 +421,21 @@ test("total label matches YTM rounding while the seek limit retains exact second
   });
   await expect(seek).toHaveAttribute("aria-valuetext", "2:33 / 4:00");
   expect(Number(await seek.getAttribute("max"))).toBeCloseTo(240.1, 6);
+});
+
+test("a leaked pairing key can be replaced from the settings", async ({ page }) => {
+  await panel(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
+  await page.getByRole("button", { name: "Eşleştirme anahtarını göster" }).click();
+  const key = page.getByLabel("Eşleştirme anahtarı", { exact: true });
+  await expect(key).toHaveValue("a".repeat(64));
+  await page.evaluate(() => { (window as any).trayTest.fail = true; });
+  await page.getByRole("button", { name: "Yeni anahtar oluştur" }).click();
+  await expect(page.getByRole("alert")).toContainText("Anahtar yenilenemedi");
+  await expect(key).toHaveValue("a".repeat(64));
+  await page.evaluate(() => { (window as any).trayTest.fail = false; });
+  await page.getByRole("button", { name: "Yeni anahtar oluştur" }).click();
+  await expect(key).toHaveValue("b".repeat(64));
+  await expect(page.getByText("Yeni anahtar hazır.", { exact: false })).toBeVisible();
 });

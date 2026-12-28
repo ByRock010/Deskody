@@ -1,6 +1,7 @@
 let richMediaSupported = false;
 import { youtubeMusicUrl } from "./media-target.js";
 const api = globalThis.chrome;
+const BRIDGE = "http://127.0.0.1:43827";
 let busy = false;
 let reportPending = false;
 let fastCommandsSupported = false;
@@ -88,6 +89,43 @@ function startOpen(music, command, musicState) {
       }
     }
   })();
+}
+
+// Content scripts run on every site and never need the pairing key. Firefox before
+// it supported this method keeps its default.
+void api.storage.local
+  .setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })
+  ?.catch(() => {});
+
+// Another program could own the port while Deskody is closed. Before the key or a
+// tab leaves the browser, let the other side prove that it knows the key.
+async function verifyDeskody(token) {
+  const hex = (bytes) =>
+    Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const text = new TextEncoder();
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const response = await fetch(`${BRIDGE}/hello`, {
+    headers: { "x-deskody-nonce": nonce },
+    signal: AbortSignal.timeout(2000),
+  });
+  if (response.status === 404)
+    throw new Error("Bu eklenti için Deskody uygulamasını güncelleyin.");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    text.encode(token),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const expected = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    text.encode(`deskody-bridge:${nonce}`),
+  );
+  if (!response.ok || (await response.text()) !== hex(new Uint8Array(expected)))
+    throw new Error(
+      "Eşleştirme anahtarını ve masaüstü köprüsünü kontrol edin.",
+    );
 }
 
 api.storage.local.get("token").then(({ token }) => {
@@ -183,9 +221,11 @@ async function listenForCommands() {
   try {
     while (fastCommandsSupported && cachedToken) {
       try {
-        const response = await fetch("http://127.0.0.1:43827/commands", {
+        const token = cachedToken;
+        await verifyDeskody(token);
+        const response = await fetch(`${BRIDGE}/commands`, {
           headers: {
-            Authorization: `Bearer ${cachedToken}`,
+            Authorization: `Bearer ${token}`,
             "x-deskody-after": executing?.id || handling || acknowledged || "",
           },
           signal: AbortSignal.timeout(22000),
@@ -249,11 +289,13 @@ async function report() {
         url = parsed.href;
       }
     }
-    const response = await fetch("http://127.0.0.1:43827/context", {
+    const token = cachedToken;
+    await verifyDeskody(token);
+    const response = await fetch(`${BRIDGE}/context`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${cachedToken}`,
+        Authorization: `Bearer ${token}`,
       },
       signal: AbortSignal.timeout(2000),
       body: JSON.stringify({

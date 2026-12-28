@@ -1,4 +1,5 @@
 import { test, expect, chromium } from "@playwright/test";
+import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtemp, rm, cp, readFile, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
@@ -32,7 +33,18 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
   } | null = null;
   let pushOnly = false;
   let commandRequests = 0;
+  let helloAuthorization = false;
   const server = createServer((request, response) => {
+    if (request.url === "/hello") {
+      // The extension must not reveal the key before this answer.
+      helloAuthorization ||= !!request.headers.authorization;
+      response.end(
+        createHmac("sha256", "a".repeat(64))
+          .update(`deskody-bridge:${request.headers["x-deskody-nonce"]}`)
+          .digest("hex"),
+      );
+      return;
+    }
     if (request.url === "/commands") {
       commandRequests++;
       const after = request.headers["x-deskody-after"];
@@ -84,6 +96,15 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
       ),
     );
   }
+  // Runs with the rights of the script that is present on every site.
+  const everywhere = join(extension, "heartbeat.js");
+  await writeFile(
+    everywhere,
+    (await readFile(everywhere, "utf8")) +
+      `\nchrome.storage.local.get("token").then(
+        ({ token }) => { document.documentElement.dataset.key = token ? "readable" : "empty"; },
+        () => { document.documentElement.dataset.key = "denied"; });\n`,
+  );
   const context = await chromium.launchPersistentContext(
     join(profile, "user-data"),
     {
@@ -119,6 +140,8 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
           b.host === `127.0.0.1:${port}`,
       ),
     ).toBe(true);
+    expect(helloAuthorization).toBe(false);
+    await expect(page.locator("html")).toHaveAttribute("data-key", "denied");
     // Exercise actual media APIs on a local, intercepted page matching the YTM content script.
     const wav = Buffer.alloc(44 + 8000 * 2);
     wav.write("RIFF", 0);

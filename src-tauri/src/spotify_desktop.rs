@@ -18,6 +18,8 @@ fn cli_path() -> Result<String> {
         0 if !pointer.is_null() => (),
         -600 => return Err(err("Spotify masaüstü uygulamasını açıp hesabına giriş yapın")),
         -43 => return Err(err("Spotify’ın bu sürümünde arka plan kontrol aracı yok. Spotify masaüstü uygulamasını güncelleyip yeniden açın.")),
+        // errSecCSReqFailed
+        -67050 => return Err(err("Çalışan Spotify’ın imzası doğrulanamadı. Spotify’ı spotify.com adresinden yeniden kurun.")),
         _ => return Err(err(format!("Spotify arka plan kontrol aracı bulunamadı ({code})"))),
     }
     unsafe {

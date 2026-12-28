@@ -1,3 +1,20 @@
+# Security review fixes — 2026-12-29
+
+- Rust tests (109), Vitest (56), all 40 Playwright tests, Clippy and rustfmt passed. The macOS app
+  bundle was built; it no longer contains the distrusted emSign ECC G3 root.
+- The Chromium test showed that a script on any site could read the pairing key before the change
+  and is denied after it. Unit tests cover four programs that pose as Deskody on its port.
+- The native Spotify test accepts the installed tool and rejects it after one changed byte, as well
+  as unsigned, ad-hoc and Apple-signed files. A stand-in application with a copied identifier ran
+  its own tool before the change and is refused after it.
+- The build was installed locally with settings and pairing unchanged. The running app answered the
+  key check correctly and refused website, wrong-host and wrong-key requests. The owner then saw the
+  extension report a connection in Chrome; its loaded version was not checked separately.
+- Not run: Firefox, Windows and Linux.
+  The signature is checked just before the tool starts; replacing the file in between is not covered.
+
+---
+
 # Rules page in the notch — 2026-12-29
 
 - The full native notch suite passed on a desktop Space and over an external fullscreen app. New
