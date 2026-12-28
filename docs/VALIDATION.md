@@ -4,7 +4,10 @@
   hold the same application; the owner's signature was checked against the key, package and version.
 - Rust (114), Vitest (56), Playwright (47) and Clippy passed. The CI run of 0.1.21 on `main` passed on
   macOS, Windows and Linux.
-- The update from an installed 0.1.21 was still to be tried when this was written.
+- The owner then updated an installed 0.1.21 from GitHub on Apple Silicon. The installed application
+  equals the published package, its signature is valid, one new process runs and the settings, music
+  list and pairing key are unchanged. Chrome reconnected. Whether macOS asked for permissions again
+  was not recorded. An Intel Mac was not tried.
 
 ---
 
