@@ -1048,13 +1048,13 @@ export default function App() {
                       <strong>{t("Tam ekran uygulamalarda göster")}</strong>
                       <p>
                         {t(
-                          "Varsayılan olarak yalnızca masaüstünde görünür. Açarsan tam ekran uygulamaların üzerinde de görünür.",
+                          "Tam ekran uygulamaların üzerinde de görünür. Kapatırsan yalnızca masaüstünde kalır.",
                         )}
                       </p>
                     </div>
                     <Toggle
                       label={t("Tam ekran uygulamalarda göster")}
-                      checked={snapshot.settings.notchFullscreen ?? false}
+                      checked={snapshot.settings.notchFullscreen ?? true}
                       disabled={
                         busy || !(snapshot.settings.notchEnabled ?? true)
                       }

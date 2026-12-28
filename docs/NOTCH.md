@@ -205,8 +205,9 @@ This remains independent of interruption detection and media polling.
 `NSPanel` is borderless/nonactivating, never becomes the main window and accepts the
 keyboard only during a search.
 It is never activated to handle media. Its collection behavior joins Spaces,
-stays stationary and ignores window cycling. Fullscreen presentation is opt-in:
-`notchFullscreen` defaults to false, including for legacy settings. AppKit collection
+stays stationary and ignores window cycling. Fullscreen presentation is on
+by default: `notchFullscreen` is true for new settings and when the field is missing; a stored
+false stays. AppKit collection
 behavior uses `FullScreenNone` to opt out of other apps' fullscreen Spaces and
 `FullScreenAuxiliary` when enabled. On macOS 13+ `CanJoinAllApplications` retains
 Stage Manager support. Its deployment-version guard uses `NSProcessInfo` rather
@@ -272,8 +273,8 @@ the player cannot do is dimmed. Seek captures player/track identity and
 uses existing fresh validation. Notch clicks never introduce native global toggles,
 player URL opening or a separate playlist owner.
 
-`Settings.notchEnabled` and `Settings.notchNowPlaying` default to true for new and
-legacy settings; `Settings.notchFullscreen` defaults to false.
+`Settings.notchEnabled`, `Settings.notchNowPlaying` and `Settings.notchFullscreen` default to
+true for new and legacy settings.
 All notch quick changes, including `NotchLiveAudio` and `NotchBrowser`, are
 presentation-only. They preserve cancellation generation, gate state, playback
 ownership and unrelated unsaved main-window fields.
@@ -307,8 +308,8 @@ engine. Relevant Apple APIs:
 Run `python3 scripts/test-native-notch.py` in a logged-in macOS GUI session. It uses
 fixture metadata and controlled pointer positions in a real native host, temporarily
 moving/restoring the cursor, then repeats
-in another process's fullscreen Space. It checks default fullscreen exclusion,
-opt-in/off without focus changes, exclusive overlay membership after re-enabling and
+in another process's fullscreen Space. It checks fullscreen exclusion,
+turning it on and off without focus changes, exclusive overlay membership after re-enabling and
 wake, panel and hover state across Space notifications,
 top-edge hover at several synthetic display sizes and origins, hover/exit hysteresis, hit testing,
 collapsed edge alignment, transport payloads, focus preservation, disabled capabilities, preference lifecycle,

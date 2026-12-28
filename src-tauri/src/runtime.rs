@@ -1957,7 +1957,7 @@ mod tests {
             assert_eq!(harness.service.cancel.load(Ordering::SeqCst), generation);
             assert_eq!(harness.input.lock().unwrap().calls.len(), 1);
         }
-        for enabled in [true, false] {
+        for enabled in [false, true] {
             let saved = harness
                 .service
                 .quick_change(QuickChange::NotchFullscreen { enabled })

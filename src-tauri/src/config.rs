@@ -366,8 +366,8 @@ mod tests {
         assert!(!settings.notch_live_audio);
         assert_eq!(settings.notch_browser, None);
         settings.notch_live_audio = true;
-        assert!(!settings.notch_fullscreen);
-        settings.notch_fullscreen = true;
+        assert!(settings.notch_fullscreen);
+        settings.notch_fullscreen = false;
         settings.notch_enabled = false;
         settings.notch_now_playing = false;
         assert_eq!(settings.rules[0].name, "Özel çalışma listem");

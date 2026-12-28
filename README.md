@@ -162,11 +162,10 @@ microphone, saving audio or sending it anywhere. Live bars settle when there is
 no signal, including when permission is unavailable. Spotify Web API devices are
 unsupported. Turn the option off to return to the decorative animation.
 
-By default, the notch appears only on desktop Spaces, including after upgrading an
-existing installation. Switching Spaces preserves its open or collapsed state.
-Enable **Settings → Deskody Notch → Show in fullscreen apps**
-to keep it visible in fullscreen Spaces and fixed during the Spaces swipe animation
-on supported macOS versions. This saves immediately without interrupting playback.
+By default, the notch also appears above fullscreen apps and stays fixed during the Spaces
+swipe animation on supported macOS versions. Switching Spaces preserves its open or collapsed
+state. Turn off **Settings → Deskody Notch → Show in fullscreen apps** to keep it on desktop
+Spaces only. Updating keeps the choice already saved on your Mac. This saves immediately without interrupting playback.
 Seeking previews the time while dragging and keeps the requested position while the
 player confirms it.
 

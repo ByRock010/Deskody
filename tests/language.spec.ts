@@ -182,7 +182,7 @@ test("collapsed now-playing preference is independent, persists, and preserves d
   await expect(translated).not.toBeChecked();
 });
 
-test("fullscreen notch is opt-in, persists independently, and translates", async ({
+test("fullscreen notch is on by default, persists independently, and translates", async ({
   page,
 }) => {
   await page.goto("/");
@@ -196,30 +196,30 @@ test("fullscreen notch is opt-in, persists independently, and translates", async
     exact: true,
   });
   const fade = page.locator('input[type="range"]').last();
-  await expect(fullscreen).not.toBeChecked();
+  await expect(fullscreen).toBeChecked();
   await fade.fill("2300");
   await fullscreen.click();
-  await expect(fullscreen).toBeChecked();
+  await expect(fullscreen).not.toBeChecked();
   await expect(fade).toHaveValue("2300");
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("deskody-preview-v1")!),
   );
-  expect(saved.notchFullscreen).toBe(true);
+  expect(saved.notchFullscreen).toBe(false);
   expect(saved.fadeMs).toBe(600);
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(fullscreen).toBeChecked();
+  await expect(fullscreen).not.toBeChecked();
   await notch.click();
   await expect(fullscreen).toBeDisabled();
   await notch.click();
   await expect(fullscreen).toBeEnabled();
-  await expect(fullscreen).toBeChecked();
+  await expect(fullscreen).not.toBeChecked();
   await page.getByLabel("App language").selectOption("tr");
   const translated = page.getByRole("switch", {
     name: "Tam ekran uygulamalarda göster",
     exact: true,
   });
-  await expect(translated).toBeChecked();
+  await expect(translated).not.toBeChecked();
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
       throw new Error("Disk full");
@@ -227,7 +227,7 @@ test("fullscreen notch is opt-in, persists independently, and translates", async
   });
   await translated.click();
   await expect(page.getByRole("alert")).toContainText("Disk full");
-  await expect(translated).toBeChecked();
+  await expect(translated).not.toBeChecked();
 });
 
 test("live notch bars require opt-in and visible compact controls", async ({

@@ -245,11 +245,10 @@ kullanmaz, sesi kaydetmez veya başka bir yere göndermez. İzin yoksa veya ses
 alınamıyorsa çubuklar hareketsiz kalır. Spotify Web API cihazları desteklenmez.
 Seçeneği kapatarak normal çubuk animasyonuna dönebilirsiniz.
 
-Notch, mevcut kurulumları güncelledikten sonra da varsayılan olarak yalnızca masaüstü
-Space’lerinde görünür. Space değiştirirken açık ya da kapalı durumunu korur.
-**Ayarlar → Deskody Notch → Tam ekran uygulamalarda göster**
-ile notch’u tam ekran Space’lerinde gösterebilir ve desteklenen macOS sürümlerinde
-kaydırma animasyonu boyunca ekranda sabit tutabilirsiniz. Bu tercih müziği kesmeden
+Notch varsayılan olarak tam ekran uygulamaların üzerinde de görünür ve desteklenen macOS
+sürümlerinde kaydırma animasyonu boyunca ekranda sabit kalır. Space değiştirirken açık ya da
+kapalı durumunu korur. Yalnızca masaüstünde görünmesi için **Ayarlar → Deskody Notch → Tam ekran
+uygulamalarda göster** seçeneğini kapatın. Güncelleme, Mac’inizde kayıtlı tercihi değiştirmez. Bu tercih müziği kesmeden
 hemen kaydedilir. Sarma sırasında süre canlı önizlenir ve oynatıcı onaylayana kadar
 seçilen konum korunur.
 

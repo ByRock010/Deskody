@@ -233,7 +233,7 @@ static void checkOverlayMembership(NSString *message) {
     NSScreen *screen = NSScreen.screens.firstObject;
     move(NSMakePoint(NSMidX(screen.frame), NSMinY(screen.frame)+80));
     NSDictionary *data = @{
-        @"settings":@{@"enabled":@YES,@"notchEnabled":@YES,@"language":@"en",@"rules":@[@{@"id":@"study",@"name":@"Deep work"}]},
+        @"settings":@{@"enabled":@YES,@"notchEnabled":@YES,@"notchFullscreen":@NO,@"language":@"en",@"rules":@[@{@"id":@"study",@"name":@"Deep work"}]},
         @"status":@{@"activeRule":@"study",@"manualOverride":@NO,@"player":@{
             @"id":@"browser:music.youtube.com",@"name":@"YouTube Music",@"trackId":@"track-a",@"track":@"Night Drive",@"artist":@"Chromatic City",
             @"artwork":coverFixture(),@"duration":@212,@"position":@34,@"playing":@YES,@"sampledAt":@(NSDate.date.timeIntervalSince1970),
@@ -247,7 +247,7 @@ static void checkOverlayMembership(NSString *message) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 850*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         if (self.expected) {
             check(!notchHost.panel.onActiveSpace && !notchHost.globalMonitor && !notchHost.compactTimer && !notchHost.visualizing,
-                [NSString stringWithFormat:@"fullscreen is hidden by default with no mouse monitoring or animation (active=%d visible=%d monitor=%d timer=%d animation=%d)",
+                [NSString stringWithFormat:@"fullscreen is hidden while its preference is off, with no mouse monitoring or animation (active=%d visible=%d monitor=%d timer=%d animation=%d)",
                     notchHost.panel.onActiveSpace, notchHost.panel.visible, notchHost.globalMonitor != nil, notchHost.compactTimer != nil, notchHost.visualizing]);
             DeskodyNotchPanel *old = notchHost.panel;
             NSView *content = notchHost.root;
@@ -257,11 +257,11 @@ static void checkOverlayMembership(NSString *message) {
                 @"fullscreen eligibility recreates the window while retaining media views");
         } else if (!notchHost.panel.onActiveSpace) {
             // The owner may already be using a fullscreen app when this test starts.
-            check(!notchHost.globalMonitor && !notchHost.compactTimer, @"current fullscreen Space hides legacy notch by default");
+            check(!notchHost.globalMonitor && !notchHost.compactTimer, @"the current fullscreen Space hides the notch while its preference is off");
             fixture[@"settings"][@"notchFullscreen"] = @YES;
             [notchHost applySnapshot:fixture];
         } else {
-            check(notchHost.panel.visible, @"legacy settings show on desktop Spaces by default");
+            check(notchHost.panel.visible, @"the notch shows on desktop Spaces without the fullscreen preference");
         }
     });
     self.timer = [NSTimer scheduledTimerWithTimeInterval:.6 target:self selector:@selector(step:) userInfo:nil repeats:YES];

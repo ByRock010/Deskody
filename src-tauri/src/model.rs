@@ -119,7 +119,7 @@ pub struct Settings {
     pub notch_live_audio: bool,
     #[serde(default)]
     pub notch_browser: Option<NotchBrowser>,
-    #[serde(default)]
+    #[serde(default = "default_notch_enabled")]
     pub notch_fullscreen: bool,
     /// False only while a first installation has not finished or skipped the introduction.
     #[serde(default = "default_onboarding_done")]
@@ -209,7 +209,7 @@ impl Default for Settings {
             notch_now_playing: true,
             notch_live_audio: false,
             notch_browser: None,
-            notch_fullscreen: false,
+            notch_fullscreen: true,
             onboarding_done: false,
             enabled: false,
             provider: Provider::Spotify,

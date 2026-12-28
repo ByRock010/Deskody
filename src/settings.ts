@@ -48,7 +48,7 @@ export function defaultSettings(): Settings {
     notchNowPlaying: true,
     notchLiveAudio: false,
     notchBrowser: null,
-    notchFullscreen: false,
+    notchFullscreen: true,
     onboardingDone: false,
     enabled: false,
     provider: "spotify",

@@ -514,7 +514,7 @@
   "Kapalı notch’ta çalan müziği göster": "Show now playing when collapsed",
   "Kapak ve oynatma göstergesini çentiğin yanında göster. Kapatsan da fareyle açılan kontroller çalışır.": "Show artwork and the playback indicator beside the notch. Hover controls still work when this is off.",
   "Tam ekran uygulamalarda göster": "Show in fullscreen apps",
-  "Varsayılan olarak yalnızca masaüstünde görünür. Açarsan tam ekran uygulamaların üzerinde de görünür.": "Shown only on desktop Spaces by default. Enable to also show above fullscreen apps.",
+  "Tam ekran uygulamaların üzerinde de görünür. Kapatırsan yalnızca masaüstünde kalır.": "Also shown above fullscreen apps. Turn off to keep it on desktop Spaces only.",
   "Tanışma": "Welcome",
   "Deneme": "Try it",
   "İlk kural": "First rule",
