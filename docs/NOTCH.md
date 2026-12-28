@@ -243,7 +243,9 @@ The native menu provides the alternative keyboard-accessible route to media cont
 The host receives coalesced snapshot delivery on the AppKit main thread. Its callback
 uses the same `Service` serial queue as the main UI and native menu. Results return
 only to the originating native surface, preventing a notch completion from clearing
-an unrelated menu operation's busy state. Seek captures player/track identity and
+an unrelated menu operation's busy state. Controls keep their look while a command is on
+its way; a second command is ignored, and a seek follows once the first one ends. Only what
+the player cannot do is dimmed. Seek captures player/track identity and
 uses existing fresh validation. Notch clicks never introduce native global toggles,
 player URL opening or a separate playlist owner.
 

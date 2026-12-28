@@ -365,9 +365,8 @@ static CGPathRef dnPath(CGRect r) {
 @property(copy) NSDictionary *saving;
 @property(copy) NSString *savedNotice;
 @property BOOL undoable;
-// A ten-second step is on its way, and more were asked for meanwhile.
-@property BOOL skipping;
-@property BOOL skipAgain;
+// A seek was asked for while another command was on its way. It follows that command.
+@property BOOL seekAgain;
 @property(copy) NSString *notice;
 @property(strong) NSTimer *noticeTimer;
 // The command in flight came from the search view.
@@ -1028,7 +1027,9 @@ static NSString *dnJSON(NSDictionary *value) {
     id player = self.snapshot[@"status"][@"player"];
     return [player isKindOfClass:NSDictionary.class] ? player : @{};
 }
-- (BOOL)controlsReady { return self.expanded && !self.searching && !self.busy; }
+// Not while a command is on its way: that would dim every control and light it up again.
+// `send` ignores a second command instead.
+- (BOOL)controlsReady { return self.expanded && !self.searching; }
 - (void)syncTimeline {
     NSDictionary *player = [self player];
     double now = NSDate.date.timeIntervalSince1970;
@@ -1055,9 +1056,7 @@ static NSString *dnJSON(NSDictionary *value) {
         self.seek.playerID = dnText(player[@"id"]); self.seek.trackID = dnText(player[@"trackId"]);
         self.seek.enabled = [self controlsReady] && valid && [player[@"canSeek"] boolValue];
     }
-    // Further steps are collected while one is on its way.
-    self.back.enabled = self.forward.enabled = self.expanded && !self.searching && !self.seek.dragging
-        && (!self.busy || self.skipping) && valid && [player[@"canSeek"] boolValue];
+    self.back.enabled = self.forward.enabled = [self controlsReady] && valid && [player[@"canSeek"] boolValue];
     self.elapsed.stringValue = valid ? dnTime(self.seek.doubleValue) : @"—:—";
     id labelDuration = self.seek.dragging ? (self.seek.dragDisplayDuration > 0 ? @(self.seek.dragDisplayDuration) : duration)
         : self.pendingSeek[@"displayDuration"] ?: player[@"displayDuration"] ?: duration;
@@ -1400,6 +1399,7 @@ static NSString *dnJSON(NSDictionary *value) {
         @"liked":[player[@"liked"] isEqual:@YES] ? @NO : @YES}) enabled:NO];
 }
 - (void)savePressed:(id)sender {
+    if (self.busy) return;
     NSDictionary *player = [self player];
     self.saving = @{@"playerId":dnText(player[@"id"]), @"trackId":dnText(player[@"trackId"])};
     [self beginSearchForSong:dnText(player[@"track"]) browsing:NO];
@@ -1408,21 +1408,12 @@ static NSString *dnJSON(NSDictionary *value) {
 - (void)forwardPressed:(id)sender { [self skip:10]; }
 - (void)skip:(double)seconds {
     [self syncTimeline];
-    if (!self.forward.enabled) return;
+    if (!self.forward.enabled || self.seek.dragging) return;
     self.seek.doubleValue = MAX(0, MIN(self.seek.maxValue, self.seek.doubleValue + seconds));
-    if (self.busy) {
-        [self holdSeek:self.seek];
-        self.skipAgain = YES;
-        [self syncTimeline];
-    } else [self sendSkip];
-}
-- (void)sendSkip {
-    self.skipping = YES;
     [self seekChanged:self.seek];
-    if (!self.busy) self.skipping = NO;
 }
-- (void)keepPressed:(id)sender { [self showNotice:nil]; [self send:@"keep" payload:nil enabled:NO]; }
-- (void)undoPressed:(id)sender { [self showNotice:nil]; [self send:@"undoKeep" payload:nil enabled:NO]; }
+- (void)keepPressed:(id)sender { if (self.busy) return; [self showNotice:nil]; [self send:@"keep" payload:nil enabled:NO]; }
+- (void)undoPressed:(id)sender { if (self.busy) return; [self showNotice:nil]; [self send:@"undoKeep" payload:nil enabled:NO]; }
 - (void)showNotice:(NSString *)notice { [self showNotice:notice undoable:NO]; }
 - (void)showNotice:(NSString *)notice undoable:(BOOL)undoable {
     self.undoable = undoable;
@@ -1453,10 +1444,11 @@ static NSString *dnJSON(NSDictionary *value) {
 - (void)seekChanged:(DeskodyNotchSlider *)slider {
     if (slider.dragging) { [self syncTimeline]; return; }
     NSDictionary *player = [self player];
-    if (![slider.playerID isEqual:player[@"id"]] || ![slider.trackID isEqual:player[@"trackId"]] || self.busy) {
+    if (![slider.playerID isEqual:player[@"id"]] || ![slider.trackID isEqual:player[@"trackId"]]) {
         [self syncTimeline]; return;
     }
     [self holdSeek:slider];
+    if (self.busy) { self.seekAgain = YES; [self syncTimeline]; return; }
     [self transport:@"seek" slider:slider];
 }
 - (void)playPressed:(id)sender { [self send:[[self player][@"playing"] isEqual:@YES] ? @"pause" : @"play" payload:nil enabled:NO]; }
@@ -1478,8 +1470,8 @@ static NSString *dnJSON(NSDictionary *value) {
     [self syncMedia];
 }
 - (void)finishCommand:(NSString *)error {
-    BOOL chose = self.choosing, searched = self.searchCommand, again = self.skipAgain;
-    self.skipping = self.skipAgain = NO;
+    BOOL chose = self.choosing, searched = self.searchCommand, again = self.seekAgain;
+    self.seekAgain = NO;
     self.busy = self.choosing = self.searchCommand = NO;
     if (error) self.pendingSeek = nil;
     if (chose && self.searching) {
@@ -1499,7 +1491,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.localError = error;
     [self syncMedia];
     if (!again || error) return;
-    if (self.pendingSeek && self.seek.enabled) [self sendSkip]; else self.pendingSeek = nil;
+    if (self.pendingSeek && self.seek.enabled) [self seekChanged:self.seek]; else self.pendingSeek = nil;
 }
 - (void)collapsePressed:(id)sender {
     self.hoverSuppressed = YES;

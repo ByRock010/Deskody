@@ -787,9 +787,18 @@ static void checkOverlayMembership(NSString *message) {
             for (NSUInteger i = 0; i < row.count; i++) check(reaches(row[i])
                 && (!i || NSMaxX(row[i - 1].frame) <= NSMinX(row[i].frame)), @"each control receives clicks and overlaps no other");
             capture(@"/tmp/deskody-notch-actions.png");
-            [notchHost.forward performClick:nil];
-            // Pressed again while the first step is on its way.
-            check(notchHost.busy && notchHost.forward.enabled && !notchHost.play.enabled, @"further steps can be added while seeking");
+            NSArray *ready = [[row arrayByAddingObjectsFromArray:@[notchHost.flow, notchHost.keep]] valueForKey:@"enabled"];
+            BOOL seekable = notchHost.seek.enabled;
+            // Not performClick:, which runs the main queue and so may deliver the answer first.
+            [notchHost forwardPressed:nil];
+            check(notchHost.busy && seekable && notchHost.seek.enabled
+                && [ready isEqual:[[row arrayByAddingObjectsFromArray:@[notchHost.flow, notchHost.keep]] valueForKey:@"enabled"]],
+                @"a command on its way dims no control");
+            // Everything but a further step waits for the answer.
+            [notchHost likePressed:nil];
+            [notchHost savePressed:nil];
+            [notchHost keepPressed:nil];
+            check(!notchHost.searching && [lastTransport[@"action"][@"kind"] isEqual:@"seek"], @"a second command is ignored until the first one ends");
             [notchHost.forward performClick:nil];
             [notchHost.forward performClick:nil];
             check([notchHost.elapsed.stringValue isEqual:@"1:30"], @"every step shows at once");
@@ -889,11 +898,16 @@ static void checkOverlayMembership(NSString *message) {
         }
         case 38: {
             check([lastTransport[@"action"][@"mode"] isEqual:@"all"] && [notchHost.repeat.toolTip isEqual:@"Repeat this song"], @"repeat starts with the whole list");
-            [notchHost.repeat performClick:nil];
+            [notchHost repeatPressed:nil];
+            // The timeline is released while the player still answers.
+            notchHost.seek.doubleValue = 120;
+            [notchHost seekChanged:notchHost.seek];
+            check(notchHost.busy && [notchHost.elapsed.stringValue isEqual:@"2:00"], @"the timeline stays where it was released");
             break;
         }
         case 39: {
-            check([lastTransport[@"action"][@"mode"] isEqual:@"one"] && [notchHost.repeat.toolTip isEqual:@"Turn off repeat"], @"repeat continues with the song");
+            check([lastTransport[@"action"][@"position"] doubleValue] == 120, @"a seek released during another command follows it");
+            check([fixture[@"status"][@"player"][@"repeat"] isEqual:@"one"] && [notchHost.repeat.toolTip isEqual:@"Turn off repeat"], @"repeat continues with the song");
             capture(@"/tmp/deskody-notch-modes.png");
             // A player that does not report repeating one song goes straight back to off.
             fixture[@"status"][@"player"][@"repeat"] = @"all";
@@ -944,7 +958,7 @@ static void checkOverlayMembership(NSString *message) {
             check(!host.globalMonitor && !host.localMonitor && !host.compactTimer && !host.progressTimer
                 && !host.panel.visible && !host.overlaySpace, @"teardown releases native resources");
             move(self.originalPointer);
-            check(mediaCommands == 19 && searches == 2, @"only explicit test controls produced media commands");
+            check(mediaCommands == 20 && searches == 2, @"only explicit test controls produced media commands");
             [self.timer invalidate]; [NSApp terminate:nil];
             break;
         }
