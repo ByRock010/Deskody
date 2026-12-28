@@ -383,6 +383,7 @@ impl WebApi {
             .request(reqwest::Method::GET, "me/player", None)?
             .unwrap_or_default();
         let active = state["device"]["id"].as_str().unwrap_or("");
+        let denied = |action: &str| state["actions"]["disallows"][action].as_bool() == Some(true);
         let mut players = vec![];
         for d in devices["devices"].as_array().into_iter().flatten() {
             let Some(id) = d["id"].as_str() else {
@@ -390,6 +391,7 @@ impl WebApi {
             };
             let current = id == active;
             let restricted = d["is_restricted"].as_bool().unwrap_or(true);
+            let settable = current && !restricted;
             players.push(Player {
                 display_duration: None,
                 id: format!("spotify:web:{id}"),
@@ -456,6 +458,17 @@ impl WebApi {
                 can_save: false,
                 // Reading or changing likes needs scopes this connection does not ask for.
                 liked: None,
+                shuffle: state["shuffle_state"]
+                    .as_bool()
+                    .filter(|_| settable && !denied("toggling_shuffle")),
+                repeat: match state["repeat_state"].as_str() {
+                    _ if !settable || denied("toggling_repeat_context") => None,
+                    Some("off") => Some(Repeat::Off),
+                    Some("context") => Some(Repeat::All),
+                    Some("track") => Some(Repeat::One),
+                    _ => None,
+                },
+                can_repeat_one: !denied("toggling_repeat_track"),
             });
         }
         self.cached = Some((Instant::now(), players.clone()));
@@ -606,6 +619,21 @@ impl Platform for WithSpotify {
                     ),
                 )
             }
+            TransportAction::Shuffle { on } => (
+                reqwest::Method::PUT,
+                format!("me/player/shuffle?device_id={id}&state={on}"),
+            ),
+            TransportAction::Repeat { mode } => (
+                reqwest::Method::PUT,
+                format!(
+                    "me/player/repeat?device_id={id}&state={}",
+                    match mode {
+                        Repeat::Off => "off",
+                        Repeat::All => "context",
+                        Repeat::One => "track",
+                    }
+                ),
+            ),
         };
         self.web.request(method, &path, None)?;
         self.web.cached = None;

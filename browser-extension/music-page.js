@@ -72,6 +72,38 @@
       : null;
   }
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Read from the queue, whose values do not depend on the page's language.
+  const repeatModes = { NONE: "off", ALL: "all", ONE: "one" };
+  function modes() {
+    const queue = queueStore()?.getState().queue;
+    const known = queue?.items.length && modeButton("shuffle") && modeButton("repeat");
+    return {
+      shuffle:
+        known && typeof queue.shuffleEnabled === "boolean" ? queue.shuffleEnabled : null,
+      repeat: (known && repeatModes[queue.repeatMode]) || null,
+    };
+  }
+  function modeButton(mode) {
+    return document.querySelector(
+      mode === "shuffle"
+        ? "ytmusic-player-bar .shuffle button, .ytmusicPlayerControlsShuffleButton button"
+        : "ytmusic-player-bar .repeat button, .ytmusicPlayerControlsRepeatButton button",
+    );
+  }
+  async function setMode(mode, wanted) {
+    const known = mode === "shuffle" ? [true, false] : Object.values(repeatModes);
+    if (!known.includes(wanted) || modes()[mode] === null)
+      throw new Error("Oynatıcı bu medya kontrolünü desteklemiyor");
+    // The repeat button steps through its modes; two presses reach any of them.
+    for (let press = 0; press < known.length && modes()[mode] !== wanted; press++) {
+      const before = modes()[mode];
+      modeButton(mode).click();
+      for (let i = 0; i < 20 && modes()[mode] === before; i++) await wait(50);
+      if (modes()[mode] === before) break;
+    }
+    if (modes()[mode] !== wanted)
+      throw new Error("YouTube Music bu ayarı değiştirmedi; sayfayı yenileyin");
+  }
   async function setLiked(request) {
     const state = snapshot();
     if (!state.videoId || state.videoId !== request.trackId || state.ad)
@@ -407,6 +439,7 @@
       canSave: !ad && !!videoId && !!network(),
       ad,
       liked: ad || !videoId ? null : liked(),
+      ...modes(),
       mediaKey: element ? identities.get(element) : null,
       loadEpoch,
       playing:
@@ -524,6 +557,8 @@
       const slow = {
         queue: () => addToQueue(musicTarget(request.url)),
         like: () => setLiked(request),
+        shuffle: () => setMode("shuffle", request.shuffle),
+        repeat: () => setMode("repeat", request.repeat),
         playlists: async () => ({
           playlists: await playlists(songToSave(request.trackId)),
         }),

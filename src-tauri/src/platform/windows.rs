@@ -245,6 +245,9 @@ impl Platform for Windows {
                 can_queue: false,
                 can_save: false,
                 liked: None,
+                shuffle: None,
+                repeat: None,
+                can_repeat_one: false,
                 name: id.clone(),
                 id,
                 playing: Some(info.PlaybackStatus().map_err(native)? == Playback::Playing),
@@ -309,6 +312,10 @@ impl Platform for Windows {
         let accepted = match action {
             TransportAction::Next => session.TrySkipNextAsync(),
             TransportAction::Previous => session.TrySkipPreviousAsync(),
+            // Never offered here: the players above report neither.
+            TransportAction::Shuffle { .. } | TransportAction::Repeat { .. } => {
+                return Err(err("Oynatıcı bu medya kontrolünü desteklemiyor"));
+            }
             TransportAction::Seek { position, track_id } => {
                 let metadata = session
                     .TryGetMediaPropertiesAsync()

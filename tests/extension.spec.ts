@@ -16,7 +16,7 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     commandError?: string;
     musicTransition?: boolean;
     musicVolume?: number;
-    music?: { track: string; artist: string; duration: number; displayDuration?: number; position: number; canSeek: boolean; canNext: boolean; artwork: string; canSave?: boolean };
+    music?: { track: string; artist: string; duration: number; displayDuration?: number; position: number; canSeek: boolean; canNext: boolean; artwork: string; canSave?: boolean; shuffle?: boolean; repeat?: string; canRepeatOne?: boolean };
     commandResult?: { playlists?: { id: string; title: string; saved: boolean }[]; collection?: { title: string }[] };
   }[] = [];
   let command: {
@@ -28,7 +28,7 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     pause?: boolean;
     position?: number;
     trackId?: string;
-    playlist?: string;
+    playlist?: string; shuffle?: boolean; repeat?: string;
   } | null = null;
   let pushOnly = false;
   let commandRequests = 0;
@@ -254,6 +254,27 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     command = { id: "library-test", action: "collection", volume: null };
     await expect.poll(() => bodies.find(b => b.acknowledged === "library-test")?.commandResult)
       .toEqual({ collection: [{ kind: "playlist", title: "Study", artist: "", detail: "", url: "https://music.youtube.com/playlist?list=PLstudy" }] });
+    // The page's queue holds both modes; its own buttons change them.
+    await page.evaluate(() => {
+      const queue: any = { items: [{}], repeatMode: "NONE", shuffleEnabled: false };
+      const list: any = document.createElement("ytmusic-player-queue");
+      list.queue = { store: { store: { getState: () => ({ queue }), dispatch() {} } } };
+      const add = (name: string, press: () => void) => {
+        const holder = document.createElement("div");
+        holder.className = name;
+        holder.append(document.createElement("button"));
+        holder.firstElementChild!.addEventListener("click", press);
+        document.querySelector("ytmusic-player-bar")!.append(holder);
+      };
+      add("repeat", () => { queue.repeatMode = ({ NONE: "ALL", ALL: "ONE", ONE: "NONE" } as any)[queue.repeatMode]; });
+      add("shuffle", () => { queue.shuffleEnabled = !queue.shuffleEnabled; });
+      document.body.append(list);
+    });
+    await expect.poll(() => bodies.at(-1)?.music).toMatchObject({ shuffle: false, repeat: "off", canRepeatOne: true });
+    command = { id: "shuffle-test", action: "shuffle", volume: null, shuffle: true };
+    await expect.poll(() => bodies.find(b => b.acknowledged === "shuffle-test" && !b.commandError)?.music).toMatchObject({ shuffle: true });
+    command = { id: "repeat-test", action: "repeat", volume: null, repeat: "one" };
+    await expect.poll(() => bodies.find(b => b.acknowledged === "repeat-test" && !b.commandError)?.music).toMatchObject({ repeat: "one" });
     command = { id: "save-test", action: "save", volume: null, trackId: "aaaaaaaaaaa", playlist: "PLstudy" };
     await expect.poll(() => bodies.some(b => b.acknowledged === "save-test" && !b.commandError && !b.commandResult)).toBe(true);
     command = { id: "stale-seek", action: "seek", volume: null, position: 0.1, trackId: "bbbbbbbbbbb" };

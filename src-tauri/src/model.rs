@@ -296,6 +296,21 @@ pub struct Player {
     /// Whether the current track is liked; absent when the player cannot tell.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub liked: Option<bool>,
+    /// Absent when the player cannot tell or change it, like `repeat`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shuffle: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
+    /// Whether the player also reports repeating a single song.
+    pub can_repeat_one: bool,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Repeat {
+    Off,
+    /// The whole playlist, album or queue.
+    All,
+    One,
 }
 
 /// Something the user can start again: a search result or the current track.
@@ -410,6 +425,12 @@ pub enum TransportAction {
         position: f64,
         #[serde(rename = "trackId")]
         track_id: String,
+    },
+    Shuffle {
+        on: bool,
+    },
+    Repeat {
+        mode: Repeat,
     },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -530,6 +551,12 @@ impl TransportRequest {
         match &self.action {
             TransportAction::Next if player.can_next => Ok(()),
             TransportAction::Previous if player.can_previous => Ok(()),
+            TransportAction::Shuffle { .. } if player.shuffle.is_some() => Ok(()),
+            TransportAction::Repeat { mode }
+                if player.repeat.is_some() && (*mode != Repeat::One || player.can_repeat_one) =>
+            {
+                Ok(())
+            }
             TransportAction::Seek { position, track_id } => {
                 if !position.is_finite() || *position < 0.0 {
                     return Err(err("Geçersiz oynatma konumu"));
@@ -554,6 +581,23 @@ impl TransportRequest {
 #[cfg(test)]
 mod transport_tests {
     use super::*;
+    #[test]
+    fn repeat_and_shuffle_use_the_names_the_notch_and_the_extension_send() {
+        let action = |json: &str| serde_json::from_str::<TransportAction>(json).unwrap();
+        assert!(matches!(
+            action(r#"{"kind":"repeat","mode":"one"}"#),
+            TransportAction::Repeat { mode: Repeat::One }
+        ));
+        assert!(matches!(
+            action(r#"{"kind":"shuffle","on":true}"#),
+            TransportAction::Shuffle { on: true }
+        ));
+        let json = r#"{"shuffle":false,"repeat":"all","canRepeatOne":true}"#;
+        let player: Player = serde_json::from_str(json).unwrap();
+        assert_eq!(player.shuffle, Some(false));
+        assert_eq!(player.repeat, Some(Repeat::All));
+        assert!(player.can_repeat_one);
+    }
     #[test]
     fn display_duration_never_changes_transport_bounds() {
         let mut player = Player {

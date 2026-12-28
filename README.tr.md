@@ -194,7 +194,11 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
   kaydedilir. Spotify uygulamasında ve oturum açılmış YouTube Music’te çalışır.
 - **10 saniye** düğmeleri (oynat düğmesinin iki yanında) şarkıyı geri veya ileri sarar. Daha
   fazla sarmak için art arda basın.
-- **Raptiye** çalan müziği, kullandığınız uygulamada hep çalınacak müzik yapar. Deskody o
+- **Tekrar** ve **karıştırma** (sağda) açıkken parlak görünür. YouTube Music’te tekrar sırayla
+  kapalı, liste ve tek şarkı arasında geçer. Spotify uygulaması tek şarkıyı tekrarladığını
+  bildirmediği için orada düğme yalnızca liste tekrarını açıp kapatır. YouTube Music’te
+  karıştırma, sayfanın kendi düğmesi gibi çalışır ve başka bir şarkıya geçebilir.
+- **Raptiye** (akış kontrolünün yanında) çalan müziği, kullandığınız uygulamada hep çalınacak müzik yapar. Deskody o
   uygulamanın çalma kuralını günceller, yoksa yeni kural oluşturur. Birkaç saniye boyunca
   **Geri al** görünür. Bir duraklatma kuralı veya daha özel bir kural geçerliyse hiçbir şey
   değişmez ve Deskody o kuralın adını gösterir. Raptiye yalnızca
@@ -208,8 +212,8 @@ ve oturum açtığınız YouTube Music’le çalışır. Sanatçılar, podcast�
 Şarkılar listesi gösterilmez.
 
 YouTube Music’te sıra ve kalp için Deskody Bridge 0.1.10, listeye kaydetmek için 0.1.11, kitaplık
-için 0.1.13 gerekir. Spotify Web API ile sıraya ekleyebilir ama beğenemez, listeye kaydedemez ve
-kitaplığı açamazsınız. Diğer oynatıcılar bunların hiçbirini desteklemez.
+için 0.1.13, tekrar ve karıştırma için 0.1.14 gerekir. Spotify Web API ile sıra, tekrar ve
+karıştırma çalışır ama beğenemez, listeye kaydedemez ve kitaplığı açamazsınız. Diğer oynatıcılar bunların hiçbirini desteklemez.
 
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.
 Parça değiştiğinde hem açık hem kapalı notch, yeni kapak yüklenirken önceki kapağı

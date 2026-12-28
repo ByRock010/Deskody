@@ -11,7 +11,7 @@
             "Sayfa içi müzik köprüsü hazır değil. Eklentiyi ve YouTube Music sayfasını yenileyin.",
           ),
         );
-      }, ["queue", "playlists", "save", "collection"].includes(action) ? 8000 : 1500);
+      }, ["queue", "playlists", "save", "collection", "shuffle", "repeat"].includes(action) ? 8000 : 1500);
       function receive(event) {
         if (typeof event.detail !== "string") return;
         let data;
@@ -40,6 +40,8 @@
             trackId: command.trackId,
             liked: command.liked,
             playlist: command.playlist,
+            shuffle: command.shuffle,
+            repeat: command.repeat,
           }),
         }),
       );
@@ -181,7 +183,9 @@
               artist: s.artist || "", artwork: s.artwork, duration: s.duration, displayDuration: s.displayDuration,
               position: s.time, sampledAt: s.sampledAt, canSeek: s.canSeek,
               canNext: s.canNext, canPrevious: s.canPrevious,
-              canQueue: s.canQueue === true, canSave: s.canSave === true, ...(typeof s.liked === "boolean" ? { liked: s.liked } : {}) },
+              canQueue: s.canQueue === true, canSave: s.canSave === true, ...(typeof s.liked === "boolean" ? { liked: s.liked } : {}),
+              ...(typeof s.shuffle === "boolean" ? { shuffle: s.shuffle } : {}),
+              ...(s.repeat ? { repeat: s.repeat, canRepeatOne: true } : {}) },
           }),
         )
         .catch(() => reply({ canOpen: false, canTransition: false }));
@@ -212,7 +216,7 @@
           operations.delete(operations.keys().next().value);
         return promise;
       }
-      if (!["play", "pause", "volume", "restore", "next", "previous", "seek", "queue", "like", "playlists", "save", "collection"].includes(command.action))
+      if (!["play", "pause", "volume", "restore", "next", "previous", "seek", "queue", "like", "playlists", "save", "collection", "shuffle", "repeat"].includes(command.action))
         throw new Error("Geçersiz medya komutu");
       if (active) {
         active.controller.abort(

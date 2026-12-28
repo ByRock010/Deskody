@@ -246,6 +246,9 @@ impl Platform for Linux {
                 can_queue: false,
                 can_save: false,
                 liked: None,
+                shuffle: None,
+                repeat: None,
+                can_repeat_one: false,
                 name: root.get_property("Identity").unwrap_or_else(|_| id.clone()),
                 playing: Some(state == "Playing"),
                 volume: proxy
@@ -313,6 +316,10 @@ impl Platform for Linux {
         match action {
             TransportAction::Next => proxy.call::<_, _, ()>("Next", &()).map_err(native),
             TransportAction::Previous => proxy.call::<_, _, ()>("Previous", &()).map_err(native),
+            // Never offered here: the players above report neither.
+            TransportAction::Shuffle { .. } | TransportAction::Repeat { .. } => {
+                Err(err("Oynatıcı bu medya kontrolünü desteklemiyor"))
+            }
             TransportAction::Seek { position, track_id } => {
                 let path = zbus::zvariant::ObjectPath::try_from(track_id.as_str())
                     .map_err(|_| err("Geçersiz parça kimliği"))?;

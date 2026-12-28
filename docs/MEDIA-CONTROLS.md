@@ -78,6 +78,19 @@ the extension. The page requests are
 before its automatic suggestions. Bridge 0.1.10 also finds previous and next in the player bar
 that YouTube Music now shows to some visitors.
 
+### Repeat and shuffle
+
+Both are `TransportAction`s that name the wanted state, so a repeated request changes nothing.
+They never affect rule ownership. `Player.repeat` (`off`, `all`, `one`) and `Player.shuffle` are
+absent where the player does not report them, and requests are then refused.
+
+| Route | Source | Limits |
+| --- | --- | --- |
+| macOS Spotify app | `shuffling` and `repeating` in AppleScript, read with every poll. Spotify applies a change within a second; the command waits for it | `repeating` is false while one song repeats, and `spotify_cli` cannot read the mode either. Only off and all are offered |
+| Optional Spotify Web API | `shuffle_state`, `repeat_state`; `PUT me/player/shuffle` and `/repeat` | Hidden when `actions.disallows` forbids it. Not tried with a connected account |
+| YouTube Music, Bridge 0.1.14 | `repeatMode` and `shuffleEnabled` in the page's queue store; changed with the page's own buttons and confirmed | Shuffle asks YouTube Music for a new order and, signed out, also moved to another song |
+| Apple Music, Windows, Linux | Not available | |
+
 The user's library (`collection`, Bridge 0.1.13) takes the same way. The page's client reads
 `FEmusic_library_landing`, `FEmusic_liked_playlists` and `FEmusic_liked_albums` with their
 continuations; the landing page's recent activity comes first. At most 200 items travel in

@@ -48,8 +48,12 @@ not create a notch window; their existing quick panel is unchanged.
 - A plus beside the heart saves the current song to a playlist. It is hidden unless
   `Player.canSave` is set. See **Save to a playlist**.
 - A heart left of the transport likes the current song. It is hidden while the player gives
-  no answer (`Player.liked` absent). A pin at the right makes the current music the rule of
-  the application in use. See **Always play this here**.
+  no answer (`Player.liked` absent).
+- Repeat and shuffle sit right of the transport. Each is hidden unless the player reports its
+  state (`Player.repeat`, `Player.shuffle`) and is dimmed while off. Repeat steps through off,
+  the whole list and one song; the last step needs `Player.canRepeatOne`.
+- A pin beside flow control makes the current music the rule of the application in use. See
+  **Always play this here**. The resume/stay-quiet button follows it when it applies.
 - `Settings → Deskody Notch` or the native menu's `Show notch` saves the preference
   immediately. Turning it off removes mouse monitors, the window and polling timers.
 

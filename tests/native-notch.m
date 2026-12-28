@@ -92,7 +92,13 @@ static void action(const char *name, const char *payload, bool enabled) {
         if ([kind isEqual:@"transport"]) {
             NSData *data = [[NSString stringWithUTF8String:payload] dataUsingEncoding:NSUTF8StringEncoding];
             lastTransport = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            if ([lastTransport[@"action"][@"kind"] isEqual:@"seek"]) fixture[@"status"][@"player"][@"position"] = lastTransport[@"action"][@"position"];
+            NSString *mode = lastTransport[@"action"][@"kind"];
+            if ([mode isEqual:@"repeat"]) fixture[@"status"][@"player"][@"repeat"] = lastTransport[@"action"][@"mode"];
+            if ([mode isEqual:@"shuffle"]) {
+                check(CFGetTypeID((__bridge CFTypeRef)lastTransport[@"action"][@"on"]) == CFBooleanGetTypeID(), @"shuffle is sent as a JSON boolean, which Rust requires");
+                fixture[@"status"][@"player"][@"shuffle"] = lastTransport[@"action"][@"on"];
+            }
+            if ([mode isEqual:@"seek"]) fixture[@"status"][@"player"][@"position"] = lastTransport[@"action"][@"position"];
         }
         if ([kind isEqual:@"pause"]) fixture[@"status"][@"player"][@"playing"] = @NO;
         if ([kind isEqual:@"enabled"]) fixture[@"settings"][@"enabled"] = @(enabled);
@@ -686,8 +692,10 @@ static void checkOverlayMembership(NSString *message) {
             [notchHost applySnapshot:fixture];
             move(inside());
             check(reaches(notchHost.like) && reaches(notchHost.keep) && reaches(notchHost.resume), @"like, keep and resume receive clicks");
-            check(NSMaxX(notchHost.next.frame) <= NSMinX(notchHost.resume.frame) && NSMaxX(notchHost.resume.frame) <= NSMinX(notchHost.keep.frame)
-                && NSMaxX(notchHost.like.frame) <= NSMinX(notchHost.previous.frame), @"the new buttons overlap no other control");
+            check(NSMinX(notchHost.keep.frame) - NSMaxX(notchHost.flow.frame) == 2 && NSMaxX(notchHost.keep.frame) <= NSMinX(notchHost.resume.frame)
+                && NSMaxX(notchHost.resume.frame) <= NSMinX(notchHost.contextLabel.frame), @"the pin and resume sit beside flow control");
+            check(notchHost.repeat.hidden && notchHost.shuffle.hidden, @"a player that reports neither repeat nor shuffle shows neither button");
+            check(NSMaxX(notchHost.like.frame) <= NSMinX(notchHost.previous.frame), @"the new buttons overlap no other control");
             check([notchHost.keep.toolTip isEqual:@"Always play this in this app: Deep Focus"], @"keep names the music it would use");
             capture(@"/tmp/deskody-notch-actions.png");
             [notchHost.like performClick:nil];
@@ -768,11 +776,14 @@ static void checkOverlayMembership(NSString *message) {
             player[@"playing"] = @NO;
             player[@"duration"] = @212;
             player[@"position"] = @60;
+            player[@"repeat"] = @"off";
+            player[@"shuffle"] = @NO;
+            player[@"canRepeatOne"] = @YES;
             [player removeObjectForKey:@"displayDuration"];
             player[@"sampledAt"] = @(NSDate.date.timeIntervalSince1970);
             [notchHost applySnapshot:fixture];
             NSArray<NSButton *> *row = @[notchHost.like, notchHost.save, notchHost.previous, notchHost.back, notchHost.play,
-                notchHost.forward, notchHost.next, notchHost.resume, notchHost.keep];
+                notchHost.forward, notchHost.next, notchHost.repeat, notchHost.shuffle];
             for (NSUInteger i = 0; i < row.count; i++) check(reaches(row[i])
                 && (!i || NSMaxX(row[i - 1].frame) <= NSMinX(row[i].frame)), @"each control receives clicks and overlaps no other");
             capture(@"/tmp/deskody-notch-actions.png");
@@ -867,9 +878,33 @@ static void checkOverlayMembership(NSString *message) {
             [fixture removeObjectForKey:@"library"];
             fixture[@"searchSource"] = NSNull.null;
             [notchHost applySnapshot:fixture];
+            [notchHost.shuffle performClick:nil];
             break;
         }
         case 37: {
+            check([notchHost.shuffle.toolTip isEqual:@"Turn off shuffle"] && [notchHost.shuffle.contentTintColor isEqual:NSColor.whiteColor]
+                && ![notchHost.repeat.contentTintColor isEqual:NSColor.whiteColor], @"shuffle lights up once the player confirms it");
+            [notchHost.repeat performClick:nil];
+            break;
+        }
+        case 38: {
+            check([lastTransport[@"action"][@"mode"] isEqual:@"all"] && [notchHost.repeat.toolTip isEqual:@"Repeat this song"], @"repeat starts with the whole list");
+            [notchHost.repeat performClick:nil];
+            break;
+        }
+        case 39: {
+            check([lastTransport[@"action"][@"mode"] isEqual:@"one"] && [notchHost.repeat.toolTip isEqual:@"Turn off repeat"], @"repeat continues with the song");
+            capture(@"/tmp/deskody-notch-modes.png");
+            // A player that does not report repeating one song goes straight back to off.
+            fixture[@"status"][@"player"][@"repeat"] = @"all";
+            fixture[@"status"][@"player"][@"canRepeatOne"] = @NO;
+            [notchHost applySnapshot:fixture];
+            check([notchHost.repeat.toolTip isEqual:@"Turn off repeat"], @"repeat offers only what the player reports");
+            [notchHost.repeat performClick:nil];
+            check([lastTransport[@"action"][@"mode"] isEqual:@"off"], @"repeat ends with off");
+            break;
+        }
+        case 40: {
             check(notchHost.cover.artwork.sublayers.count == 1, @"the expanded fade releases its outgoing layer");
             [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
             [notchHost applySnapshot:fixture];
@@ -882,7 +917,7 @@ static void checkOverlayMembership(NSString *message) {
             [notchHost applySnapshot:fixture];
             break;
         }
-        case 38: {
+        case 41: {
             check(!notchHost.overlaySpace, @"desktop-only notch uses AppKit Space membership");
             if (self.expected) {
                 check(!notchHost.panel.onActiveSpace && !notchHost.globalMonitor && !notchHost.compactTimer && !notchHost.progressTimer,
@@ -901,7 +936,7 @@ static void checkOverlayMembership(NSString *message) {
             }
             break;
         }
-        case 39: {
+        case 42: {
             if (self.expected) check([notchHost panelIsOnScreen] && notchHost.globalMonitor && notchHost.compactTimer,
                 @"fullscreen opt-in restores controls in place without changing focus");
             DeskodyNotchHost *host = notchHost;
@@ -909,7 +944,7 @@ static void checkOverlayMembership(NSString *message) {
             check(!host.globalMonitor && !host.localMonitor && !host.compactTimer && !host.progressTimer
                 && !host.panel.visible && !host.overlaySpace, @"teardown releases native resources");
             move(self.originalPointer);
-            check(mediaCommands == 15 && searches == 2, @"only explicit test controls produced media commands");
+            check(mediaCommands == 19 && searches == 2, @"only explicit test controls produced media commands");
             [self.timer invalidate]; [NSApp terminate:nil];
             break;
         }

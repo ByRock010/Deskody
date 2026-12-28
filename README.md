@@ -120,14 +120,19 @@ These actions appear when your player supports them:
   the list, or type to filter. The song you pressed it on is saved even if the next one starts
   meanwhile. It works with the Spotify app and with YouTube Music when you are signed in.
 - **10-second skips** beside play move back or forward in the song. Press repeatedly to go further.
-- **Pin** always plays the current music in the application you are using. Deskody updates
-  that application's play rule or creates one. **Undo** is offered for a few seconds. If a
-  pause rule or a more specific rule applies, nothing changes and Deskody names the rule.
+- **Repeat** and **shuffle** at the right are bright while on. In YouTube Music, repeat goes from
+  off to the whole list, then to one song. The Spotify app does not tell Deskody when it repeats
+  one song, so there the button only turns list repeat on and off. In YouTube Music, shuffle works
+  like its own button and may move on to another song.
+- **Pin** (beside flow control) always plays the current music in the application you are
+  using. Deskody updates that application's play rule or creates one. **Undo** is offered for
+  a few seconds. If a pause rule or a more specific rule applies, nothing changes and Deskody names the rule.
   The pin is shown only while flow control is on.
 
 YouTube Music needs Deskody Bridge 0.1.10 for the queue and the heart, 0.1.11 for saving to
-a playlist and 0.1.13 for the library. With the Spotify Web API you can add to the queue but not
-like or save songs or open the library. Other players support none of them.
+a playlist, 0.1.13 for the library and 0.1.14 for repeat and shuffle.
+With the Spotify Web API you can use the queue, repeat and shuffle but not like or save songs
+or open the library. Other players support none of them.
 
 The compact state shows a cover and seven thin playback bars alongside the camera.
 When tracks change, both notch views keep the previous cover visible briefly while

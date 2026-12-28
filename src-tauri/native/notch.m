@@ -355,6 +355,8 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) NSButton *resume;
 @property(strong) NSButton *like;
 @property(strong) NSButton *keep;
+@property(strong) NSButton *repeat;
+@property(strong) NSButton *shuffle;
 @property(strong) NSButton *undo;
 @property(strong) NSButton *back;
 @property(strong) NSButton *forward;
@@ -507,10 +509,12 @@ static NSString *dnJSON(NSDictionary *value) {
     self.flow.imagePosition = NSImageLeading; self.flow.font = [NSFont systemFontOfSize:10 weight:NSFontWeightMedium];
     self.contextLabel = dnLabel(self.body, NSMakeRect(146, 144, 269, 15), 10, NO);
     self.contextLabel.alignment = NSTextAlignmentRight;
-    self.resume = dnButton(self.body, NSMakeRect(336, 104, 30, 30), @"arrow.counterclockwise", self, @selector(resumePressed:));
+    self.resume = dnButton(self.body, NSMakeRect(164, 140, 24, 24), @"arrow.counterclockwise", self, @selector(resumePressed:));
     self.like = dnButton(self.body, NSMakeRect(34, 104, 30, 30), @"heart", self, @selector(likePressed:));
     self.save = dnButton(self.body, NSMakeRect(72, 104, 30, 30), @"plus.circle", self, @selector(savePressed:));
-    self.keep = dnButton(self.body, NSMakeRect(376, 104, 30, 30), @"pin", self, @selector(keepPressed:));
+    self.repeat = dnButton(self.body, NSMakeRect(338, 104, 30, 30), @"repeat", self, @selector(repeatPressed:));
+    self.shuffle = dnButton(self.body, NSMakeRect(376, 104, 30, 30), @"shuffle", self, @selector(shufflePressed:));
+    self.keep = dnButton(self.body, NSMakeRect(136, 140, 24, 24), @"pin", self, @selector(keepPressed:));
     self.errorLabel = dnLabel(self.body, NSMakeRect(24, 174, 394, 28), 10, NO);
     self.errorLabel.textColor = [NSColor colorWithRed:1 green:.66 blue:.55 alpha:1];
     self.errorLabel.maximumNumberOfLines = 2;
@@ -1126,6 +1130,29 @@ static NSString *dnJSON(NSDictionary *value) {
         : keepTitle.length ? [NSString stringWithFormat:@"%@: %@", dnL(self.snapshot, @"Bu uygulamada hep bunu çal"), keepTitle]
         : dnL(self.snapshot, @"Bu uygulamada hep bunu çal");
     [self.keep setAccessibilityLabel:self.keep.toolTip];
+    // Beside flow control, which both belong to. The rule's name takes the rest of the row.
+    CGFloat edge = NSMaxX(self.flow.frame) + 2;
+    for (NSButton *button in @[self.keep, self.resume]) {
+        if (button.hidden) continue;
+        button.frame = NSMakeRect(edge, 140, 24, 24);
+        edge = NSMaxX(button.frame) + 4;
+    }
+    self.contextLabel.frame = NSMakeRect(edge + 8, 144, 415 - edge - 8, 15);
+    // Like flow control, both are dimmed while off. Hidden unless the player reports them.
+    BOOL shuffling = [player[@"shuffle"] isEqual:@YES];
+    self.shuffle.hidden = ![player[@"shuffle"] isKindOfClass:NSNumber.class];
+    self.shuffle.enabled = [self controlsReady];
+    self.shuffle.contentTintColor = shuffling ? NSColor.whiteColor : [NSColor colorWithWhite:1 alpha:.45];
+    self.shuffle.toolTip = dnL(self.snapshot, shuffling ? @"Karıştırmayı kapat" : @"Karıştırmayı aç");
+    [self.shuffle setAccessibilityLabel:self.shuffle.toolTip];
+    NSString *repeat = dnText(player[@"repeat"]), *nextRepeat = [self nextRepeat];
+    self.repeat.hidden = !repeat.length;
+    self.repeat.enabled = [self controlsReady];
+    self.repeat.image = dnSymbol([repeat isEqual:@"one"] ? @"repeat.1" : @"repeat");
+    self.repeat.contentTintColor = [repeat isEqual:@"off"] ? [NSColor colorWithWhite:1 alpha:.45] : NSColor.whiteColor;
+    self.repeat.toolTip = dnL(self.snapshot, [nextRepeat isEqual:@"all"] ? @"Listeyi tekrarla"
+        : [nextRepeat isEqual:@"one"] ? @"Bu şarkıyı tekrarla" : @"Tekrarı kapat");
+    [self.repeat setAccessibilityLabel:self.repeat.toolTip];
     NSString *error = self.localError ?: dnText(status[@"error"]);
     BOOL noticed = !error.length && self.notice.length;
     self.errorLabel.stringValue = noticed ? self.notice : error;
@@ -1343,8 +1370,23 @@ static NSString *dnJSON(NSDictionary *value) {
     NSMutableDictionary *action = [@{@"kind":kind} mutableCopy];
     NSString *pid = dnText([self player][@"id"]);
     if (slider) { pid = slider.playerID ?: @""; action[@"trackId"] = slider.trackID ?: @""; action[@"position"] = @(slider.doubleValue); }
-    NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"playerId":pid, @"action":action} options:0 error:nil];
-    if (data) [self send:@"transport" payload:[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] enabled:NO];
+    [self transport:action player:pid];
+}
+- (void)transport:(NSDictionary *)action player:(NSString *)player {
+    [self send:@"transport" payload:dnJSON(@{@"playerId":player, @"action":action}) enabled:NO];
+}
+// Off, the whole list, one song. Some players do not report the last one.
+- (NSString *)nextRepeat {
+    NSDictionary *player = [self player];
+    if ([player[@"repeat"] isEqual:@"off"]) return @"all";
+    return [player[@"repeat"] isEqual:@"all"] && [player[@"canRepeatOne"] isEqual:@YES] ? @"one" : @"off";
+}
+- (void)repeatPressed:(id)sender {
+    [self transport:@{@"kind":@"repeat", @"mode":[self nextRepeat]} player:dnText([self player][@"id"])];
+}
+- (void)shufflePressed:(id)sender {
+    NSDictionary *player = [self player];
+    [self transport:@{@"kind":@"shuffle", @"on":[player[@"shuffle"] isEqual:@YES] ? @NO : @YES} player:dnText(player[@"id"])];
 }
 - (BOOL)sendFromSearch:(NSString *)action payload:(NSString *)payload enabled:(BOOL)enabled {
     if (self.busy) return NO;

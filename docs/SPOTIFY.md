@@ -43,6 +43,8 @@ Albüm kayıtları şarkılarla aynı `uri`, `name`, `artists` ve `image` alanla
 
 Kitaplık görünümü için 2026-12-28’de aynı istemcide `library list --limit 200 --format json` okundu. Listeler, albümler ve podcast’ler tek yanıtta karışık gelir; kayıtlarda `uri`, `name`, `type` ve `artists` bulunur, kapak bulunmaz. `lookup <uri...> --format json` tek komutta birden çok kaydın `contributors[].name` ve `image_url` alanlarını verir. Deskody bunu 50’şerli gruplarla çağırır; başarısız olursa kapaksız adları gösterir. `--type` yalnızca `playlist`, `album` ve `artist` için süzer; `track` bütün listeyi döndürür. Beğenilen şarkılar bu yanıtta yer almaz. Liste kapakları `spotifycdn.com` altındaki farklı sunuculardan gelir.
 
+Tekrar ve karıştırma 2026-12-28’de duraklatılmış oynatıcıda denendi ve eski durumuna döndürüldü. AppleScript’teki `shuffling` ve `repeating` okunup yazılabiliyor; değişiklik yaklaşık bir saniye içinde görünüyor. `repeating` yalnızca liste tekrarında `true` olur, tek şarkı tekrarında `false` kalır. `spotify_cli repeat track` modu değiştirir ama hiçbir komut modu okumaz. Bu yüzden Deskody bu yolda yalnızca kapalı ve liste tekrarı sunar.
+
 Web API yolunda sıra için [Add Item to Playback Queue](https://developer.spotify.com/documentation/web-api/reference/add-to-queue) kullanılır. Beğeni kitaplık izinleri gerektirir. Mevcut bağlantı bu izinleri ve liste izinlerini istemediği için kalp ve listeye kaydetme gösterilmez.
 
 ## Şarkı bağlantıları

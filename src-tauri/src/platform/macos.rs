@@ -235,14 +235,16 @@ impl Platform for MacOs {
               let result=[];
               for(const id of ids) {
                 const a=Application(id); if(!a.running())continue;
-                const state=a.playerState(); let track='',artist='',trackId='',artwork=null,duration=null,position=null;
+                const state=a.playerState(); let track='',artist='',trackId='',artwork=null,duration=null,position=null,shuffle=null,repeat=null;
                 try { const t=a.currentTrack; track=t.name();artist=t.artist();trackId=String(id==='com.spotify.client'?t.id():t.persistentID());duration=t.duration();
                   // Spotify exposes duration in milliseconds despite older sdef text saying seconds.
                   if(id==='com.spotify.client')duration/=1000;
                   if(id==='com.spotify.client')artwork=t.artworkUrl();
                   position=a.playerPosition();
+                  // `repeating` is also false while one song repeats, so only on and off are offered.
+                  if(id==='com.spotify.client'){shuffle=a.shuffling();repeat=a.repeating()?'all':'off';}
                 }catch(_){}
-                result.push({id,name:id==='com.spotify.client'?'Spotify':'Apple Music',playing:state==='playing',volume:a.soundVolume()/100,track,artist,trackId,artwork,duration,position,sampledAt:Date.now()/1000,canSeek:!!trackId && !trackId.startsWith('spotify:ad:') && duration>0,canNext:!!trackId && !trackId.startsWith('spotify:ad:'),canPrevious:!!trackId && !trackId.startsWith('spotify:ad:'),canPlay:true,canPause:true,canOpenUri:id==='com.spotify.client',canQueue:id==='com.spotify.client' && !!trackId,canSave:id==='com.spotify.client' && trackId.startsWith('spotify:track:')});
+                result.push({id,name:id==='com.spotify.client'?'Spotify':'Apple Music',playing:state==='playing',volume:a.soundVolume()/100,track,artist,trackId,artwork,duration,position,shuffle,repeat,sampledAt:Date.now()/1000,canSeek:!!trackId && !trackId.startsWith('spotify:ad:') && duration>0,canNext:!!trackId && !trackId.startsWith('spotify:ad:'),canPrevious:!!trackId && !trackId.startsWith('spotify:ad:'),canPlay:true,canPause:true,canOpenUri:id==='com.spotify.client',canQueue:id==='com.spotify.client' && !!trackId,canSave:id==='com.spotify.client' && trackId.startsWith('spotify:track:')});
               } return JSON.stringify(result);
             }"#,
             &ids,
@@ -292,12 +294,29 @@ impl Platform for MacOs {
             TransportAction::Seek { position, track_id } => {
                 ("seek", position.to_string(), track_id.clone())
             }
+            TransportAction::Shuffle { .. } | TransportAction::Repeat { .. }
+                if player != SPOTIFY =>
+            {
+                return Err(err("Oynatıcı bu medya kontrolünü desteklemiyor"));
+            }
+            TransportAction::Shuffle { on } => ("shuffling", on.to_string(), String::new()),
+            TransportAction::Repeat { mode } => (
+                "repeating",
+                (*mode != Repeat::Off).to_string(),
+                String::new(),
+            ),
         };
         script(
             r#"function run(args) {
           const a=Application(args[0]); if(!a.running())throw Error('Oynatıcı kapalı');
           if(args[1]==='next')a.nextTrack();
           else if(args[1]==='previous')a.previousTrack();
+          else if(args[1]==='shuffling'||args[1]==='repeating') {
+            const wanted=args[2]==='true'; a[args[1]]=wanted;
+            // Spotify applies it a moment later.
+            for(let i=0;i<20&&a[args[1]]()!==wanted;i++)delay(.1);
+            if(a[args[1]]()!==wanted)throw Error('Spotify bu ayarı değiştirmedi');
+          }
           else {
             const id=String(args[0]==='com.spotify.client'?a.currentTrack.id():a.currentTrack.persistentID());
             if(id!==args[3])throw Error('Parça değişti; tekrar deneyin');

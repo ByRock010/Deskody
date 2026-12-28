@@ -29,6 +29,8 @@ function fixture({
     items: queue.map((id) => ({ id })),
     liked: false,
     likes: true,
+    repeat: "NONE",
+    shuffle: false,
     queued: true,
     requests: [],
     innertube: async (url, body) => {
@@ -46,7 +48,7 @@ function fixture({
     ...extra,
   });
   const store = {
-    getState: () => ({ queue: { items: page.items, nextQueueItemId: 7 } }),
+    getState: () => ({ queue: { items: page.items, nextQueueItemId: 7, repeatMode: page.repeat, shuffleEnabled: page.shuffle } }),
     dispatch: ({ type, payload }) => {
       page.dispatched = { type, ...payload };
       if (page.queued)
@@ -75,6 +77,24 @@ function fixture({
         ? ".ytmusicPlayerControlsNextButton button"
         : "ytmusic-player-bar .next-button",
       button("next"),
+    ],
+    [
+      wiz ? ".ytmusicPlayerControlsRepeatButton button" : "ytmusic-player-bar .repeat button",
+      button("repeat", {
+        click: () => {
+          page.clicks.push("repeat");
+          if (!page.stuck) page.repeat = { NONE: "ALL", ALL: "ONE", ONE: "NONE" }[page.repeat];
+        },
+      }),
+    ],
+    [
+      wiz ? ".ytmusicPlayerControlsShuffleButton button" : "ytmusic-player-bar .shuffle button",
+      button("shuffle", {
+        click: () => {
+          page.clicks.push("shuffle");
+          if (!page.stuck) page.shuffle = !page.shuffle;
+        },
+      }),
     ],
   ];
   const seeks = [];
@@ -398,6 +418,32 @@ describe("YouTube Music queue, likes and player bars", () => {
       expect((await finish("like", ignored)).error).toBeTruthy();
     },
   );
+  it.each([false, true])(
+    "sets repeat and shuffle to the requested state (new player bar: %s)",
+    async (wiz) => {
+      const { call, finish, page } = fixture({ wiz });
+      expect(call()).toMatchObject({ repeat: "off", shuffle: false });
+      expect((await finish("repeat", { repeat: "one" })).repeat).toBeUndefined();
+      expect(call().repeat).toBe("one");
+      expect(page.clicks).toEqual(["repeat", "repeat"]);
+      // Repeating the request must not move on to the next mode.
+      expect((await finish("repeat", { repeat: "one" })).ok).toBe(true);
+      expect(page.clicks).toHaveLength(2);
+      expect((await finish("shuffle", { shuffle: true })).ok).toBe(true);
+      expect(call().shuffle).toBe(true);
+      expect((await finish("repeat", { repeat: "sometimes" })).error).toBeTruthy();
+      expect(page.clicks).toHaveLength(3);
+      page.stuck = true;
+      expect((await finish("shuffle", { shuffle: false })).error).toBeTruthy();
+      expect(page.clicks).toHaveLength(4);
+    },
+  );
+  it("offers neither repeat nor shuffle without a queue", async () => {
+    const { call, finish, page } = fixture({ queue: [] });
+    expect(call()).toMatchObject({ repeat: null, shuffle: null });
+    expect((await finish("shuffle", { shuffle: true })).error).toBeTruthy();
+    expect(page.clicks).toEqual([]);
+  });
   it("never opens the sign-in page for a like", async () => {
     const { call, finish, page } = fixture({ signedIn: false });
     expect(call().liked).toBeNull();

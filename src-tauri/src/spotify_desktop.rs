@@ -610,11 +610,20 @@ mod tests {
         .to_string()));
         let shown: Vec<_> = found
             .iter()
-            .map(|item| (item.title.as_str(), item.artist.as_str(), item.cover.is_some()))
+            .map(|item| {
+                (
+                    item.title.as_str(),
+                    item.artist.as_str(),
+                    item.cover.is_some(),
+                )
+            })
             .collect();
         assert_eq!(
             shown,
-            [("Road Trip", "Alex", true), ("Quiet Harbor", "Example Trio", false)]
+            [
+                ("Road Trip", "Alex", true),
+                ("Quiet Harbor", "Example Trio", false)
+            ]
         );
         // Without the details, the names are still there to choose from.
         assert_eq!(read(Err(err("offline"))).len(), 2);

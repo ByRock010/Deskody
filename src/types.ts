@@ -165,7 +165,9 @@ export interface ActivityEntry {
 
 export type TransportAction =
   | { kind: "next" | "previous" }
-  | { kind: "seek"; position: number; trackId: string };
+  | { kind: "seek"; position: number; trackId: string }
+  | { kind: "shuffle"; on: boolean }
+  | { kind: "repeat"; mode: "off" | "all" | "one" };
 export interface TransportRequest {
   playerId: string;
   action: TransportAction;

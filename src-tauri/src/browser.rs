@@ -75,6 +75,10 @@ pub struct BrowserCommand {
     pub liked: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playlist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shuffle: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
 }
 impl BrowserCommand {
     /// Waits for YouTube Music's servers, not just for the page.
@@ -381,6 +385,8 @@ pub fn command(
         track_id: None,
         liked: None,
         playlist: None,
+        shuffle: None,
+        repeat: None,
     };
     send_command(bridge, command, cancel)
 }
@@ -490,6 +496,9 @@ impl WithBrowser {
             can_queue: s.music_can_open && s.music.as_ref().is_some_and(|m| m.can_queue),
             can_save: s.music.as_ref().is_some_and(|m| m.can_save),
             liked: s.music.as_ref().and_then(|m| m.liked),
+            shuffle: s.music.as_ref().and_then(|m| m.shuffle),
+            repeat: s.music.as_ref().and_then(|m| m.repeat),
+            can_repeat_one: s.music.as_ref().is_some_and(|m| m.can_repeat_one),
         })
     }
 }
@@ -621,6 +630,8 @@ impl crate::platform::Platform for WithBrowser {
                     track_id: None,
                     liked: None,
                     playlist: None,
+                    shuffle: None,
+                    repeat: None,
                 },
                 &self.cancel,
             )
@@ -630,29 +641,29 @@ impl crate::platform::Platform for WithBrowser {
         if player != "browser:music.youtube.com" {
             return self.native.transport(player, action);
         }
-        let (kind, position, track_id) = match action {
-            TransportAction::Next => ("next", None, None),
-            TransportAction::Previous => ("previous", None, None),
-            TransportAction::Seek { position, track_id } => {
-                ("seek", Some(*position), Some(track_id.clone()))
-            }
+        let mut command = BrowserCommand {
+            id: uuid::Uuid::new_v4().to_string(),
+            ..Default::default()
         };
-        send_command(
-            &self.bridge,
-            BrowserCommand {
-                id: uuid::Uuid::new_v4().to_string(),
-                action: kind.into(),
-                position,
-                track_id,
-                url: None,
-                volume: None,
-                fade_ms: None,
-                pause: None,
-                liked: None,
-                playlist: None,
-            },
-            &self.cancel,
-        )
+        command.action = match action {
+            TransportAction::Next => "next",
+            TransportAction::Previous => "previous",
+            TransportAction::Seek { position, track_id } => {
+                command.position = Some(*position);
+                command.track_id = Some(track_id.clone());
+                "seek"
+            }
+            TransportAction::Shuffle { on } => {
+                command.shuffle = Some(*on);
+                "shuffle"
+            }
+            TransportAction::Repeat { mode } => {
+                command.repeat = Some(*mode);
+                "repeat"
+            }
+        }
+        .into();
+        send_command(&self.bridge, command, &self.cancel)
     }
     fn queue(&mut self, player: &str, uri: &str) -> Result<()> {
         if player == YOUTUBE_MUSIC {
@@ -680,6 +691,8 @@ impl crate::platform::Platform for WithBrowser {
                 track_id: Some(track_id.to_owned()),
                 liked: Some(liked),
                 playlist: None,
+                shuffle: None,
+                repeat: None,
                 position: None,
                 url: None,
                 volume: None,
@@ -871,6 +884,8 @@ mod tests {
             track_id: None,
             liked: None,
             playlist: None,
+            shuffle: None,
+            repeat: None,
         })
         .unwrap();
         assert_eq!(payload["fadeMs"], 600);

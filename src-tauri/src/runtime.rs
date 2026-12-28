@@ -620,6 +620,7 @@ fn worker(
                 }
             }
             Ok(Command::Transport(request, reply)) => {
+                let mode = request.action.clone();
                 let result: Result<()> = (|| {
                     // Re-read capabilities and identity when dequeuing: the UI may be stale.
                     let mut player = adapter
@@ -643,6 +644,12 @@ fn worker(
                     );
                     if let Some(player) = &mut status.player {
                         likes.fill(player);
+                        // The player accepted it, but may still report the previous state.
+                        match mode {
+                            TransportAction::Shuffle { on } => player.shuffle = Some(on),
+                            TransportAction::Repeat { mode } => player.repeat = Some(mode),
+                            _ => {}
+                        }
                     }
                 }
                 status.manual_override = controller.is_manually_paused();
@@ -1257,6 +1264,8 @@ mod tests {
                     input.player.as_mut().unwrap().track_id = "track-b".into();
                     input.calls.push("skip".into());
                 }
+                TransportAction::Shuffle { on } => input.calls.push(format!("shuffle:{on}")),
+                TransportAction::Repeat { mode } => input.calls.push(format!("repeat:{mode:?}")),
             }
             Ok(())
         }
@@ -1752,6 +1761,33 @@ mod tests {
         harness.service.quick_change(off).await.unwrap();
         assert!(harness.service.keep_here().await.is_err());
         assert!(harness.service.get().unwrap().settings.rules.is_empty());
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn repeat_and_shuffle_need_a_player_that_reports_them() {
+        let harness = keep_harness(true);
+        let request = |action| TransportRequest {
+            player_id: "com.spotify.client".into(),
+            action,
+        };
+        let shuffle = request(TransportAction::Shuffle { on: true });
+        let repeat = |mode| request(TransportAction::Repeat { mode });
+        let (all, one) = (repeat(Repeat::All), repeat(Repeat::One));
+        assert!(harness.service.transport(shuffle.clone()).await.is_err());
+        assert!(harness.service.transport(all.clone()).await.is_err());
+        {
+            let mut input = harness.input.lock().unwrap();
+            let player = input.player.as_mut().unwrap();
+            player.shuffle = Some(false);
+            player.repeat = Some(Repeat::Off);
+        }
+        harness.service.transport(shuffle).await.unwrap();
+        harness.service.transport(all).await.unwrap();
+        // This player cannot say that one song repeats.
+        assert!(harness.service.transport(one).await.is_err());
+        let calls = harness.input.lock().unwrap().calls.clone();
+        assert_eq!(calls, ["shuffle:true", "repeat:All"]);
         harness.service.stop().await;
     }
 
