@@ -79,6 +79,11 @@ mod mac_menu {
             Some(crate::search::Source::YoutubeMusic) => "YouTube Music".into(),
             None => serde_json::Value::Null,
         };
+        // The Web API connection does not ask for access to the library.
+        payload["hasCollection"] = (payload["searchSource"].is_string()
+            && !(snapshot.settings.provider == crate::model::Provider::Spotify
+                && snapshot.settings.spotify_web))
+            .into();
         if let Some(library) = APP
             .get()
             .and_then(|app| app.try_state::<crate::library::Library>())
@@ -196,6 +201,37 @@ mod mac_menu {
             },
         );
     }
+    /// The user's library at their music service. Text first, then each cover.
+    async fn collection(service: &Service, payload: &str) {
+        #[derive(serde::Deserialize)]
+        struct Asked {
+            request: u64,
+        }
+        let Ok(Asked { request }) = serde_json::from_str(payload) else {
+            return;
+        };
+        let generation = next_covers();
+        match service.collection().await {
+            Ok(items) => {
+                send_search(serde_json::json!({ "request": request, "collection": items }));
+                let covers = items.into_iter().map(|item| (item.url, item.cover));
+                send_covers(generation, covers.take(100), move |cover| {
+                    send_search(serde_json::json!({
+                        "request": request, "urls": cover.urls, "artwork": cover.artwork,
+                    }));
+                });
+            }
+            Err(error) => {
+                let language = service
+                    .get()
+                    .map(|s| s.settings.language)
+                    .unwrap_or_default();
+                send_search(serde_json::json!({
+                    "request": request, "error": crate::i18n::text(language, &error.to_string()),
+                }));
+            }
+        }
+    }
     pub unsafe extern "C" fn action(action: *const c_char, rule: *const c_char, enabled: bool) {
         unsafe {
             native_action(action, rule, enabled, false);
@@ -254,6 +290,10 @@ mod mac_menu {
             let service = app.state::<Service>();
             if action == "playlists" {
                 playlists(&service, &rule).await;
+                return;
+            }
+            if action == "collection" {
+                collection(&service, &rule).await;
                 return;
             }
             if action == "quit" {
@@ -486,9 +526,6 @@ async fn search_catalogue(
     query: String,
     covers: impl Fn(SearchCover) + Clone + Send + 'static,
 ) -> Result<Vec<crate::search::Track>, String> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static LATEST: AtomicU64 = AtomicU64::new(0);
-    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     let permit = SLOTS
         .try_acquire()
@@ -497,7 +534,7 @@ async fn search_catalogue(
     let source = source
         .or_else(|| crate::search::source(&settings))
         .ok_or("Arama için önce müzik kaynağını Ayarlar’da kaydet.")?;
-    let generation = LATEST.fetch_add(1, Ordering::Relaxed) + 1;
+    let generation = next_covers();
     let tracks = tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
         crate::search::search(&settings, source, kind, &query)
@@ -506,30 +543,47 @@ async fn search_catalogue(
     .map_err(|_| "Şarkı araması tamamlanamadı.")?
     .map_err(|e| e.to_string())?;
 
-    // Return text immediately. Albums shared by several results need one download.
-    let mut seen = std::collections::HashSet::new();
-    for image in tracks.iter().filter_map(|t| t.cover.as_ref()) {
-        if !seen.insert(image) {
-            continue;
+    // Return text immediately.
+    let images = tracks.iter().map(|t| (t.url.clone(), t.cover.clone()));
+    send_covers(generation, images, covers);
+    Ok(tracks)
+}
+
+/// The list on screen. Covers of an earlier one are no longer downloaded.
+static LATEST_COVERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn next_covers() -> u64 {
+    LATEST_COVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+/// Downloads the covers of a list in the background, from the top down.
+fn send_covers(
+    generation: u64,
+    images: impl Iterator<Item = (String, Option<String>)>,
+    covers: impl Fn(SearchCover) + Clone + Send + 'static,
+) {
+    static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let latest = || LATEST_COVERS.load(std::sync::atomic::Ordering::Relaxed);
+    // Albums shared by several results need one download.
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for (url, image) in images {
+        let Some(image) = image else { continue };
+        match groups.iter_mut().find(|(known, _)| *known == image) {
+            Some((_, urls)) => urls.push(url),
+            None => groups.push((image, vec![url])),
         }
-        let urls = tracks
-            .iter()
-            .filter(|t| t.cover.as_ref() == Some(image))
-            .map(|t| t.url.clone())
-            .collect();
-        let image = image.clone();
+    }
+    for (image, urls) in groups {
         let covers = covers.clone();
         tauri::async_runtime::spawn(async move {
             let Ok(permit) = DOWNLOADS.acquire().await else {
                 return;
             };
-            if generation != LATEST.load(Ordering::Relaxed) {
+            if generation != latest() {
                 return;
             }
             tauri::async_runtime::spawn_blocking(move || {
                 let _permit = permit;
                 if let Some(artwork) = crate::artwork::search_cover(&image) {
-                    if generation == LATEST.load(Ordering::Relaxed) {
+                    if generation == latest() {
                         covers(SearchCover { urls, artwork });
                     }
                 }
@@ -538,7 +592,6 @@ async fn search_catalogue(
             .ok();
         });
     }
-    Ok(tracks)
 }
 
 #[tauri::command]

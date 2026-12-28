@@ -80,7 +80,9 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.layer.cornerRadius = 9;
     _url = [dnSearchText(track[@"url"]) copy];
     NSString *title = dnSearchText(track[@"title"]), *artist = dnSearchText(track[@"artist"]);
-    NSString *detail = !label.length ? artist : artist.length ? [NSString stringWithFormat:@"%@ · %@", label, artist] : label;
+    NSMutableArray *details = [NSMutableArray new];
+    for (NSString *part in @[label ?: @"", artist, dnSearchText(track[@"detail"])]) if (part.length) [details addObject:part];
+    NSString *detail = [details componentsJoinedByString:@" · "];
     NSMutableDictionary *item = [NSMutableDictionary new];
     for (NSString *key in @[@"kind", @"title", @"artist", @"url"]) item[key] = dnSearchText(track[key]);
     _item = [item copy];
@@ -92,7 +94,8 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     _cover.layer.masksToBounds = YES;
     _cover.layer.backgroundColor = dnWhite(.08).CGColor;
     _cover.contentTintColor = dnWhite(.4);
-    _cover.image = [NSImage imageWithSystemSymbolName:dnKindNamed(track[@"kind"])[3]
+    // YouTube Music's list of liked songs has no cover of its own.
+    _cover.image = [NSImage imageWithSystemSymbolName:[_url hasSuffix:@"/playlist?list=LM"] ? @"heart.fill" : dnKindNamed(track[@"kind"])[3]
         accessibilityDescription:nil];
     [self addSubview:_cover];
     // NSButton is flipped: the title comes first.
@@ -196,6 +199,10 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 // Set while choosing a playlist for this song; the playlists arrive later.
 @property(copy) NSString *song;
 @property(copy) NSArray<NSDictionary *> *playlists;
+@property(readwrite) BOOL browsing;
+// The library read last, and whose it is. It is shown at once the next time.
+@property(copy) NSArray<NSDictionary *> *collection;
+@property(copy) NSString *collectionSource;
 @property NSUInteger request;
 @property BOOL searchable;
 @property BOOL pending;
@@ -215,7 +222,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     _list = @"recents";
     // Only while Deskody runs: the saved lists hold no covers.
     _recentCovers = [NSCache new];
-    _recentCovers.countLimit = 60;
+    _recentCovers.countLimit = 160;
 
     _fieldBackground = [[DeskodyNotchResults alloc] initWithFrame:NSZeroRect];
     _fieldBackground.wantsLayer = YES;
@@ -298,9 +305,16 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     id items = self.library[list];
     return [items isKindOfClass:NSArray.class] ? items : @[];
 }
+// Spotify's search returns no videos. The library offers the kinds it holds, if there is a choice.
+- (BOOL)offersKind:(NSString *)kind {
+    if (!self.browsing) return self.searchable && !([kind isEqual:@"video"] && [self.source isEqual:@"Spotify"]);
+    NSSet *kinds = [NSSet setWithArray:[self.collection valueForKey:@"kind"] ?: @[]];
+    return kinds.count > 1 && ([kind isEqual:@"all"] || [kinds containsObject:kind]);
+}
 // Without a query and without earlier music, the search stays a single field.
 - (CGFloat)kindsHeight {
     if (self.song) return 0;
+    if (self.browsing) return [self offersKind:@"all"] ? dnKindsHeight : 0;
     return self.searchable || [self itemsIn:@"recents"].count || [self itemsIn:@"favorites"].count ? dnKindsHeight : 0;
 }
 
@@ -324,15 +338,14 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.field.frame = NSMakeRect(29, 7, MAX(0, width - 38), 17);
     CGFloat y = dnFieldTop + dnFieldHeight, x = dnMargin;
     for (NSButton *button in self.kinds) {
-        // Spotify's search returns no videos.
-        button.hidden = !self.searchable || ([button.identifier isEqual:@"video"] && [self.source isEqual:@"Spotify"]);
+        button.hidden = ![self offersKind:button.identifier];
         if (button.hidden) continue;
         CGFloat size = ceil(button.attributedTitle.size.width) + 18;
         button.frame = NSMakeRect(x, y + 7, size, dnKindsHeight - 7);
         x += size + 2;
     }
     for (NSButton *button in self.lists) {
-        button.hidden = self.song || self.searchable || ![self itemsIn:button.identifier].count;
+        button.hidden = self.song || self.browsing || self.searchable || ![self itemsIn:button.identifier].count;
         if (button.hidden) continue;
         CGFloat size = ceil(button.attributedTitle.size.width) + 18;
         button.frame = NSMakeRect(x, y + 7, size, dnKindsHeight - 7);
@@ -376,7 +389,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     [self titleSwitch:self.clear title:[self text:@"Temizle"] on:NO];
     self.clear.toolTip = [self text:@"Son çalınanları temizle"];
     [self.clear setAccessibilityLabel:self.clear.toolTip];
-    NSString *placeholder = [[self text:self.song ? @"“{}” için liste seç…" : @"{} içinde ara…"]
+    NSString *placeholder = [[self text:self.song ? @"“{}” için liste seç…" : self.browsing ? @"{} kitaplığında bul…" : @"{} içinde ara…"]
         stringByReplacingOccurrencesOfString:@"{}" withString:self.song ?: self.source ?: @""];
     self.field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:placeholder attributes:@{
         NSFontAttributeName:self.field.font, NSForegroundColorAttributeName:dnWhite(.4),
@@ -406,7 +419,64 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     }
 }
 - (void)resetForSource:(NSString *)source { [self resetForSource:source song:nil]; }
+- (void)resetForCollectionOf:(NSString *)source {
+    self.browsing = YES;
+    self.source = source;
+    self.song = nil;
+    self.playlists = nil;
+    self.kind = @"all";
+    self.field.stringValue = @"";
+    self.queueing = nil;
+    self.failed = self.searchable = NO;
+    [self.delay invalidate];
+    self.delay = nil;
+    if (![source isEqual:self.collectionSource]) self.collection = nil;
+    [self updateKinds];
+    [self filterCollection];
+    [self requestCollection];
+}
+// The library shown last stays usable while it is read again.
+- (void)requestCollection {
+    self.request++;
+    self.failed = NO;
+    self.pending = !self.collection;
+    [self updateProgress];
+    if (self.onCollection) self.onCollection(self.request);
+}
+- (void)filterCollection {
+    NSString *filter = dnFolded([self.field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]);
+    NSMutableArray *items = [NSMutableArray new];
+    for (NSDictionary *item in self.collection) {
+        if (![self.kind isEqual:@"all"] && ![item[@"kind"] isEqual:self.kind]) continue;
+        if (filter.length && ![dnFolded(dnSearchText(item[@"title"])) containsString:filter]
+            && ![dnFolded(dnSearchText(item[@"artist"])) containsString:filter]) continue;
+        [items addObject:item];
+    }
+    [self showTracks:items];
+    self.messageLabel.textColor = dnWhite(.55);
+    self.messageLabel.stringValue = self.rows.count || !self.collection ? @""
+        : self.collection.count ? [self text:@"Kitaplığında bu adla bir şey yok."]
+        : [[self text:@"{} kitaplığında liste veya albüm yok."] stringByReplacingOccurrencesOfString:@"{}" withString:self.source ?: @""];
+    [self changed];
+}
+- (void)receiveCollection:(NSArray *)collection {
+    NSMutableArray *items = [NSMutableArray new];
+    for (id item in collection) if ([item isKindOfClass:NSDictionary.class]) [items addObject:item];
+    if ([items isEqual:self.collection]) return;
+    CGPoint scrolled = self.scroll.contentView.bounds.origin;
+    NSString *chosen = self.selected >= 0 ? ((DeskodyNotchResult *)self.rows[(NSUInteger)self.selected]).url : nil;
+    self.collection = items;
+    self.collectionSource = self.source;
+    if (![self offersKind:self.kind]) self.kind = @"all";
+    [self updateKinds];
+    [self filterCollection];
+    // The user may already have moved through the previous list.
+    for (NSUInteger i = 0; i < self.rows.count; i++)
+        if ([((DeskodyNotchResult *)self.rows[i]).url isEqual:chosen]) [self selectRow:(NSInteger)i scroll:NO];
+    [self.scroll.documentView scrollPoint:scrolled];
+}
 - (void)resetForSource:(NSString *)source song:(NSString *)song {
+    self.browsing = NO;
     self.source = source;
     self.song = song;
     self.playlists = nil;
@@ -455,7 +525,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     if ([library isEqual:_library]) return;
     _library = [library copy];
     if (!self.source || self.song) return;
-    if (self.searchable) [self updateRows];
+    if (self.searchable || self.browsing) [self updateRows];
     else {
         // The other list takes over when this one was just emptied.
         NSString *other = [self.list isEqual:@"recents"] ? @"favorites" : @"recents";
@@ -518,7 +588,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         DeskodyNotchResult *row = [[DeskodyNotchResult alloc]
             initWithFrame:NSMakeRect(0, index * dnRowHeight, width, dnRowHeight) track:track
             // Only a mixed list needs to say what each result is.
-            label:self.song ? @"" : !self.searchable || [self.kind isEqual:@"all"] ? [self text:dnKindNamed(track[@"kind"])[2]] : @""];
+            label:self.song ? @"" : (!self.searchable && !self.browsing) || [self.kind isEqual:@"all"] ? [self text:dnKindNamed(track[@"kind"])[2]] : @""];
         row.destination = self.song != nil;
         row.target = self;
         row.action = @selector(rowPressed:);
@@ -550,6 +620,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 // Starts a new request for the field's text, or clears the results when it is too short.
 - (void)searchNow:(BOOL)now {
     if (self.song) { [self filterPlaylists]; return; }
+    if (self.browsing) { [self filterCollection]; return; }
     [self.delay invalidate];
     self.delay = nil;
     self.request++;
@@ -596,6 +667,12 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         if (error.length) { [self showError:error]; return; }
         self.playlists = [payload[@"playlists"] isKindOfClass:NSArray.class] ? payload[@"playlists"] : @[];
         [self filterPlaylists];
+        return;
+    }
+    if (self.browsing) {
+        self.failed = error.length > 0;
+        if (error.length) [self showError:error];
+        else [self receiveCollection:[payload[@"collection"] isKindOfClass:NSArray.class] ? payload[@"collection"] : @[]];
         return;
     }
     NSArray *tracks = [payload[@"tracks"] isKindOfClass:NSArray.class] ? payload[@"tracks"] : @[];
@@ -701,15 +778,17 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
             [self queueRow:(DeskodyNotchResult *)self.rows[(NSUInteger)self.selected]];
     } else if (command == @selector(insertNewline:)) {
         // Never start a result that belongs to an earlier query.
-        if (!self.song && (self.delay || self.failed)) [self searchNow:YES];
+        if (self.browsing && self.failed && !self.rows.count) [self requestCollection];
+        else if (!self.song && !self.browsing && (self.delay || self.failed)) [self searchNow:YES];
         else if (!self.pending && self.selected >= 0) [self rowPressed:(DeskodyNotchResult *)self.rows[(NSUInteger)self.selected]];
     } else if (command == @selector(insertTab:) || command == @selector(insertBacktab:)) {
         NSMutableArray *names = [NSMutableArray new];
-        for (NSButton *button in self.searchable ? self.kinds : self.lists) if (!button.hidden) [names addObject:button.identifier];
+        BOOL kinds = self.searchable || self.browsing;
+        for (NSButton *button in kinds ? self.kinds : self.lists) if (!button.hidden) [names addObject:button.identifier];
         NSUInteger step = command == @selector(insertTab:) ? 1 : names.count - 1;
         if (!names.count) return YES;
-        NSString *next = names[([names indexOfObject:self.searchable ? self.kind : self.list] + step) % names.count];
-        if (self.searchable) [self chooseKind:next]; else [self chooseList:next];
+        NSString *next = names[([names indexOfObject:kinds ? self.kind : self.list] + step) % names.count];
+        if (kinds) [self chooseKind:next]; else [self chooseList:next];
     } else if (command == @selector(cancelOperation:)) {
         if (self.field.stringValue.length) { self.field.stringValue = @""; [self searchNow:NO]; }
         else if (self.onClose) self.onClose();

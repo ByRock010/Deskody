@@ -339,6 +339,12 @@ impl Platform for MacOs {
         }
         spotify_desktop::save(track_id, playlist)
     }
+    fn collection(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        if player != SPOTIFY {
+            return Err(err("Bu oynatıcıda kitaplık desteklenmiyor"));
+        }
+        spotify_desktop::collection()
+    }
     fn media_key(&mut self) -> Result<()> {
         if !unsafe { mo_accessibility() } {
             return Err(err("Medya tuşu için Erişilebilirlik izni gerekli. Sistem izinleri bölümünde İzin ver’e basın."));

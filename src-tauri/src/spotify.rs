@@ -649,6 +649,10 @@ impl Platform for WithSpotify {
     fn save(&mut self, player: &str, track_id: &str, playlist: &str) -> Result<()> {
         self.native.save(player, track_id, playlist)
     }
+    // Reading the library needs a scope this connection does not ask for.
+    fn collection(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        self.native.collection(player)
+    }
     fn media_key(&mut self) -> Result<()> {
         self.native.media_key()
     }

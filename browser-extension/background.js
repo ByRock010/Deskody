@@ -153,8 +153,9 @@ async function handleCommand(command, music, musicState) {
       });
       if (!result?.ok)
         throw new Error(result?.error || "Oynatıcı komutu onaylamadı");
-      if (Array.isArray(result.playlists)) {
-        const answer = { playlists: result.playlists };
+      const asked = ["playlists", "collection"].find((name) => Array.isArray(result[name]));
+      if (asked) {
+        const answer = { [asked]: result[asked] };
         commandResult = answer;
         // Needed once: do not repeat it in every later report.
         setTimeout(() => {

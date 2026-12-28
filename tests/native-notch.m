@@ -66,6 +66,20 @@ static void action(const char *name, const char *payload, bool enabled) {
             @{@"id":@"PLstudy", @"title":@"Ders Çalış", @"saved":@NO}, @{@"id":@"PLrun", @"title":@"Running", @"saved":@NO}]});
         return;
     }
+    if ([kind isEqual:@"collection"]) {
+        NSUInteger request = [object(payload)[@"request"] unsignedIntegerValue];
+        NSMutableArray *items = [NSMutableArray new];
+        for (NSArray *item in @[@[@"playlist", @"Liked music", @"", @"Auto playlist", @"LM"], @[@"playlist", @"Gece Çalışması", @"Alex", @"24 tracks", @"PLstudy"],
+            @[@"album", @"Quiet Harbor", @"Example Trio", @"2019", @"OLAKharbor"], @[@"playlist", @"Pixel Themes", @"Sample Composer", @"31 tracks", @"PLpixel"],
+            @[@"playlist", @"Road Trip", @"Alex", @"58 tracks", @"PLroad"], @[@"album", @"Northern Tales", @"Demo Orchestra", @"2015", @"OLAKnorth"],
+            @[@"playlist", @"Morning Run", @"Alex", @"40 tracks", @"PLrun"]])
+            [items addObject:@{@"kind":item[0], @"title":item[1], @"artist":item[2], @"detail":item[3],
+                @"url":[@"https://music.youtube.com/playlist?list=" stringByAppendingString:item[4]]}];
+        reply(@{@"request":@(request - 1), @"error":@"late answer"});
+        reply(@{@"request":@(request), @"collection":items});
+        reply(@{@"request":@(request), @"urls":@[items[1][@"url"], items[2][@"url"]], @"artwork":coverFixture()});
+        return;
+    }
     if ([kind isEqual:@"savePlaylist"]) lastSave = object(payload);
     if ([kind isEqual:@"playTarget"]) {
         lastTarget = object(payload)[@"url"];
@@ -809,12 +823,53 @@ static void checkOverlayMembership(NSString *message) {
             check(!notchHost.searching && notchHost.undo.hidden && [notchHost.errorLabel.stringValue isEqual:@"Saved to “Ders Çalış”"],
                 @"the player returns and says where the song went");
             capture(@"/tmp/deskody-notch-saved.png");
+            check(notchHost.browse.hidden, @"a player without a library shows no library button");
+            fixture[@"hasCollection"] = @YES;
+            [notchHost applySnapshot:fixture];
+            check(reaches(notchHost.browse) && NSMinX(notchHost.browse.frame) >= NSMaxX(notchHost.open.frame)
+                && NSMaxX(notchHost.browse.frame) <= NSMidX(notchHost.root.bounds) - notchHost.notchSize.width/2,
+                @"the library button sits between the app button and the camera");
+            // From the search straight into the library.
+            [notchHost beginSearch];
+            [notchHost browsePressed:nil];
+            check(notchHost.searching && notchHost.searchView.browsing && notchHost.panel.keyWindow && !notchHost.searchView.rows.count,
+                @"the library opens with the keyboard in its field");
+            break;
+        }
+        case 35: {
+            DeskodyNotchSearch *view = notchHost.searchView;
+            check(view.rows.count == 7 && !view.message.length && view.lists[0].hidden, @"the library replaces the search lists, and late answers are dropped");
+            check([view.rows[0].accessibilityLabel isEqual:@"Liked music, Playlist · Auto playlist"]
+                && [view.rows[2].accessibilityLabel isEqual:@"Quiet Harbor, Album · Example Trio · 2019"], @"the mixed library names kind, owner and size");
+            check(!view.kinds[0].hidden && view.kinds[1].hidden && view.kinds[2].hidden && !view.kinds[3].hidden && !view.kinds[4].hidden,
+                @"the library offers only the kinds it holds");
+            check(NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height, @"the library fits the fixed canvas");
+            check([notchHost.search.toolTip isEqual:@"Close library"] && [notchHost.browse.toolTip isEqual:@"Close library"], @"both header buttons say that they close the library");
+            capture(@"/tmp/deskody-notch-library.png");
+            typeCommand(@selector(insertTab:));
+            check(view.rows.count == 2 && [view.rows[0].accessibilityLabel isEqual:@"Quiet Harbor, Example Trio · 2019"], @"Tab narrows the library to albums");
+            typeCommand(@selector(insertBacktab:));
+            [view.field.currentEditor insertText:@"calis"];
+            check(view.rows.count == 1 && searches == 2, @"typing filters the library without searching");
+            [notchHost browsePressed:nil];
+            check(!notchHost.searching && notchHost.expanded, @"the library button returns to the player");
+            [notchHost browsePressed:nil];
+            check(view.rows.count == 7 && !view.field.stringValue.length, @"the library shown before is there at once");
+            typeCommand(@selector(moveDown:));
+            lastTarget = nil;
+            typeCommand(@selector(insertNewline:));
+            break;
+        }
+        case 36: {
+            check([lastTarget isEqual:@"https://music.youtube.com/playlist?list=PLstudy"] && !notchHost.searching && notchHost.expanded,
+                @"Return plays the chosen playlist and returns to the player");
+            [fixture removeObjectForKey:@"hasCollection"];
             [fixture removeObjectForKey:@"library"];
             fixture[@"searchSource"] = NSNull.null;
             [notchHost applySnapshot:fixture];
             break;
         }
-        case 35: {
+        case 37: {
             check(notchHost.cover.artwork.sublayers.count == 1, @"the expanded fade releases its outgoing layer");
             [fixture[@"status"][@"player"] removeObjectForKey:@"artwork"];
             [notchHost applySnapshot:fixture];
@@ -827,7 +882,7 @@ static void checkOverlayMembership(NSString *message) {
             [notchHost applySnapshot:fixture];
             break;
         }
-        case 36: {
+        case 38: {
             check(!notchHost.overlaySpace, @"desktop-only notch uses AppKit Space membership");
             if (self.expected) {
                 check(!notchHost.panel.onActiveSpace && !notchHost.globalMonitor && !notchHost.compactTimer && !notchHost.progressTimer,
@@ -846,7 +901,7 @@ static void checkOverlayMembership(NSString *message) {
             }
             break;
         }
-        case 37: {
+        case 39: {
             if (self.expected) check([notchHost panelIsOnScreen] && notchHost.globalMonitor && notchHost.compactTimer,
                 @"fullscreen opt-in restores controls in place without changing focus");
             DeskodyNotchHost *host = notchHost;

@@ -345,6 +345,7 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) NSButton *next;
 @property(strong) NSButton *flow;
 @property(strong) NSButton *open;
+@property(strong) NSButton *browse;
 @property(strong) NSButton *collapse;
 @property(strong) NSButton *search;
 @property(strong) DeskodyNotchSearch *searchView;
@@ -517,6 +518,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.undo.imagePosition = NSNoImage; self.undo.font = [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold];
     self.undo.hidden = YES;
     self.open = dnButton(clipped, NSMakeRect(28, 4, 30, 24), @"arrow.up.right", self, @selector(openPressed:));
+    self.browse = dnButton(clipped, NSMakeRect(60, 4, 30, 24), @"books.vertical", self, @selector(browsePressed:));
     self.collapse = dnButton(clipped, NSMakeRect(406, 4, 30, 24), @"chevron.up", self, @selector(collapsePressed:));
     self.search = dnButton(clipped, NSMakeRect(374, 4, 30, 24), @"magnifyingglass", self, @selector(searchPressed:));
     [self createSearchIn:clipped];
@@ -559,6 +561,9 @@ static NSString *dnJSON(NSDictionary *value) {
         payload[@"request"] = @(request);
         if (payload) host.callback("playlists", dnJSON(payload).UTF8String, false);
     };
+    self.searchView.onCollection = ^(NSUInteger request) {
+        weakSelf.callback("collection", dnJSON(@{@"request":@(request)}).UTF8String, false);
+    };
     self.searchView.onSave = ^(NSDictionary *playlist) {
         DeskodyNotchHost *host = weakSelf;
         if (host.busy || !host.saving) return;
@@ -573,16 +578,19 @@ static NSString *dnJSON(NSDictionary *value) {
     self.searchView.onResize = ^{ [weakSelf updateOpenedHeightAnimated:YES]; };
 }
 - (NSString *)searchSource { return dnText(self.snapshot[@"searchSource"]); }
-- (void)beginSearch { [self beginSearchForSong:nil]; }
-// Opens the search, or the choice of a playlist for a song.
-- (void)beginSearchForSong:(NSString *)song {
+// The user's library at the service of the committed player.
+- (BOOL)hasCollection { return [self searchSource].length && [self.snapshot[@"hasCollection"] isEqual:@YES]; }
+- (void)beginSearch { [self beginSearchForSong:nil browsing:NO]; }
+// Opens the search, the choice of a playlist for a song, or the library.
+- (void)beginSearchForSong:(NSString *)song browsing:(BOOL)browsing {
     if (!self.expanded || self.searching || ![self searchSource].length) return;
     self.localError = nil;
     if (!song) self.saving = nil;
     self.savedNotice = nil;
     [self showNotice:nil];
     self.searching = self.searchView.active = YES;
-    [self.searchView resetForSource:[self searchSource] song:song];
+    if (browsing) [self.searchView resetForCollectionOf:[self searchSource]];
+    else [self.searchView resetForSource:[self searchSource] song:song];
     // A nonactivating panel takes the keyboard without changing the frontmost app or Space.
     self.previousKeyWindow = NSApp.keyWindow;
     self.panel.acceptsKeyboard = YES;
@@ -731,6 +739,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.collapse.frame = NSMakeRect(width-58, 3, 30, self.notchSize.height-5);
     self.search.frame = NSMakeRect(width-90, 3, 30, self.notchSize.height-5);
     self.open.frame = NSMakeRect(28, 3, 30, self.notchSize.height-5);
+    self.browse.frame = NSMakeRect(60, 3, 30, self.notchSize.height-5);
     [self setExpanded:NO animated:NO];
     return YES;
 }
@@ -925,6 +934,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.compact.hidden = !self.showNowPlaying;
     self.open.hidden = self.collapse.hidden = !expanded;
     self.search.hidden = !expanded || ![self searchSource].length;
+    self.browse.hidden = !expanded || ![self hasCollection];
     [CATransaction commit];
     if (animate) {
         NSMutableArray *values = [NSMutableArray new];
@@ -1134,8 +1144,13 @@ static NSString *dnJSON(NSDictionary *value) {
     self.searchView.library = self.snapshot[@"library"];
     self.search.hidden = !self.expanded || ![self searchSource].length;
     self.search.image = dnSymbol(self.searching ? @"xmark" : @"magnifyingglass");
-    [self.search setAccessibilityLabel:dnL(self.snapshot, !self.searching ? @"Müzik ara" : self.saving ? @"Liste seçimini kapat" : @"Aramayı kapat")];
+    [self.search setAccessibilityLabel:dnL(self.snapshot, !self.searching ? @"Müzik ara" : self.searchView.browsing ? @"Kitaplığı kapat" : self.saving ? @"Liste seçimini kapat" : @"Aramayı kapat")];
     self.search.toolTip = self.search.accessibilityLabel;
+    BOOL browsing = self.searching && self.searchView.browsing;
+    self.browse.hidden = !self.expanded || ![self hasCollection];
+    self.browse.image = dnSymbol(browsing ? @"books.vertical.fill" : @"books.vertical");
+    self.browse.toolTip = dnL(self.snapshot, browsing ? @"Kitaplığı kapat" : @"Kitaplık");
+    [self.browse setAccessibilityLabel:self.browse.toolTip];
     [self updateOpenedHeightAnimated:NO];
     [self updateArtwork:dnText(player[@"artwork"])];
     [self.cover setAccessibilityLabel:dnL(self.snapshot, @"Albüm kapağı")];
@@ -1345,7 +1360,7 @@ static NSString *dnJSON(NSDictionary *value) {
 - (void)savePressed:(id)sender {
     NSDictionary *player = [self player];
     self.saving = @{@"playerId":dnText(player[@"id"]), @"trackId":dnText(player[@"trackId"])};
-    [self beginSearchForSong:dnText(player[@"track"])];
+    [self beginSearchForSong:dnText(player[@"track"]) browsing:NO];
 }
 - (void)backPressed:(id)sender { [self skip:-10]; }
 - (void)forwardPressed:(id)sender { [self skip:10]; }
@@ -1411,6 +1426,15 @@ static NSString *dnJSON(NSDictionary *value) {
 }
 - (void)openPressed:(id)sender { [self setExpanded:NO animated:NO]; self.callback("open", "", false); }
 - (void)searchPressed:(id)sender { if (self.searching) [self endSearch]; else [self beginSearch]; }
+- (void)browsePressed:(id)sender {
+    if (self.searching && self.searchView.browsing) { [self endSearch]; return; }
+    if (!self.searching) { [self beginSearchForSong:nil browsing:YES]; return; }
+    // From the search or the playlist choice; a command from there still ends in that view.
+    if (self.busy) return;
+    self.saving = nil;
+    [self.searchView resetForCollectionOf:[self searchSource]];
+    [self syncMedia];
+}
 - (void)finishCommand:(NSString *)error {
     BOOL chose = self.choosing, searched = self.searchCommand, again = self.skipAgain;
     self.skipping = self.skipAgain = NO;

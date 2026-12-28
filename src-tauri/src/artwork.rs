@@ -21,16 +21,19 @@ pub fn allowed_url(raw: &str) -> bool {
             [
                 "i.scdn.co",
                 "mosaic.scdn.co",
-                "image-cdn-ak.spotifycdn.com",
-                "image-cdn-fa.spotifycdn.com",
-                "seed-mix-image.spotifycdn.com",
                 // YouTube Music serves community playlist covers from here.
                 "yt3.ggpht.com",
             ]
             .contains(&h)
-                || ["ytimg.com", "googleusercontent.com", "mzstatic.com"]
-                    .iter()
-                    .any(|base| h == *base || h.ends_with(&format!(".{base}")))
+                // Spotify serves each kind of playlist cover from a host of its own.
+                || [
+                    "ytimg.com",
+                    "googleusercontent.com",
+                    "mzstatic.com",
+                    "spotifycdn.com",
+                ]
+                .iter()
+                .any(|base| h == *base || h.ends_with(&format!(".{base}")))
         })
 }
 pub fn data_uri(bytes: &[u8]) -> Option<String> {
@@ -94,7 +97,8 @@ pub fn search_cover(url: &str) -> Option<String> {
     }
     let image = download(url, 256 * 1024);
     let mut entries = COVERS.lock().ok()?;
-    if entries.len() >= 24 {
+    // Enough for the covers of one library.
+    if entries.len() >= 120 {
         entries.pop_front();
     }
     entries.push_back((url.into(), Instant::now(), image.clone()));
@@ -164,12 +168,14 @@ mod tests {
             "http://127.0.0.1/x",
             "https://i.scdn.co.evil.test/x",
             "https://evil.test/x",
+            "https://evilspotifycdn.com/x",
             "https://user@i.scdn.co/x",
             "https://i.scdn.co:444/x",
         ] {
             assert!(!allowed_url(url), "{url}");
         }
         assert!(allowed_url("https://i.scdn.co/image/abc"));
+        assert!(allowed_url("https://pickasso.spotifycdn.com/image/abc"));
         assert!(allowed_url("https://lh3.googleusercontent.com/example"));
         assert!(data_uri(b"<svg onload='evil()'/>").is_none());
         assert!(data_uri(&vec![0; MAX_BYTES + 1]).is_none());

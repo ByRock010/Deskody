@@ -103,6 +103,12 @@ Before you type, search lists what you **recently played** from it and your **fa
 Use the star on a result to add or remove a favorite. **Clear** empties the recent list.
 Both lists stay on your computer.
 
+The **books** button at the top left opens your **library**: the playlists and albums you saved in
+Spotify or YouTube Music, your own included. Click one to play it. Type to filter by name or
+owner, and press Tab to show only playlists or albums. YouTube Music lists recent activity first
+and includes your liked music. It works with the Spotify app on this Mac and with YouTube Music when
+you are signed in. Artists, podcasts and Spotify's Liked Songs are not listed.
+
 These actions appear when your player supports them:
 
 - **Add to queue** on a result, or Shift+Return, plays it after the current music without
@@ -119,9 +125,9 @@ These actions appear when your player supports them:
   pause rule or a more specific rule applies, nothing changes and Deskody names the rule.
   The pin is shown only while flow control is on.
 
-YouTube Music needs Deskody Bridge 0.1.10 for the queue and the heart, and 0.1.11 for saving to
-a playlist. With the Spotify Web API you can add to the queue but not like or save songs. Other
-players support none of the three.
+YouTube Music needs Deskody Bridge 0.1.10 for the queue and the heart, 0.1.11 for saving to
+a playlist and 0.1.13 for the library. With the Spotify Web API you can add to the queue but not
+like or save songs or open the library. Other players support none of them.
 
 The compact state shows a cover and seven thin playback bars alongside the camera.
 When tracks change, both notch views keep the previous cover visible briefly while
@@ -250,6 +256,9 @@ Bridge 0.1.9 keeps duration, position and seeking on YouTube Music's content tim
 and rejects mixed samples during track changes. Total-time labels follow YouTube
 Music's own progress bar while seek limits keep the precise track length. Update/reload the extension and
 refresh YouTube Music to apply this timing fix; pairing is retained.
+
+Bridge 0.1.12 fixes saving to a playlist after an update: Chrome could keep running the previous
+background script, even after a restart, and drop the list of playlists.
 
 After updating extension files, click **Reload** in the browser extension manager and refresh the YTM tab/PWA. Pairing is retained. You do not need to change the macOS language or Apple Events JavaScript settings.
 

@@ -6,8 +6,8 @@ CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
 
 // Search field, result kinds and results. Without a query it lists the music the user
 // picked before and their favourites. It also lets the user choose the playlist a song is
-// saved to; the field then filters the playlists. The host owns the panel, its keyboard
-// focus and every command; this view only reports what the user asked for.
+// saved to, or shows the user's library; the field then filters those. The host owns the
+// panel, its keyboard focus and every command; this view only reports what the user asked for.
 @interface DeskodyNotchSearch : NSView <NSTextFieldDelegate>
 @property(copy) NSString *(^translate)(NSString *key);
 @property(copy) void (^onSearch)(NSUInteger request, NSString *kind, NSString *query);
@@ -20,6 +20,8 @@ CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
 // Asks for the playlists of `song`, then saves it to one of them ({id, title}).
 @property(copy) void (^onPlaylists)(NSUInteger request);
 @property(copy) void (^onSave)(NSDictionary *playlist);
+// Asks for the playlists and albums in the user's library.
+@property(copy) void (^onCollection)(NSUInteger request);
 @property(copy) void (^onClose)(void);
 @property(copy) void (^onResize)(void);
 // While inactive the view is transparent to the mouse, also during its fade.
@@ -30,6 +32,8 @@ CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
 @property(nonatomic, copy) NSDictionary *library;
 // The player can add music after its current track.
 @property(nonatomic) BOOL canQueue;
+// The library is shown, not the search.
+@property(readonly) BOOL browsing;
 @property(readonly) CGFloat desiredHeight;
 @property(readonly, strong) NSTextField *field;
 @property(readonly, strong) NSArray<NSButton *> *rows;
@@ -41,7 +45,10 @@ CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
 - (void)resetForSource:(NSString *)source;
 // Chooses a playlist for a song instead of searching.
 - (void)resetForSource:(NSString *)source song:(NSString *)song;
-// {request, tracks}, {request, playlists} or {request, error}, and {request, urls, artwork} for each cover.
+// Shows the user's library instead of searching.
+- (void)resetForCollectionOf:(NSString *)source;
+// {request, tracks}, {request, playlists}, {request, collection} or {request, error},
+// and {request, urls, artwork} for each cover.
 - (void)receive:(NSDictionary *)payload;
 - (void)showError:(NSString *)error;
 // The reply to onQueue, onFavorite and onClearRecents.

@@ -17,7 +17,7 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     musicTransition?: boolean;
     musicVolume?: number;
     music?: { track: string; artist: string; duration: number; displayDuration?: number; position: number; canSeek: boolean; canNext: boolean; artwork: string; canSave?: boolean };
-    commandResult?: { playlists: { id: string; title: string; saved: boolean }[] };
+    commandResult?: { playlists?: { id: string; title: string; saved: boolean }[]; collection?: { title: string }[] };
   }[] = [];
   let command: {
     id: string;
@@ -238,7 +238,10 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     await page.evaluate(() => {
       (window as any).ytcfg = { get: (key: string) => key === "LOGGED_IN" };
       (document.querySelector("ytmusic-app") as any).networkManager = {
-        fetch: async (path: string) => path.endsWith("get_add_to_playlist")
+        fetch: async (path: string) => path === "/browse"
+          ? { contents: { gridRenderer: { items: [{ musicTwoRowItemRenderer: { title: { runs: [{ text: "Study" }] },
+              navigationEndpoint: { browseEndpoint: { browseId: "VLPLstudy" } } } }] } } }
+          : path.endsWith("get_add_to_playlist")
           ? { contents: [{ addToPlaylistRenderer: { playlists: [{ playlistAddToOptionRenderer: { playlistId: "PLstudy", title: { simpleText: "Study" } } }] } }] }
           : { status: "STATUS_SUCCEEDED" },
       };
@@ -248,6 +251,9 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     command = { id: "playlists-test", action: "playlists", volume: null, trackId: "aaaaaaaaaaa" };
     await expect.poll(() => bodies.find(b => b.acknowledged === "playlists-test")?.commandResult)
       .toEqual({ playlists: [{ id: "PLstudy", title: "Study", saved: false }] });
+    command = { id: "library-test", action: "collection", volume: null };
+    await expect.poll(() => bodies.find(b => b.acknowledged === "library-test")?.commandResult)
+      .toEqual({ collection: [{ kind: "playlist", title: "Study", artist: "", detail: "", url: "https://music.youtube.com/playlist?list=PLstudy" }] });
     command = { id: "save-test", action: "save", volume: null, trackId: "aaaaaaaaaaa", playlist: "PLstudy" };
     await expect.poll(() => bodies.some(b => b.acknowledged === "save-test" && !b.commandError && !b.commandResult)).toBe(true);
     command = { id: "stale-seek", action: "seek", volume: null, position: 0.1, trackId: "bbbbbbbbbbb" };
@@ -656,5 +662,47 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     await context.close();
     await new Promise<void>((ok) => server.close(() => ok()));
     await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("replacing the extension files and restarting the browser runs the new background script", async () => {
+  test.setTimeout(60000);
+  const directory = await mkdtemp(join(tmpdir(), "music-optimizer-update-"));
+  const extension = join(directory, "extension");
+  const install = async (release: string, older: boolean) => {
+    await cp(resolve("browser-extension"), extension, { recursive: true });
+    const background = join(extension, "background.js");
+    // No fixture may reach the bridge of a running desktop app.
+    await writeFile(
+      background,
+      (await readFile(background, "utf8")).replaceAll("127.0.0.1:43827", "127.0.0.1:9") +
+        `\nglobalThis.release = "${release}";\n`,
+    );
+    if (older) {
+      const path = join(extension, "manifest.json");
+      const manifest = await readFile(path, "utf8");
+      await writeFile(path, manifest.replaceAll(JSON.parse(manifest).version, "0.0.1"));
+    }
+  };
+  const running = async () => {
+    const context = await chromium.launchPersistentContext(join(directory, "user-data"), {
+      channel: "chromium",
+      headless: true,
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    try {
+      const worker = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker"));
+      return await worker.evaluate(() => (globalThis as any).release);
+    } finally {
+      await context.close();
+    }
+  };
+  try {
+    await install("old", true);
+    expect(await running()).toBe("old");
+    await install("new", false);
+    expect(await running()).toBe("new");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });

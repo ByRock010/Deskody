@@ -40,6 +40,8 @@ not create a notch window; their existing quick panel is unchanged.
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
 - The magnifying glass beside the collapse button opens music search. See below.
+- The books beside the open-main button show the user's library. They are hidden unless the
+  snapshot sets `hasCollection`. See **Library**.
 - Ten-second skips sit on both sides of play. They use the same seek and position hold as the
   timeline and stop at its ends. Presses during a running seek add up, show at once and are
   sent as one further seek. They are disabled when the player cannot seek.
@@ -108,6 +110,16 @@ when the plus is pressed and sends them with `playlists` (`request`) and `savePl
 `deskody_notch_search` with the request number. One that is known to hold the song has a check
 mark and is not added to again. After saving, the player returns and names the playlist for eight
 seconds, without Undo. Errors stay in the list. Creating playlists and removing songs are not offered.
+
+**Library.** The search view also shows the playlists and albums saved at the committed service.
+The host sends `collection` (`request`); `desktop.rs` answers through `deskody_notch_search` with
+the text first, then up to 100 covers. **All** keeps the service's own order, and the kinds appear
+only if the library holds both. The field filters by name and owner on this Mac. A row plays, queues
+and becomes a favourite like a search result. `detail` (song count or year) is shown but never
+stored. The view keeps the last library while Deskody runs, shows it at once and reads it again.
+Nothing is written to disk. The button is hidden with the Spotify Web API, which has no library
+scope. Code calls this feature *collection*, because `library` already names the recent and
+favourite lists. Artists, profiles and podcasts are left out: they have no link Deskody can play.
 
 **Always play this here.** `Status.keep` holds the music the pin would use: the result chosen
 in the search if it is still in effect, otherwise the current track. It is absent when there is

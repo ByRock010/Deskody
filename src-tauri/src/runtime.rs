@@ -92,6 +92,7 @@ enum Command {
     Like(LikeRequest, oneshot::Sender<Result<()>>),
     Playlists(String, String, oneshot::Sender<Result<Vec<Playlist>>>),
     SaveTo(SaveRequest, oneshot::Sender<Result<()>>),
+    Collection(oneshot::Sender<Result<Vec<SavedMusic>>>),
     Keep(oneshot::Sender<Result<Kept>>),
     UndoKeep(oneshot::Sender<Result<()>>),
     Refresh,
@@ -258,6 +259,14 @@ impl Service {
         let (tx, rx) = oneshot::channel();
         self.tx
             .try_send(Command::SaveTo(request, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// The playlists and albums in the library of the selected player.
+    pub async fn collection(&self) -> Result<Vec<SavedMusic>> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Collection(tx))
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
@@ -823,6 +832,13 @@ fn worker(
                     });
                 let _ = reply.send(result);
             }
+            Ok(Command::Collection(reply)) => {
+                let result = adapter
+                    .selected_player(&settings)
+                    .and_then(|player| player.ok_or_else(|| err("Önce açık bir oynatıcı seçin")))
+                    .and_then(|player| adapter.collection(&player.id));
+                let _ = reply.send(result);
+            }
             Ok(Command::Keep(reply)) => {
                 let result: Result<Kept> = (|| {
                     if !settings.enabled {
@@ -1263,6 +1279,16 @@ mod tests {
                 id: "list".into(),
                 title: "Study".into(),
                 saved: false,
+            }])
+        }
+        fn collection(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+            Ok(vec![SavedMusic {
+                kind: crate::search::Kind::Playlist,
+                title: player.into(),
+                artist: String::new(),
+                detail: String::new(),
+                url: LIST.into(),
+                cover: None,
             }])
         }
         fn save(&mut self, _: &str, track: &str, playlist: &str) -> Result<()> {
@@ -1726,6 +1752,17 @@ mod tests {
         harness.service.quick_change(off).await.unwrap();
         assert!(harness.service.keep_here().await.is_err());
         assert!(harness.service.get().unwrap().settings.rules.is_empty());
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn the_library_belongs_to_the_selected_player_and_plays_nothing() {
+        let harness = keep_harness(true);
+        let library = harness.service.collection().await.unwrap();
+        assert_eq!(library[0].title, "com.spotify.client");
+        assert!(harness.input.lock().unwrap().calls.is_empty());
+        harness.input.lock().unwrap().player = None;
+        assert!(harness.service.collection().await.is_err());
         harness.service.stop().await;
     }
 

@@ -34,7 +34,7 @@ function fixture({
     innertube: async (url, body) => {
       page.requests.push({ url, body });
       if (page.answer instanceof Error) throw page.answer;
-      return page.answer;
+      return typeof page.answer === "function" ? page.answer(body) : page.answer;
     },
     clicks: [],
   };
@@ -498,6 +498,77 @@ describe("saving to a YouTube Music playlist", () => {
     const { call, finish, page } = fixture({ signedIn: false });
     expect(call().canSave).toBe(false);
     expect((await finish("playlists", { trackId })).error).toBeTruthy();
+    expect(page.requests).toEqual([]);
+  });
+});
+
+describe("reading the YouTube Music library", () => {
+  const runs = (...texts) => ({ runs: texts.map((text) => ({ text })) });
+  const row = (browseId, title, subtitle, extra) => ({
+    musicTwoRowItemRenderer: {
+      title: runs(title),
+      subtitle: runs(...subtitle.split(/( • )/)),
+      navigationEndpoint: { browseEndpoint: { browseId } },
+      ...extra,
+    },
+  });
+  const grid = (items, continuations) => ({
+    contents: { singleColumnBrowseResultsRenderer: { gridRenderer: { items, continuations } } },
+  });
+  const album = {
+    menu: { items: [{ watchPlaylistEndpoint: { playlistId: "OLAK5uy_harbor" } }, { watchPlaylistEndpoint: { playlistId: "RDAMPLOLAK5uy_harbor" } }] },
+    thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [
+      { url: "https://yt3.googleusercontent.com/large", width: 544 },
+      { url: "https://yt3.googleusercontent.com/small", width: 226 },
+    ] } } },
+  };
+  const pages = {
+    FEmusic_library_landing: grid([
+      row("VLLM", "Liked music", "Auto playlist"),
+      row("VLPLstudy", "Gece Çalışması", "Playlist • Alex • 24 tracks"),
+      row("MPREb_harbor", "Quiet Harbor", "Album • Example Trio • 2019", album),
+      row("UCartist", "Example Singer", "Artist • 12K subscribers"),
+      row("VLSE", "Episodes for later", "Auto playlist"),
+    ]),
+    FEmusic_liked_playlists: grid(
+      [
+        { musicTwoRowItemRenderer: { title: runs("New playlist"), navigationEndpoint: { createPlaylistEndpoint: {} } } },
+        row("VLPLstudy", "Gece Çalışması", "Alex • 24 tracks"),
+      ],
+      [{ nextContinuationData: { continuation: "more" } }],
+    ),
+    FEmusic_liked_albums: grid([row("MPREb_harbor", "Quiet Harbor", "Album • Example Trio • 2019", album)]),
+    more: { continuationContents: { gridContinuation: { items: [row("VLPLroad", "Road Trip", "Alex • 58 tracks")] } } },
+  };
+  const answer = (body) => pages[body.browseId || body.continuation];
+
+  it("lists playlists and albums by recent activity, then the older ones", async () => {
+    const { finish, page } = fixture();
+    page.answer = answer;
+    const { collection } = await finish("collection");
+    const list = (id) => `https://music.youtube.com/playlist?list=${id}`;
+    expect(collection).toEqual([
+      { kind: "playlist", title: "Liked music", artist: "", detail: "Auto playlist", url: list("LM") },
+      { kind: "playlist", title: "Gece Çalışması", artist: "Alex", detail: "24 tracks", url: list("PLstudy") },
+      {
+        kind: "album", title: "Quiet Harbor", artist: "Example Trio", detail: "2019",
+        url: list("OLAK5uy_harbor"), cover: "https://yt3.googleusercontent.com/small",
+      },
+      { kind: "playlist", title: "Road Trip", artist: "Alex", detail: "58 tracks", url: list("PLroad") },
+    ]);
+    expect(page.requests.every((request) => request.url === "/browse")).toBe(true);
+  });
+  it("tells an empty library from an answer it cannot read", async () => {
+    const empty = fixture();
+    empty.page.answer = grid([]);
+    expect((await empty.finish("collection")).collection).toEqual([]);
+    const other = fixture();
+    other.page.answer = { contents: { somethingNew: {} } };
+    expect((await other.finish("collection")).error).toContain("kitaplığı okunamadı");
+  });
+  it("asks nothing while signed out", async () => {
+    const { finish, page } = fixture({ signedIn: false });
+    expect((await finish("collection")).error).toContain("oturum");
     expect(page.requests).toEqual([]);
   });
 });

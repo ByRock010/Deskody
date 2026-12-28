@@ -70,11 +70,20 @@ adds a slower compact observation lease; see [NOTCH.md](NOTCH.md).
 `canQueue` and `canSave` are false and `liked` is absent where unsupported, which hides the buttons.
 Commands are `queue` (`url`), `like` (`trackId`, `liked`), `playlists` (`trackId`) and `save`
 (`trackId`, `playlist`). The answer to `playlists` travels as `commandResult` in the acknowledging
-report, only for that command, so older desktop versions never see the field. The page requests are
+report, only for that command, so older desktop versions never see the field. An acknowledgement
+without it means the browser still runs an older background script, and the user is asked to reload
+the extension. The page requests are
 `playlist/get_add_to_playlist` and `browse/edit_playlist`, the ones behind YouTube Music's own
 "Save to playlist". The page signs them; the extension reads no cookie or token. YouTube Music inserts queued music
 before its automatic suggestions. Bridge 0.1.10 also finds previous and next in the player bar
 that YouTube Music now shows to some visitors.
+
+The user's library (`collection`, Bridge 0.1.13) takes the same way. The page's client reads
+`FEmusic_library_landing`, `FEmusic_liked_playlists` and `FEmusic_liked_albums` with their
+continuations; the landing page's recent activity comes first. At most 200 items travel in
+`commandResult.collection`. Rust keeps only playlists and albums with a valid link and drops covers
+from unknown hosts. The macOS Spotify app answers with `library list` and `lookup`. Neither starts
+nor changes anything.
 
 Windows converts 100-nanosecond ticks and `LastUpdatedTime` to the common timeline;
 MPRIS converts microseconds. GSMTC has no stable media item URI: identity uses the

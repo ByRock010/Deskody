@@ -163,6 +163,68 @@
         : "YouTube Music şarkıyı listeye kaydetmedi; tekrar deneyin",
     );
   }
+  // Every value stored under a key, at any depth.
+  function pick(value, key, found = [], depth = 0) {
+    if (!value || typeof value !== "object" || depth > 40) return found;
+    if (value[key]) found.push(value[key]);
+    else for (const child of Object.values(value)) pick(child, key, found, depth + 1);
+    return found;
+  }
+  // The rows of one library page. It loads further rows while the user scrolls.
+  async function libraryRows(browseId) {
+    let response = await ask("/browse", { browseId });
+    if (!pick(response, "gridRenderer").length && !pick(response, "messageRenderer").length)
+      throw new Error("YouTube Music kitaplığı okunamadı; sayfayı yenileyin");
+    const rows = pick(response, "musicTwoRowItemRenderer");
+    for (let page = 1; page < 8; page++) {
+      const continuation = pick(response, "nextContinuationData")[0]?.continuation;
+      if (!continuation) break;
+      response = await ask("/browse", { continuation });
+      rows.push(...pick(response, "musicTwoRowItemRenderer"));
+    }
+    return rows;
+  }
+  // A playlist or album. Artists, profiles and podcasts have no playlist to start.
+  function savedItem(row) {
+    const browse = String(row.navigationEndpoint?.browseEndpoint?.browseId || "");
+    const album = browse.startsWith("MPREb_");
+    const id = album
+      ? pick([row.thumbnailOverlay, row.menu], "playlistId").find((list) => /^OLAK5uy_/.test(list))
+      : browse.startsWith("VL")
+        ? browse.slice(2)
+        : null;
+    const text = (value) => (value?.runs || []).map((run) => run.text).join("").trim();
+    const title = text(row.title);
+    // Saved episodes are podcasts.
+    if (!playlistId(id) || !title || id === "SE") return null;
+    const details = text(row.subtitle).split("•").map((part) => part.trim()).filter(Boolean);
+    // The mixed page and albums name their kind first.
+    if (album || details.length > 2) details.shift();
+    const artist = details.length > 1 ? details.shift() : "";
+    const cover = (pick(row.thumbnailRenderer, "thumbnails")[0] || [])
+      .filter((image) => typeof image.url === "string" && image.url.length <= 512)
+      .sort((a, b) => Math.abs((a.width || 0) - 96) - Math.abs((b.width || 0) - 96))[0]?.url;
+    return {
+      kind: album ? "album" : "playlist",
+      title: title.slice(0, 120),
+      artist: artist.slice(0, 120),
+      detail: details.join(" · ").slice(0, 120),
+      url: `https://music.youtube.com/playlist?list=${id}`,
+      ...(cover ? { cover } : {}),
+    };
+  }
+  // The library in its own order: recent activity first, then whatever that page left out.
+  async function collection() {
+    if (!network())
+      throw new Error("Kitaplık için YouTube Music’te oturum açıp sayfayı yenileyin");
+    const pages = await Promise.all(
+      ["FEmusic_library_landing", "FEmusic_liked_playlists", "FEmusic_liked_albums"].map(libraryRows),
+    );
+    const found = new Map();
+    for (const item of pages.flat().map(savedItem))
+      if (item && !found.has(item.url)) found.set(item.url, item);
+    return [...found.values()].slice(0, 200);
+  }
   async function addToQueue(url) {
     const store = queueStore();
     if (!store?.getState().queue.items.length)
@@ -466,6 +528,7 @@
           playlists: await playlists(songToSave(request.trackId)),
         }),
         save: () => saveTo(songToSave(request.trackId), request.playlist),
+        collection: async () => ({ collection: await collection() }),
       };
       if (Object.hasOwn(slow, request.action)) {
         slow[request.action]().then(

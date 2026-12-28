@@ -41,6 +41,8 @@ Albüm kayıtları şarkılarla aynı `uri`, `name`, `artists` ve `image` alanla
 - `library list --type playlist` listelerin sahibini söylemez. Bu yüzden her liste `playlist get <uri> --format json` ile okunur (aynı anda en çok sekiz komut). Yalnızca `is_owned` veya `collaborative` olanlar sunulur. Artık bulunmayan listenin adı boştur; atlanır.
 - `playlist add <liste> <şarkı>` öncesinde ve sonrasında listenin `tracks[].uri` alanlarına bakılır: şarkı zaten varsa eklenmez, eklendikten sonra görünmezse hata gösterilir. `track_count`, dönen şarkı sayısından büyük olabildiği için ölçüt değildir.
 
+Kitaplık görünümü için 2026-12-28’de aynı istemcide `library list --limit 200 --format json` okundu. Listeler, albümler ve podcast’ler tek yanıtta karışık gelir; kayıtlarda `uri`, `name`, `type` ve `artists` bulunur, kapak bulunmaz. `lookup <uri...> --format json` tek komutta birden çok kaydın `contributors[].name` ve `image_url` alanlarını verir. Deskody bunu 50’şerli gruplarla çağırır; başarısız olursa kapaksız adları gösterir. `--type` yalnızca `playlist`, `album` ve `artist` için süzer; `track` bütün listeyi döndürür. Beğenilen şarkılar bu yanıtta yer almaz. Liste kapakları `spotifycdn.com` altındaki farklı sunuculardan gelir.
+
 Web API yolunda sıra için [Add Item to Playback Queue](https://developer.spotify.com/documentation/web-api/reference/add-to-queue) kullanılır. Beğeni kitaplık izinleri gerektirir. Mevcut bağlantı bu izinleri ve liste izinlerini istemediği için kalp ve listeye kaydetme gösterilmez.
 
 ## Şarkı bağlantıları

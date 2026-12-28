@@ -53,6 +53,10 @@ pub trait Platform: Send {
     fn save(&mut self, _player: &str, _track_id: &str, _playlist: &str) -> Result<()> {
         Err(err("Bu oynatıcıda listeye kaydetme desteklenmiyor"))
     }
+    /// The playlists and albums in the user's library.
+    fn collection(&mut self, _player: &str) -> Result<Vec<SavedMusic>> {
+        Err(err("Bu oynatıcıda kitaplık desteklenmiyor"))
+    }
 }
 
 pub fn create() -> Box<dyn Platform> {

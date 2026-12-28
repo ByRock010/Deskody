@@ -20,6 +20,7 @@ use subtle::ConstantTimeEq;
 pub const PORT: u16 = 43827;
 const YOUTUBE_MUSIC: &str = "browser:music.youtube.com";
 const TTL: Duration = Duration::from_secs(8);
+const RELOAD: &str = "Deskody Bridge’i tarayıcıda yeniden yükleyip sayfayı yenileyin";
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -48,7 +49,10 @@ pub struct BrowserContext {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommandResult {
+    #[serde(default)]
     pub playlists: Vec<Playlist>,
+    #[serde(default)]
+    pub collection: Vec<SavedMusic>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -75,7 +79,11 @@ pub struct BrowserCommand {
 impl BrowserCommand {
     /// Waits for YouTube Music's servers, not just for the page.
     fn is_slow(&self) -> bool {
-        self.url.is_some() || matches!(self.action.as_str(), "transition" | "playlists" | "save")
+        self.url.is_some()
+            || matches!(
+                self.action.as_str(),
+                "transition" | "playlists" | "save" | "collection"
+            )
     }
 }
 
@@ -220,6 +228,7 @@ async fn context(
         || context.acknowledged.as_ref().is_some_and(|s| s.len() > 80)
         || context.command_result.as_ref().is_some_and(|result| {
             result.playlists.len() > 200
+                || result.collection.len() > 200
                 || result
                     .playlists
                     .iter()
@@ -344,7 +353,8 @@ pub async fn serve(bridge: SharedBridge) {
     let app = Router::new()
         .route("/context", post(context))
         .route("/commands", get(commands))
-        .layer(DefaultBodyLimit::max(131072))
+        // A long library with its cover links is the largest report.
+        .layer(DefaultBodyLimit::max(262144))
         .with_state(bridge.clone());
     if let Err(e) = axum::serve(listener, app).await {
         if let Ok(mut b) = bridge.lock() {
@@ -392,7 +402,8 @@ fn exchange(
             .lock()
             .map_err(|_| err("Tarayıcı köprüsü kilit hatası"))?;
         if !b.sample().is_some_and(|s| {
-            if command.url.is_some() {
+            // The library can be read before anything has been played.
+            if command.url.is_some() || command.action == "collection" {
                 s.music_present && s.music_can_open
             } else {
                 s.music_playing.is_some()
@@ -691,7 +702,9 @@ impl crate::platform::Platform for WithBrowser {
         exchange(&self.bridge, command, &self.cancel)?
             .command_result
             .map(|result| result.playlists)
-            .ok_or_else(|| err("YouTube Music listeleri okunamadı; sayfayı yenileyin"))
+            // Acknowledged without an answer: the browser still runs the background
+            // script of an older extension version.
+            .ok_or_else(|| err(RELOAD))
     }
     fn save(&mut self, player: &str, track_id: &str, playlist: &str) -> Result<()> {
         if player != YOUTUBE_MUSIC {
@@ -709,6 +722,29 @@ impl crate::platform::Platform for WithBrowser {
         };
         send_command(&self.bridge, command, &self.cancel)
     }
+    fn collection(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.collection(player);
+        }
+        let command = BrowserCommand {
+            id: uuid::Uuid::new_v4().to_string(),
+            action: "collection".into(),
+            ..Default::default()
+        };
+        let result = exchange(&self.bridge, command, &self.cancel)
+            // An extension before 0.1.13 does not know the command.
+            .map_err(|error| match error.to_string().as_str() {
+                "Geçersiz medya komutu" => err(RELOAD),
+                _ => error,
+            })?
+            .command_result
+            .ok_or_else(|| err(RELOAD))?;
+        Ok(result
+            .collection
+            .into_iter()
+            .filter_map(SavedMusic::checked)
+            .collect())
+    }
     fn media_key(&mut self) -> Result<()> {
         self.native.media_key()
     }
@@ -718,6 +754,97 @@ impl crate::platform::Platform for WithBrowser {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_library_needs_a_current_extension_and_keeps_only_playable_music() {
+        use crate::platform::Platform;
+        struct Native;
+        impl Platform for Native {
+            fn context(&mut self, _: &Settings) -> Result<Context> {
+                unreachable!()
+            }
+            fn permissions(&self) -> Permissions {
+                unreachable!()
+            }
+            fn request_permission(&self, _: &str) -> Result<()> {
+                unreachable!()
+            }
+            fn players(&mut self, _: &Settings) -> Result<Vec<Player>> {
+                unreachable!()
+            }
+            fn play(&mut self, _: &str, _: Option<&str>) -> Result<()> {
+                unreachable!()
+            }
+            fn pause(&mut self, _: &str) -> Result<()> {
+                unreachable!()
+            }
+            fn volume(&mut self, _: &str, _: f64) -> Result<()> {
+                unreachable!()
+            }
+            fn media_key(&mut self) -> Result<()> {
+                unreachable!()
+            }
+        }
+        let read = |error: Option<&str>, result: Option<serde_json::Value>| {
+            let bridge = Arc::new(Mutex::new(Bridge {
+                enabled: true,
+                ..Bridge::default()
+            }));
+            // Nothing has been played in the tab yet.
+            let idle = BrowserContext {
+                music_present: true,
+                music_can_open: true,
+                ..BrowserContext::default()
+            };
+            bridge.lock().unwrap().accept(idle.clone());
+            let page = bridge.clone();
+            let (error, result) = (error.map(str::to_owned), result);
+            let answer = std::thread::spawn(move || loop {
+                let command = page.lock().unwrap().pending_command();
+                if let Some(command) = command {
+                    assert_eq!(command.action, "collection");
+                    page.lock().unwrap().accept(BrowserContext {
+                        acknowledged: Some(command.id),
+                        command_error: error,
+                        command_result: result.map(|v| serde_json::from_value(v).unwrap()),
+                        ..idle
+                    });
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            });
+            let mut platform = WithBrowser {
+                native: Box::new(Native),
+                bridge,
+                cancel: Arc::default(),
+            };
+            let found = platform.collection(YOUTUBE_MUSIC);
+            answer.join().unwrap();
+            found
+        };
+        let item = |kind: &str, url: &str| {
+            serde_json::json!({"kind": kind, "title": "Road Trip", "artist": "Alex",
+                "detail": "58 tracks", "url": url, "cover": "https://evil.test/x"})
+        };
+        let list = "https://music.youtube.com/playlist?list=PLroad";
+        let found = read(
+            None,
+            Some(serde_json::json!({"collection": [
+                item("playlist", list),
+                item("playlist", "https://evil.test/playlist?list=PLroad"),
+                item("track", "https://music.youtube.com/watch?v=aaaaaaaaaaa"),
+            ]})),
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].url.as_str(), &found[0].cover), (list, &None));
+        for (error, expected) in [
+            (None, RELOAD),
+            (Some("Geçersiz medya komutu"), RELOAD),
+            (Some("offline"), "offline"),
+        ] {
+            assert_eq!(read(error, None).unwrap_err().to_string(), expected);
+        }
+    }
     #[test]
     fn extension_download_points_at_this_release() {
         let url = download_url().unwrap();

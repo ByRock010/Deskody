@@ -156,6 +156,9 @@ bağlar; parça değişirken karışan süre/konum örneklerini kullanmaz. Topla
 YouTube Music’in kendi çubuğundan doğrulanır; sarma sınırı gerçek, hassas süreyi korur. Düzeltme için
 eklentiyi yeniden yükleyip YouTube Music’i yenileyin; eşleştirme korunur.
 
+Bridge 0.1.12, güncelleme sonrası listeye kaydetmeyi düzeltir: Chrome, yeniden başlatılsa bile
+önceki arka plan betiğini çalıştırıp oynatma listelerini iletmeyebiliyordu.
+
 ## Deskody Notch (macOS)
 
 Fareyi Mac’in çentiğinin üzerinde ekranın en üst kenarına götürün: siyah yüzey
@@ -197,9 +200,16 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
   değişmez ve Deskody o kuralın adını gösterir. Raptiye yalnızca
   akış kontrolü açıkken görünür.
 
-YouTube Music’te sıra ve kalp için Deskody Bridge 0.1.10, listeye kaydetmek için 0.1.11 gerekir.
-Spotify Web API ile sıraya ekleyebilir ama beğenemez ve listeye kaydedemezsiniz. Diğer
-oynatıcılar bu üçünü de desteklemez.
+Sol üstteki **kitaplık** düğmesi Spotify veya YouTube Music’te kaydettiğiniz listeleri ve
+albümleri gösterir; kendi listeleriniz de buradadır. Çalmak için birine tıklayın. Ada veya sahibine
+göre süzmek için yazın, yalnızca listeleri veya albümleri görmek için Tab’a basın. YouTube Music’te
+son etkinlik üstte durur ve beğendiğiniz müzikler de listelenir. Bu Mac’teki Spotify uygulamasıyla
+ve oturum açtığınız YouTube Music’le çalışır. Sanatçılar, podcast’ler ve Spotify’ın Beğenilen
+Şarkılar listesi gösterilmez.
+
+YouTube Music’te sıra ve kalp için Deskody Bridge 0.1.10, listeye kaydetmek için 0.1.11, kitaplık
+için 0.1.13 gerekir. Spotify Web API ile sıraya ekleyebilir ama beğenemez, listeye kaydedemez ve
+kitaplığı açamazsınız. Diğer oynatıcılar bunların hiçbirini desteklemez.
 
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.
 Parça değiştiğinde hem açık hem kapalı notch, yeni kapak yüklenirken önceki kapağı

@@ -147,6 +147,9 @@ pub fn playlists(track: &str) -> Result<Vec<Playlist>> {
 pub fn save(track: &str, playlist: &str) -> Result<()> {
     save_with(track, playlist, read_library)
 }
+pub fn collection() -> Result<Vec<SavedMusic>> {
+    collection_with(read_library)
+}
 /// Whole playlists do not fit the output limit of the other commands.
 fn read_library(args: &[&str]) -> Result<String> {
     process::run_up_to(8 << 20, &cli_path()?, args, Duration::from_secs(6))
@@ -295,6 +298,92 @@ fn playlists_with(
                 saved: content.holds(&track),
                 title: content.name,
             })
+        })
+        .collect())
+}
+
+/// The library in the order Spotify's tool lists it, with covers and owners from `lookup`.
+fn collection_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMusic>> {
+    #[derive(Deserialize)]
+    struct Library {
+        items: Vec<Saved>,
+    }
+    #[derive(Deserialize)]
+    struct Saved {
+        uri: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        artists: Vec<String>,
+    }
+    #[derive(Default, Deserialize)]
+    struct Details {
+        entities: Vec<Entity>,
+    }
+    #[derive(Deserialize)]
+    struct Entity {
+        uri: String,
+        #[serde(default)]
+        contributors: Vec<Contributor>,
+        #[serde(default)]
+        image_url: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Contributor {
+        name: String,
+    }
+    let library: Library = serde_json::from_str(&run(&[
+        "library", "list", "--limit", "200", "--format", "json",
+    ])?)
+    .map_err(|_| err("Spotify kitaplığı okunamadı."))?;
+    // A playlist that is no longer available has no name. Podcasts and artists are left out.
+    let items: Vec<_> = library
+        .items
+        .into_iter()
+        .filter_map(|item| {
+            let uri = spotify_uri(&item.uri).ok()?;
+            let kind = match uri.split(':').nth(1)? {
+                "playlist" => crate::search::Kind::Playlist,
+                "album" => crate::search::Kind::Album,
+                _ => return None,
+            };
+            (!item.name.is_empty()).then_some((kind, uri, item))
+        })
+        .collect();
+    let mut details = std::collections::HashMap::new();
+    for part in items.chunks(50) {
+        let mut command = vec!["lookup"];
+        command.extend(part.iter().map(|(_, uri, _)| uri.as_str()));
+        command.extend(["--format", "json"]);
+        // The names are enough to choose from; covers and owners are extra.
+        let found: Details = run(&command)
+            .ok()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        details.extend(found.entities.into_iter().map(|e| (e.uri.clone(), e)));
+    }
+    Ok(items
+        .into_iter()
+        .filter_map(|(kind, uri, item)| {
+            let entity = details.remove(&uri);
+            let (owners, cover) = entity.map_or((Vec::new(), None), |e| {
+                let names = e.contributors.into_iter().map(|c| c.name).collect();
+                (names, e.image_url)
+            });
+            let artists = if item.artists.is_empty() {
+                owners
+            } else {
+                item.artists
+            };
+            SavedMusic {
+                kind,
+                title: item.name,
+                artist: artists.join(", "),
+                detail: String::new(),
+                url: uri,
+                cover,
+            }
+            .checked()
         })
         .collect())
 }
@@ -489,6 +578,47 @@ mod tests {
             Err(err("offline"))
         })
         .is_err());
+    }
+    #[test]
+    fn the_library_keeps_its_order_and_only_what_can_be_played() {
+        let id = |c: &str| c.repeat(22);
+        let library = serde_json::json!({"items": [
+            {"uri": format!("spotify:playlist:{}", id("a")), "name": "Road Trip", "artists": []},
+            {"uri": format!("spotify:show:{}", id("b")), "name": "A podcast"},
+            {"uri": format!("spotify:playlist:{}", id("c")), "name": ""},
+            {"uri": format!("spotify:album:{}", id("d")), "name": "Quiet Harbor", "artists": ["Example Trio"]},
+        ]})
+        .to_string();
+        let read = |lookup: Result<String>| {
+            let lookup = std::cell::Cell::new(Some(lookup));
+            collection_with(|args| match args[0] {
+                "library" => Ok(library.clone()),
+                "lookup" => {
+                    assert_eq!(args.len(), 5, "only playlists and albums are looked up");
+                    lookup.take().unwrap()
+                }
+                other => panic!("unexpected command {other}"),
+            })
+            .unwrap()
+        };
+        let found = read(Ok(serde_json::json!({"entities": [
+            {"uri": format!("spotify:playlist:{}", id("a")), "contributors": [{"name": "Alex"}],
+                "image_url": "https://mosaic.scdn.co/300/abc"},
+            {"uri": format!("spotify:album:{}", id("d")), "contributors": [{"name": "Label"}],
+                "image_url": "https://evil.test/x"},
+        ]})
+        .to_string()));
+        let shown: Vec<_> = found
+            .iter()
+            .map(|item| (item.title.as_str(), item.artist.as_str(), item.cover.is_some()))
+            .collect();
+        assert_eq!(
+            shown,
+            [("Road Trip", "Alex", true), ("Quiet Harbor", "Example Trio", false)]
+        );
+        // Without the details, the names are still there to choose from.
+        assert_eq!(read(Err(err("offline"))).len(), 2);
+        assert!(collection_with(|_| Err(err("offline"))).is_err());
     }
     #[test]
     fn saving_adds_once_and_is_read_back() {

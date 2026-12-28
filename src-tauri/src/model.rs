@@ -473,6 +473,47 @@ pub struct Playlist {
     #[serde(default)]
     pub saved: bool,
 }
+/// A playlist or album in the user's library at their music service.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedMusic {
+    pub kind: crate::search::Kind,
+    pub title: String,
+    pub artist: String,
+    /// Shown only, such as the number of songs. Never remembered with the music.
+    #[serde(default)]
+    pub detail: String,
+    pub url: String,
+    #[serde(default, skip_serializing)]
+    pub cover: Option<String>,
+}
+impl SavedMusic {
+    /// Bounded text, a playable target and a cover from a known host.
+    pub fn checked(self) -> Option<Self> {
+        use crate::search::Kind;
+        let detail = self.detail.chars().filter(|c| !c.is_control());
+        let detail = detail.take(200).collect();
+        let cover = self.cover.filter(|url| crate::artwork::allowed_url(url));
+        let item = MusicItem {
+            kind: self.kind,
+            title: self.title,
+            artist: self.artist,
+            url: self.url,
+        }
+        .checked()
+        .ok()?;
+        (matches!(item.kind, Kind::Playlist | Kind::Album) && !item.title.is_empty()).then_some(
+            Self {
+                kind: item.kind,
+                title: item.title,
+                artist: item.artist,
+                detail,
+                url: item.url,
+                cover,
+            },
+        )
+    }
+}
 /// The track the user wanted to save. It may no longer be the current one.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
