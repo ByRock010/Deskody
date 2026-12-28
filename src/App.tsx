@@ -58,7 +58,9 @@ import {
   type Settings,
   type Snapshot,
   type TrackSource,
+  type UpdateStatus,
 } from "./types";
+import { UpdateBanner } from "./UpdateBanner";
 
 type Page = "overview" | "rules" | "activity" | "settings";
 const navigation = [
@@ -119,6 +121,21 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const dirtyRef = useRef(false);
   const settingsRef = useRef<Settings | null>(null);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const installUpdate = useRef(() => {});
+  installUpdate.current = () => {
+    if (!update || update.phase !== "idle") return;
+    if (dirtyRef.current || editing) {
+      setNotice({
+        message: "Güncellemeden önce değişikliklerini kaydet ya da vazgeç.",
+        error: true,
+      });
+      return;
+    }
+    void api
+      .installUpdate()
+      .catch((error) => setNotice({ message: String(error), error: true }));
+  };
 
   useEffect(() => {
     let active = true;
@@ -161,6 +178,27 @@ export default function App() {
     return () => {
       active = false;
       unsubscribe?.();
+    };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const stops: (() => void)[] = [];
+    const listening = [
+      api.onUpdate((status) => active && setUpdate(status)),
+      api.onUpdateRequest(() => active && installUpdate.current()),
+    ];
+    for (const stop of listening)
+      void stop
+        .then((fn) => (active ? stops.push(fn) : fn()))
+        .catch(() => undefined);
+    // An event that arrived in the meantime is newer than this answer.
+    void api
+      .updateStatus()
+      .then((status) => active && setUpdate((current) => current ?? status))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      stops.forEach((stop) => stop());
     };
   }, []);
   useEffect(() => {
@@ -474,6 +512,11 @@ export default function App() {
               </button>
             )}
           </div>
+
+          <UpdateBanner
+            status={update}
+            onInstall={() => installUpdate.current()}
+          />
 
           {status.error && (
             <div className="error-banner" role="alert">
@@ -929,6 +972,37 @@ export default function App() {
 
           {page === "settings" && (
             <div className="settings-stack">
+              {update && (
+                <section className="panel">
+                  <div className="setting-row version-row">
+                    <div>
+                      <strong>Deskody {appVersion}</strong>
+                      <p>
+                        {t(
+                          "Yeni sürümler GitHub’dan otomatik denetlenir. Sen istemeden kurulmaz.",
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      className="button secondary"
+                      disabled={busy || update.phase !== "idle"}
+                      onClick={() =>
+                        void execute(async () => {
+                          const next = await api.checkUpdate();
+                          setUpdate(next);
+                          if (!next?.version)
+                            setNotice({
+                              message: "Deskody güncel.",
+                              error: false,
+                            });
+                        })
+                      }
+                    >
+                      <RefreshCw size={14} /> {t("Güncellemeleri denetle")}
+                    </button>
+                  </div>
+                </section>
+              )}
               {(snapshot.permissions.platform === "macOS" || !desktop) && (
                 <section className="panel">
                   <div className="section-title">

@@ -11,6 +11,7 @@ import type {
   TrackKind,
   TrackResult,
   TrackSource,
+  UpdateStatus,
 } from "./types";
 import { defaultSettings } from "./settings";
 
@@ -140,6 +141,20 @@ export const api = {
   renewToken: (): Promise<string> => invoke("renew_pairing_token"),
   /** Opens the package of this release in the browser, which downloads it. */
   downloadExtension: (): Promise<void> => invoke("download_extension"),
+  /** Null where the package cannot update itself. */
+  updateStatus: async (): Promise<UpdateStatus | null> =>
+    desktop ? ((await invoke<UpdateStatus>("update_status")) ?? null) : null,
+  checkUpdate: (): Promise<UpdateStatus | null> => invoke("check_update"),
+  /** Restarts Deskody when it succeeds; failures arrive through `onUpdate`. */
+  installUpdate: (): Promise<void> => invoke("install_update"),
+  onUpdate: (callback: (status: UpdateStatus) => void) =>
+    desktop
+      ? listen<UpdateStatus>("deskody://update", (e) => callback(e.payload))
+      : Promise.resolve(() => {}),
+  onUpdateRequest: (callback: () => void) =>
+    desktop
+      ? listen("deskody://update-requested", () => callback())
+      : Promise.resolve(() => {}),
   spotify: (disconnect = false): Promise<void> =>
     invoke("spotify_connect", { disconnect }),
   subscribe: (callback: (s: Snapshot) => void) =>

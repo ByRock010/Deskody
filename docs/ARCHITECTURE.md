@@ -76,6 +76,9 @@ Algılama aralığı 750–10000 ms, varsayılan 1500 ms'dir. Aktif olmayan otom
 | `get_pairing_token`  | —                                                                                                                                         | Yerel tarayıcı eşleştirme anahtarı                    |
 | `renew_pairing_token`| —                                                                                                                                         | Yeni anahtar; eskisi hemen geçersiz olur              |
 | `download_extension` | —                                                                                                                                         | Bu sürümün Bridge ZIP’ini tarayıcıda açar             |
+| `update_status`      | —                                                                                                                                         | `UpdateStatus`; macOS dışında `null`                  |
+| `check_update`       | —                                                                                                                                         | GitHub’a sorar, `UpdateStatus` döner                  |
+| `install_update`     | —                                                                                                                                         | `void`; başarıda yeniden başlar, hata durumda görünür |
 | `spotify_connect`    | `{ disconnect: boolean }`                                                                                                                 | Sistem tarayıcısında OAuth veya yerel kimliği silme   |
 
 `deskody://status` olayı `Snapshot` yayınlar. React StrictMode ve unmount sırasında dinleyici kaldırılır. Form taslağı canlı olaylarla ezilmez. Event payload'ı kendi sunucusundan uzaktan bir sayfaya gönderilmez; Tauri yalnızca paketlenmiş frontend'i yükler. Shell/fs/opener gibi genel frontend eklenti yetkileri verilmemiştir. Rust command'ları kullanıcı girdisini ayrıca doğrular; yalnızca capabilities dosyasına güvenilmez.
@@ -124,6 +127,14 @@ Tam sayfa navigasyonu, link tıklama, beforeunload dinleyicisi silme ve sekme/pe
 
 Deskody kapalıyken 43827 portunu başka bir yerel program açabilir. Bu yüzden eklenti her `/context` ve `/commands` isteğinden önce `/hello` adresine tek kullanımlık 32 baytlık bir değer (`x-deskody-nonce`) gönderir. Uygulama `HMAC-SHA256(anahtar, "deskody-bridge:" + değer)` ile yanıtlar. Yanıt tutmazsa eklenti ne anahtarı ne de sekme bilgisini gönderir. `/hello` anahtar istemez ama Host, Origin ve köprü ayarını kontrol eder. Eski uygulamada bu adres yoktur; eklenti bu durumda bilerek eski davranışa dönmez, uygulamanın güncellenmesini ister. Eski eklentiler yeni uygulamayla çalışır.
 
+## Uygulama içi güncelleme (macOS, 0.1.21)
+
+`updates.rs` durumu tutar ve `tauri-plugin-updater` ile konuşur. Frontend’e eklentinin kendi izinleri verilmez; yalnızca yukarıdaki üç command vardır. Durum değişince `deskody://update` yayınlanır. Menüdeki satır `deskody://update-requested` ile aynı akışı ana pencerede başlatır; böylece kaydedilmemiş ayar varken kurulum başlamaz.
+
+Son sürümün `latest.json` dosyası GitHub’dan okunur. Bu dosya imzasızdır, bu yüzden tek başına güvenilmez: paket, uygulamaya gömülü açık anahtarla doğrulanır. `requireSignedVersion` imzanın duyurulan sürüme ait olmasını da şart koşar. Aksi hâlde sürüm sayfasını ele geçiren biri eski ve açık içeren bir paketi yeni sürüm diye sunabilirdi. Özel anahtar GitHub’da veya CI’da bulunmaz.
+
+Eklenti uygulamayı tek adımda değiştirir; başarısız kurulumda önceki sürüm yerinde kalır. Sonra worker durur ve süreç yeniden başlar. `DESKODY_UPDATED` yeni sürecin pencereyi açmasını sağlar. Disk görüntüsünden veya AppTranslocation kopyasından çalışan uygulama değiştirilemez; indirmeden önce bu söylenir. Ad-hoc imzada uygulamanın kimliği her derlemede değiştiği için macOS izinleri yeniden isteyebilir; bunu yalnızca Developer ID çözer.
+
 ## Uygulama kataloğu ve Apps eşleştiricisi (0.1.5)
 
 `list_applications` IPC komutu `spawn_blocking` üzerinde `applications::list()` çağırır; otomasyon iş parçacığı ve status polling’i katalog taramaz. Sonuç `InstalledApplication { id, name, aliases }[]`; ada göre sıralanır, kimliğe göre yinelenen kayıtlar ayıklanır. Sabit kökler, sınırlı derinlik/dosya bütçesi ve metadata boyutu kullanılır. macOS bundle içerikleri taranmaz; sadece Info.plist okunur ve LSBackgroundOnly uygulamaları ayıklanır. Liste hiçbir uygulamayı başlatmaz.
@@ -164,7 +175,7 @@ Panel görünürken yerel mouse/ESC ve global **yalnızca mouse** izleyicileri k
 
 ## Yerel status menüsü (0.1.9)
 
-`native/menu.m`, Tauri tray nesnesinin `with_inner_tray_icon` / `ns_status_item` erişimiyle alınan gerçek NSStatusItem’a NSMenu bağlar. Tauri sürümü bu iç API kullanımı nedeniyle `~2.11` aralığına sabitlenir. Sol tıklama AppKit’in normal menü açma yolunu kullanır; uygulama aktivasyonu, ayrı popup pencere, menü çubuğunu taklit eden çizim veya global kullanıcı ayarı değişikliği yoktur. NSMenu’nün kendi arka planı ve sistem appearance’ı korunur. Custom NSMenuItem.view yalnızca semantik sistem renkli AppKit etiket/anahtar/düğme/kaydırma kontrolleri içerir; arka plan boyamaz. SF Symbols ve NSSwitch doğrudan AppKit’tendir. Global olay izleyicisi ve yeni gizlilik izni gerekmez.
+`native/menu.m`, Tauri tray nesnesinin `with_inner_tray_icon` / `ns_status_item` erişimiyle alınan gerçek NSStatusItem’a NSMenu bağlar. Tauri sürümü bu iç API kullanımı nedeniyle `~2.12` aralığına sabitlenir. Sol tıklama AppKit’in normal menü açma yolunu kullanır; uygulama aktivasyonu, ayrı popup pencere, menü çubuğunu taklit eden çizim veya global kullanıcı ayarı değişikliği yoktur. NSMenu’nün kendi arka planı ve sistem appearance’ı korunur. Custom NSMenuItem.view yalnızca semantik sistem renkli AppKit etiket/anahtar/düğme/kaydırma kontrolleri içerir; arka plan boyamaz. SF Symbols ve NSSwitch doğrudan AppKit’tendir. Global olay izleyicisi ve yeni gizlilik izni gerekmez.
 
 Menü komutları native callback üzerinden `Service::quick_change` ve `Service::media` çağırır. Kural kimliği ve anahtar durumu kuyruğa alınır; tam eski Settings kopyası yazılmaz. Worker commit snapshot’ını JSON olarak `deskody_menu_snapshot` üzerinden thread-safe Foundation deposuna yayınlar. Action sonucu `deskody_menu_result` ile iletilir. Menüde async hata olursa anahtar commit edilmiş değere döner; işlem sürerken diğer değiştirici kontroller devre dışıdır, aç/çıkış erişilebilir kalır.
 

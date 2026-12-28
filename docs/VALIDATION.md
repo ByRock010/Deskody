@@ -1,3 +1,29 @@
+# Deskody 0.1.21 packages — 2026-12-29
+
+- Built the universal DMG, the update package and the Bridge 0.1.15 ZIP. The DMG and the update
+  package hold the same application, with valid ad-hoc signatures and the update key in both halves.
+- The owner signed the update package. A separate check confirmed the key, the package and its version.
+- Rust (114), Vitest (56), Playwright (47) and Clippy passed on this version.
+- The universal app was not launched. No installed version could be updated from GitHub yet, because
+  this is the first one that can.
+
+---
+
+# In-app updates — 2026-12-29
+
+- Two isolated ARM64 builds with their own identifier, key and local server: 9.0.1 replaced itself with
+  9.0.2 several times. One process was left, its signature was valid, the configuration was kept and
+  the window opened again. The test copy started the installation without the button.
+- Refused, with the old version left intact: another key, one changed byte, half a download, an old
+  package announced as new, and a signature without a version.
+- Playwright covers the banner, progress, errors, unsaved settings and the menu request with a mocked
+  desktop. The native menu test covers the menu entry; one of three runs failed later, when the
+  fullscreen fixture was not ready.
+- Not run: a click in a real window through to the restart, an update from GitHub, an Intel Mac, an
+  installation that needs an administrator, and permissions after an update.
+
+---
+
 # Development tool advisories — 2026-12-29
 
 - Vite 6.4.6 and Vitest 4.1.12 (from 3.2.7), with `semver` and `source-map-js` updated, clear all

@@ -935,6 +935,54 @@ h1 {
 .error-banner .text-button {
   margin-left: auto;
 }
+.update-banner {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  border: 1px solid #4b6a3a;
+  background: #2c3d2566;
+  border-radius: 9px;
+  padding: 15px;
+  margin-bottom: 22px;
+  color: #c4e5a8;
+}
+.update-banner > svg {
+  flex-shrink: 0;
+}
+.update-banner > div {
+  flex: 1;
+  min-width: 0;
+}
+.update-banner strong {
+  font-size: 12px;
+}
+.update-banner p {
+  font-size: 10px;
+  line-height: 1.6;
+  margin-top: 5px;
+  color: #abbca3;
+  overflow-wrap: anywhere;
+}
+.update-banner p[role="alert"] {
+  color: #d2b98c;
+}
+.update-progress {
+  height: 4px;
+  margin-top: 9px;
+  border-radius: 2px;
+  background: #1b241b;
+  overflow: hidden;
+}
+.update-progress span {
+  display: block;
+  height: 100%;
+  background: #9ccb78;
+  transition: width 0.2s;
+}
+.version-row {
+  border-top: 0;
+  padding: 0;
+}
 .rules-toolbar {
   display: flex;
   gap: 18px;

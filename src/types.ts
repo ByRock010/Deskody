@@ -172,3 +172,11 @@ export interface TransportRequest {
   playerId: string;
   action: TransportAction;
 }
+
+/** Null on systems whose packages cannot update themselves. */
+export interface UpdateStatus {
+  version: string | null;
+  phase: "idle" | "downloading" | "installing";
+  progress: number | null;
+  error: string | null;
+}

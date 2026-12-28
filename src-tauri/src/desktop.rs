@@ -91,6 +91,17 @@ mod mac_menu {
             payload["library"] =
                 serde_json::to_value(library.visible(&snapshot.settings)).unwrap_or_default();
         }
+        payload["update"] = APP
+            .get()
+            .and_then(|app| app.try_state::<crate::updates::Updates>())
+            .and_then(|updates| updates.get().version)
+            .map(|version| {
+                crate::i18n::text(
+                    snapshot.settings.language,
+                    &format!("Deskody {version} sürümüne güncelle"),
+                )
+            })
+            .into();
         payload["translations"] =
             serde_json::to_value(crate::i18n::catalogue()).unwrap_or_default();
         if let Some(error) = snapshot.status.error.as_ref() {
@@ -268,6 +279,13 @@ mod mac_menu {
         if action == "open" {
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || show(&handle));
+            return;
+        }
+        if action == "update" {
+            // The window shows the progress and guards settings that are not saved yet.
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || show(&handle));
+            let _ = app.emit("deskody://update-requested", ());
             return;
         }
         if action == "observe" {
@@ -646,6 +664,38 @@ fn renew_pairing_token(service: State<'_, Service>) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// None where packages cannot update themselves.
+#[tauri::command]
+fn update_status(_app: tauri::AppHandle) -> Option<crate::updates::UpdateStatus> {
+    #[cfg(target_os = "macos")]
+    return Some(_app.state::<crate::updates::Updates>().get());
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+#[tauri::command]
+async fn check_update(
+    _app: tauri::AppHandle,
+) -> Result<Option<crate::updates::UpdateStatus>, String> {
+    #[cfg(target_os = "macos")]
+    return crate::updates::plugin::check(&_app).await.map(Some);
+    #[cfg(not(target_os = "macos"))]
+    Ok(None)
+}
+
+#[tauri::command]
+async fn install_update(_app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    crate::updates::plugin::install(&_app).await;
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn publish_menu(app: &tauri::AppHandle) {
+    if let Ok(snapshot) = app.state::<Service>().get() {
+        mac_menu::publish(&snapshot);
+    }
+}
+
 #[tauri::command]
 async fn download_extension() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -694,7 +744,14 @@ fn show(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
-    let app = tauri::Builder::default()
+    #[cfg(target_os = "macos")]
+    let updated = crate::updates::plugin::restarted();
+    #[cfg(not(target_os = "macos"))]
+    let updated = false;
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let handle = app.clone();
             let _ = app.run_on_main_thread(move || show(&handle));
@@ -716,9 +773,12 @@ pub fn run() {
             get_pairing_token,
             renew_pairing_token,
             download_extension,
+            update_status,
+            check_update,
+            install_update,
             spotify_connect
         ])
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(not(target_os = "macos"))]
             {
                 app.manage(PanelState::default());
@@ -740,7 +800,10 @@ pub fn run() {
                 .unwrap_or(app.path().app_config_dir()?);
             let first_run = !directory.join("settings.json").exists();
             #[cfg(target_os = "macos")]
-            app.manage(crate::library::Library::load(&directory));
+            {
+                app.manage(crate::library::Library::load(&directory));
+                app.manage(crate::updates::Updates::default());
+            }
             let service = Service::start(directory, move |snapshot| {
                 #[cfg(target_os = "macos")]
                 mac_menu::publish(&snapshot);
@@ -871,7 +934,9 @@ pub fn run() {
             let _ = tray;
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            if first_run || !app.state::<Service>().get()?.settings.onboarding_done {
+            #[cfg(target_os = "macos")]
+            crate::updates::plugin::watch(app.handle());
+            if updated || first_run || !app.state::<Service>().get()?.settings.onboarding_done {
                 show(app.handle());
             }
             Ok(())

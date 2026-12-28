@@ -6,9 +6,15 @@ Music that follows your focus. Deskody is a macOS-first menu bar app built with 
 
 ## Download for macOS
 
-Download [Deskody 0.1.20 for macOS (Universal DMG)](https://github.com/ByRock010/Deskody/releases/download/v0.1.20/Deskody_macOS_universal.dmg). Open it, drag **Deskody** into **Applications**, then launch it from there. The build supports Apple Silicon and Intel Macs. If macOS blocks the first launch, follow [Apple’s steps for opening an app that hasn’t been notarized](https://support.apple.com/en-us/102445).
+Download [Deskody 0.1.21 for macOS (Universal DMG)](https://github.com/ByRock010/Deskody/releases/download/v0.1.21/Deskody_macOS_universal.dmg). Open it, drag **Deskody** into **Applications**, then launch it from there. The build supports Apple Silicon and Intel Macs. If macOS blocks the first launch, follow [Apple’s steps for opening an app that hasn’t been notarized](https://support.apple.com/en-us/102445).
 
-For YouTube Music, download the optional [Deskody Bridge 0.1.15 ZIP for Chromium browsers](https://github.com/ByRock010/Deskody/releases/download/v0.1.20/Deskody-Bridge-0.1.15-Chromium.zip). Extract it and load the **Deskody Bridge** folder in your browser’s extension manager, then follow the [pairing instructions](#browser-extension-and-youtube-music).
+For YouTube Music, download the optional [Deskody Bridge 0.1.15 ZIP for Chromium browsers](https://github.com/ByRock010/Deskody/releases/download/v0.1.21/Deskody-Bridge-0.1.15-Chromium.zip). Extract it and load the **Deskody Bridge** folder in your browser’s extension manager, then follow the [pairing instructions](#browser-extension-and-youtube-music).
+
+## Updates
+
+On macOS, versions after 0.1.20 update themselves. Deskody asks GitHub for a newer version shortly after it starts and every six hours. When there is one, the main window and the menu-bar menu offer it. **Update now** downloads, verifies and installs it, then reopens Deskody. Settings and pairing are kept, and nothing is installed until you choose to. **Settings → Check for updates** asks at once.
+
+Version 0.1.20 and earlier need the DMG one last time. macOS may ask for permissions again after an update. Deskody Bridge is updated separately.
 
 ## Language
 
@@ -294,7 +300,7 @@ npm run bundle -- --bundles deb,appimage
 
 Outputs are in `src-tauri/target/release/bundle/`. `CI=true` skips the DMG Finder-layout script for unattended macOS builds. Linux AppImage builds can use `APPIMAGE_EXTRACT_AND_RUN=1`. `.github/workflows/build.yml` tests, lints and packages on three native runners, uploading artifacts without publishing a release. See also [Windows build instructions](docs/WINDOWS-BUILD.md).
 
-For Intel/universal macOS distribution, install the Rust targets and run `npm run bundle -- --target universal-apple-darwin --bundles app,dmg`. Local builds are ad-hoc signed, without Developer ID or notarization. Set `bundle.macOS.signingIdentity` to your own Developer ID and configure signing/notarization credentials in CI secrets; do not commit keys. References: [macOS signing](https://v2.tauri.app/distribute/sign/macos/), [Windows signing](https://v2.tauri.app/distribute/sign/windows/).
+For Intel/universal macOS distribution, install the Rust targets and run `npm run bundle -- --target universal-apple-darwin --bundles app,dmg`. Local builds are ad-hoc signed, without Developer ID or notarization. Set `bundle.macOS.signingIdentity` to your own Developer ID and configure signing/notarization credentials in CI secrets; do not commit keys. Releases are prepared with `npm run release:macos -- build` and `npm run release:macos -- sign`; see [AGENTS.md](AGENTS.md). References: [macOS signing](https://v2.tauri.app/distribute/sign/macos/), [Windows signing](https://v2.tauri.app/distribute/sign/windows/).
 
 ## Architecture
 

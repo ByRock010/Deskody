@@ -17,5 +17,6 @@ pub mod search;
 pub mod spotify;
 #[cfg(target_os = "macos")]
 pub mod spotify_desktop;
+pub mod updates;
 #[cfg(feature = "desktop")]
 pub use desktop::run;

@@ -264,6 +264,9 @@ static NSImageView *icon(NSView *parent, NSString *name, NSRect frame) {
     NSMenuItem *body = [[NSMenuItem alloc] initWithTitle:L(self.snapshot, @"Deskody hızlı kontrol") action:nil keyEquivalent:@""];
     body.view = self.content; [self.menu addItem:body];
     [self.menu addItem:NSMenuItem.separatorItem];
+    // Translated by the application; absent while this version is the newest.
+    NSString *update = textValue(self.snapshot[@"update"]);
+    if (update.length) [self.menu addItem:[self item:update action:@"update"]];
     [self.menu addItem:[self item:L(self.snapshot, @"Deskody’yi aç…") action:@"open"]];
     [self.menu addItem:[self item:L(self.snapshot, @"Notch’u göster") action:@"notch"]];
     [self.menu addItem:[self item:L(self.snapshot, @"Durumu yenile") action:@"refresh"]];

@@ -183,12 +183,21 @@ static void action(const char *name, const char *rid, bool enabled) {
         case 8: {
             require([lastTransport[@"action"][@"kind"] isEqual:@"seek"] && [lastTransport[@"action"][@"trackId"] isEqual:@"track-a"] && [lastTransport[@"action"][@"position"] doubleValue] == 75, @"seek carries position and captured track identity");
             require([nativeMenu.elapsed.stringValue isEqual:@"1:15"], @"paused timeline reflects successful seek");
-            for (NSMenuItem *item in nativeMenu.menu.itemArray) if ([item.representedObject isEqual:@"notch"]) [nativeMenu menuAction:item];
+            for (NSMenuItem *item in nativeMenu.menu.itemArray) {
+                require(![item.representedObject isEqual:@"update"], @"no update entry without a new version");
+                if ([item.representedObject isEqual:@"notch"]) [nativeMenu menuAction:item];
+            }
+            // Found while the menu is open; entries are rebuilt when it opens next.
+            fixture[@"update"] = @"Deskody 9.8.7 sürümüne güncelle";
             break;
         }
         case 9: {
             require([fixture[@"settings"][@"notchEnabled"] isEqual:@NO], @"native menu notch preference commits through quick change");
             for (NSMenuItem *item in nativeMenu.menu.itemArray) if ([item.representedObject isEqual:@"notch"]) require(item.state == NSControlStateValueOff, @"notch menu checkmark follows committed state");
+            [nativeMenu build];
+            NSMenuItem *update = nil;
+            for (NSMenuItem *item in nativeMenu.menu.itemArray) if ([item.representedObject isEqual:@"update"]) update = item;
+            require([update.title isEqual:@"Deskody 9.8.7 sürümüne güncelle"] && update.action, @"a new version adds an update entry");
             NSEvent *escape = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:nativeMenu.content.window.windowNumber context:nil characters:@"\x1b" charactersIgnoringModifiers:@"\x1b" isARepeat:NO keyCode:53];
             [NSApp postEvent:escape atStart:NO];
             break;
