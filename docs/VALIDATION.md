@@ -1,3 +1,12 @@
+# Development tool advisories — 2026-12-29
+
+- Vite 6.4.6 and Vitest 4.1.12 (from 3.2.7), with `semver` and `source-map-js` updated, clear all
+  npm advisories. `npm audit` reports none after a clean `npm ci`.
+- The built frontend is byte-identical to the one before the update. Vitest (56), Playwright (40) and
+  Rust (109) passed, and the macOS app bundle was built. Windows and Linux were not run locally.
+
+---
+
 # Deskody 0.1.20 packages — 2026-12-29
 
 - Built the universal DMG and the Bridge 0.1.15 ZIP. The DMG checksum and strict ad-hoc signature
