@@ -1,3 +1,14 @@
+# Deskody 0.1.20 packages — 2026-12-29
+
+- Built the universal DMG and the Bridge 0.1.15 ZIP. The DMG checksum and strict ad-hoc signature
+  passed for both architectures; both contain the new key check and neither the distrusted root.
+  The ZIP matches the extension source.
+- Rust (109), Vitest (56), Playwright (40), Clippy and the native Spotify test passed on this version.
+- The universal app was not launched, and the Intel half has not run on an Intel Mac. The same code
+  ran locally as an ARM64 build numbered 0.1.19.
+
+---
+
 # Security review fixes — 2026-12-29
 
 - Rust tests (109), Vitest (56), all 40 Playwright tests, Clippy and rustfmt passed. The macOS app
