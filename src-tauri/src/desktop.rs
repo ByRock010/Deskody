@@ -689,6 +689,21 @@ async fn install_update(_app: tauri::AppHandle) {
     crate::updates::plugin::install(&_app).await;
 }
 
+#[tauri::command]
+async fn login_start() -> Result<Option<crate::login::LoginStart>, String> {
+    tauri::async_runtime::spawn_blocking(crate::login::get)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_login_start(enabled: bool) -> Result<Option<crate::login::LoginStart>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::login::set(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn publish_menu(app: &tauri::AppHandle) {
     if let Ok(snapshot) = app.state::<Service>().get() {
@@ -776,6 +791,8 @@ pub fn run() {
             update_status,
             check_update,
             install_update,
+            login_start,
+            set_login_start,
             spotify_connect
         ])
         .setup(move |app| {

@@ -335,6 +335,33 @@ fn is_own_context(context: &Context) -> bool {
         .contains(&context.app.to_lowercase().as_str())
 }
 
+/// The lock screen covers the application in use; it is not another one.
+fn is_lock_screen(context: &Context) -> bool {
+    context.screen_locked || context.app_id == "com.apple.loginwindow"
+}
+
+/// Pauses once per lock. Music the user starts while the screen is locked, with a media
+/// key or from a phone, is theirs to keep.
+#[derive(Default)]
+struct ScreenLock {
+    quiet: bool,
+    released: bool,
+}
+impl ScreenLock {
+    fn holds(&mut self, locked: bool, player: Option<&Player>) -> bool {
+        if !locked {
+            *self = Self::default();
+            return false;
+        }
+        match player.and_then(|p| p.playing) {
+            Some(false) => self.quiet = true,
+            Some(true) if self.quiet => self.released = true,
+            _ => {}
+        }
+        !self.released && player.is_some()
+    }
+}
+
 fn log(status: &mut Status, message: String, level: &str) {
     if status
         .activity
@@ -510,6 +537,7 @@ fn worker(
     let artwork = crate::artwork::ArtworkCache::new();
     let mut effect_error = status.error.clone();
     let mut last_call_audio = None::<Instant>;
+    let mut screen_lock = ScreenLock::default();
     let mut bypass_media_interrupt = false;
     let mut chosen = None::<MusicItem>;
     let mut likes = Likes::default();
@@ -988,12 +1016,13 @@ fn worker(
                         Ok(mut context) => {
                             // A quick-control window must not become a new music context.
                             // Keep the last external app while either Deskody window has focus.
-                            if is_own_context(&context) {
+                            if is_own_context(&context) || is_lock_screen(&context) {
                                 if let Some(previous) = &status.last_context {
                                     context = Context {
                                         other_audio: context.other_audio,
                                         browser_audio: context.browser_audio,
                                         call_audio: context.call_audio,
+                                        screen_locked: context.screen_locked,
                                         ..previous.clone()
                                     };
                                 }
@@ -1032,8 +1061,12 @@ fn worker(
                             if !context.call_audio {
                                 last_call_audio = None;
                             }
+                            context.screen_locked =
+                                screen_lock.holds(context.screen_locked, status.player.as_ref());
                             let mut decision = engine::evaluate(&settings, &context);
-                            if bypass_media_interrupt {
+                            // Continuing during a call says nothing about locking the screen.
+                            let locked = settings.pause_on_lock && context.screen_locked;
+                            if bypass_media_interrupt && !locked {
                                 if decision.is_media_interrupt() {
                                     decision = match engine::evaluate_rules(&settings, &context) {
                                         pause @ Decision::Pause { .. } => pause,
@@ -1043,8 +1076,14 @@ fn worker(
                                     bypass_media_interrupt = false;
                                 }
                             }
-                            if !is_own_context(&context) && !context.app.is_empty() {
-                                status.last_context = Some(context.clone());
+                            if !is_own_context(&context)
+                                && context.app_id != "com.apple.loginwindow"
+                                && !context.app.is_empty()
+                            {
+                                status.last_context = Some(Context {
+                                    screen_locked: false,
+                                    ..context.clone()
+                                });
                             }
                             status.context = context;
                             status.media_interrupted = decision.is_media_interrupt();
@@ -2150,6 +2189,137 @@ mod tests {
             harness.input.lock().unwrap().calls,
             ["pause", "play:resume", "pause", "play:resume"]
         );
+        harness.service.stop().await;
+    }
+
+    /// VS Code keeps the current music going; the screen locks and unlocks around it.
+    fn lock_harness(pause_on_lock: bool) -> Harness {
+        let mut settings = Settings {
+            provider: Provider::System,
+            target_player: "com.spotify.client".into(),
+            pause_on_lock,
+            ..Settings::default()
+        };
+        settings.rules.truncate(1);
+        let harness = Harness::new(settings);
+        harness
+            .input
+            .lock()
+            .unwrap()
+            .player
+            .as_mut()
+            .unwrap()
+            .track_id = "track-a".into();
+        harness.wait(|s| s.status.active_rule.is_some());
+        harness.settle();
+        harness
+    }
+    fn lock_screen() -> Context {
+        Context {
+            app: "loginwindow".into(),
+            app_id: "com.apple.loginwindow".into(),
+            screen_locked: true,
+            ..Context::default()
+        }
+    }
+    impl Harness {
+        fn show(&self, context: Context) {
+            self.input.lock().unwrap().context = context;
+            self.settle();
+        }
+        fn set_playing(&self, playing: bool) {
+            self.input.lock().unwrap().player.as_mut().unwrap().playing = Some(playing);
+            self.settle();
+        }
+        fn code(&self) -> Context {
+            Context {
+                app: "Code".into(),
+                app_id: "com.microsoft.VSCode".into(),
+                ..Context::default()
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn locking_the_screen_pauses_and_unlocking_continues_the_same_track() {
+        let harness = lock_harness(true);
+        harness.show(lock_screen());
+        assert_eq!(harness.calls(), ["pause"]);
+        let status = harness.service.get().unwrap().status;
+        assert_eq!(status.decision, "Ekran kilitli");
+        // The lock screen is not an application the user works in.
+        assert_eq!(status.context.app, "Code");
+        assert_eq!(status.last_context.unwrap().app, "Code");
+        harness.show(harness.code());
+        assert_eq!(harness.calls(), ["pause", "play:resume"]);
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn locking_the_screen_changes_nothing_unless_it_is_switched_on() {
+        let harness = lock_harness(false);
+        harness.show(lock_screen());
+        harness.show(harness.code());
+        assert_eq!(harness.calls(), [""; 0]);
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn music_paused_before_the_screen_locked_stays_paused() {
+        for pause_on_lock in [true, false] {
+            let harness = lock_harness(pause_on_lock);
+            harness.set_playing(false);
+            harness.show(lock_screen());
+            harness.show(harness.code());
+            assert_eq!(harness.calls(), [""; 0], "{pause_on_lock}");
+            harness.service.stop().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn music_the_user_starts_on_the_lock_screen_keeps_playing() {
+        let harness = lock_harness(true);
+        harness.show(lock_screen());
+        harness.set_playing(true);
+        assert_eq!(harness.calls(), ["pause"]);
+        harness.show(harness.code());
+        assert_eq!(harness.calls(), ["pause"]);
+        // The next lock pauses again.
+        harness.show(lock_screen());
+        assert_eq!(harness.calls(), ["pause", "pause"]);
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn the_lock_also_pauses_music_the_user_continued_during_a_call() {
+        let harness = lock_harness(true);
+        let call = Context {
+            call_audio: true,
+            ..harness.code()
+        };
+        harness.show(call.clone());
+        harness.service.media("play".into()).await.unwrap();
+        harness.settle();
+        assert_eq!(harness.calls(), ["pause", "play:resume"]);
+        harness.show(Context {
+            call_audio: true,
+            ..lock_screen()
+        });
+        assert_eq!(harness.calls(), ["pause", "play:resume", "pause"]);
+        harness.show(call);
+        assert_eq!(
+            harness.calls(),
+            ["pause", "play:resume", "pause", "play:resume"]
+        );
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_locked_screen_without_a_player_is_not_an_interruption() {
+        let harness = lock_harness(true);
+        harness.input.lock().unwrap().player = None;
+        harness.show(lock_screen());
+        assert!(!harness.service.get().unwrap().status.media_interrupted);
         harness.service.stop().await;
     }
 

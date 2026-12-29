@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreAudio/CoreAudio.h>
+#import <ServiceManagement/ServiceManagement.h>
 #include <dlfcn.h>
 #include <libproc.h>
 
@@ -102,6 +103,11 @@ static void addAudioContext(NSMutableDictionary *context, NSString *excluded) {
     context[@"callAudio"] = @(call);
 }
 
+static bool screenLocked(void) {
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    return [session[@"CGSSessionScreenIsLocked"] boolValue];
+}
+
 char *mo_context(const char *excluded) {
     @autoreleasepool {
         NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -120,16 +126,30 @@ char *mo_context(const char *excluded) {
         }
         NSMutableDictionary *context = [@{ @"app": app.localizedName ?: @"", @"appId": app.bundleIdentifier ?: @"", @"title": title,
           @"document": document.length ? document : NSNull.null, @"url": url.length ? url : NSNull.null,
-          @"isBrowser": @NO, @"source": @"NSWorkspace / Accessibility" } mutableCopy];
+          @"isBrowser": @NO, @"screenLocked": @(screenLocked()), @"source": @"NSWorkspace / Accessibility" } mutableCopy];
         addAudioContext(context, excluded ? [NSString stringWithUTF8String:excluded] : @"");
         return jsonCopy(context);
     }
 }
 
+static void (*contextChanged)(void);
+@interface MOLockObserver : NSObject
+@end
+@implementation MOLockObserver
+- (void)changed:(NSNotification *)notification { (void)notification; contextChanged(); }
+@end
+
 // Main thread, once. The callback only wakes the worker; it reads no context here.
 void mo_observe_activation(void (*changed)(void)) {
     static id observer;
+    static MOLockObserver *lock;
     if (observer || !changed) return;
+    contextChanged = changed;
+    lock = [MOLockObserver new];
+    for (NSString *name in @[@"com.apple.screenIsLocked", @"com.apple.screenIsUnlocked"])
+        // Deskody is never the active application here, which would hold these back.
+        [NSDistributedNotificationCenter.defaultCenter addObserver:lock selector:@selector(changed:) name:name
+            object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
     observer = [NSWorkspace.sharedWorkspace.notificationCenter
         addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:nil
         usingBlock:^(NSNotification *notification) { (void)notification; changed(); }];
@@ -236,6 +256,38 @@ void mo_request_audio(void) {
         request(CFSTR("kTCCServiceAudioCapture"), NULL, ^(BOOL granted) { (void)granted; });
     });
 }
+
+// Login items, macOS 13+. Matches LoginStart in login.rs.
+enum { MOLoginUnsupported, MOLoginOff, MOLoginOn, MOLoginBlocked };
+static bool loginSupported(void) {
+    return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){13, 0, 0}];
+}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+int mo_login_start(void) {
+    if (!loginSupported()) return MOLoginUnsupported;
+    @autoreleasepool {
+        switch (SMAppService.mainAppService.status) {
+            case SMAppServiceStatusEnabled: return MOLoginOn;
+            case SMAppServiceStatusRequiresApproval: return MOLoginBlocked;
+            // Never registered is reported as either of the other two.
+            default: return MOLoginOff;
+        }
+    }
+}
+void mo_set_login_start(bool enabled) {
+    if (!loginSupported()) return;
+    @autoreleasepool {
+        NSError *error = nil;
+        SMAppService *service = SMAppService.mainAppService;
+        bool done = enabled ? [service registerAndReturnError:&error] : [service unregisterAndReturnError:&error];
+        if (!done) NSLog(@"Deskody login item: %@", error);
+    }
+}
+void mo_open_login_settings(void) {
+    if (loginSupported()) dispatch_async(dispatch_get_main_queue(), ^{ [SMAppService openSystemSettingsLoginItems]; });
+}
+#pragma clang diagnostic pop
 
 void mo_media_key(void) {
     @autoreleasepool {

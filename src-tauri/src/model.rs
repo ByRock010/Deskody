@@ -29,6 +29,8 @@ pub struct Context {
     pub browser_audio: Option<bool>,
     #[serde(default)]
     pub call_audio: bool,
+    #[serde(default)]
+    pub screen_locked: bool,
     pub source: String,
 }
 
@@ -137,6 +139,8 @@ pub struct Settings {
     pub settle_ms: u64,
     pub fade_ms: u64,
     pub pause_on_other_audio: bool,
+    #[serde(default)]
+    pub pause_on_lock: bool,
     #[serde(default, rename = "mediaProtectionOnly", skip_serializing)]
     pub(crate) retired_media_protection_only: bool,
     pub browser_bridge: bool,
@@ -220,6 +224,7 @@ impl Default for Settings {
             settle_ms: 2000,
             fade_ms: 600,
             pause_on_other_audio: true,
+            pause_on_lock: false,
             retired_media_protection_only: false,
             browser_bridge: false,
             rules,

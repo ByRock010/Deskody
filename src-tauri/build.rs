@@ -18,6 +18,7 @@ fn main() {
             "ImageIO",
             "QuartzCore",
             "Security",
+            "ServiceManagement",
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }

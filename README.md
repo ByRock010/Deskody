@@ -16,6 +16,10 @@ On macOS, versions after 0.1.20 update themselves. Deskody asks GitHub for a new
 
 Version 0.1.20 and earlier need the DMG one last time. macOS may ask for permissions again after an update. Deskody Bridge is updated separately.
 
+## Start with your Mac
+
+On macOS 13 and later, turn on **Settings → Start with your Mac**, or choose it on the last step of the introduction. Deskody then starts in the background when you log in, without opening its window. It is off by default. macOS keeps this choice under **System Settings → General → Login Items**; if you turn it off there, turn it on again there.
+
 ## Language
 
 Deskody starts in **English** by default, independently of the operating system language. Choose **Settings → Language → App language → Türkçe** to use Turkish. In Turkish, the same setting is **Ayarlar → Dil → Uygulama dili**.
@@ -49,6 +53,8 @@ On a first installation, Deskody opens a short introduction: choose your music s
 An empty music link resumes the selected player's current music. Starter rules cover PDF documents, VS Code, Terminal, Xcode and Windows Terminal. Match your own playlists to these rules or create new ones.
 
 With automation on, **Settings → Automation behavior → Pause when other media plays** also handles detected call audio. You can turn off individual rules in **My rules** and keep interruption protection active. When an interruption ends, Deskody resumes a matching track that it paused and can still verify. Use **Continue this time** to play through the interruption or **Stay quiet** to keep the music paused afterward.
+
+On macOS, **Pause when the screen locks** in the same section pauses music when you lock the screen and continues the same track when you unlock it. It is off by default and needs automation to be on. Music you start while the screen is locked, with a media key or from your phone, is not paused.
 
 **Music link** accepts Spotify tracks, playlists and albums, plus YouTube Music songs, playlists, radio and mixes. Links are only used with their matching music source. Deskody controls the selected player; it does not silently switch to YouTube Music when Spotify is closed.
 

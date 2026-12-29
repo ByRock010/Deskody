@@ -6,6 +6,7 @@ import type {
   Snapshot,
   Permissions,
   InstalledApplication,
+  LoginStart,
   TransportRequest,
   SearchCover,
   TrackKind,
@@ -147,6 +148,11 @@ export const api = {
   checkUpdate: (): Promise<UpdateStatus | null> => invoke("check_update"),
   /** Restarts Deskody when it succeeds; failures arrive through `onUpdate`. */
   installUpdate: (): Promise<void> => invoke("install_update"),
+  /** Null where Deskody cannot start by itself. */
+  loginStart: async (): Promise<LoginStart | null> =>
+    desktop ? ((await invoke<LoginStart>("login_start")) ?? null) : null,
+  setLoginStart: (enabled: boolean): Promise<LoginStart | null> =>
+    invoke("set_login_start", { enabled }),
   onUpdate: (callback: (status: UpdateStatus) => void) =>
     desktop
       ? listen<UpdateStatus>("deskody://update", (e) => callback(e.payload))

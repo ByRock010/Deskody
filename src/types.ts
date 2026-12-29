@@ -69,6 +69,7 @@ export interface Settings {
   settleMs: number;
   fadeMs: number;
   pauseOnOtherAudio: boolean;
+  pauseOnLock: boolean;
   browserBridge: boolean;
   rules: Rule[];
 }
@@ -180,3 +181,6 @@ export interface UpdateStatus {
   progress: number | null;
   error: string | null;
 }
+
+/** Kept by the system; "blocked" was switched off in System Settings. */
+export type LoginStart = "off" | "on" | "blocked";

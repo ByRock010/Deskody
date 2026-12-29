@@ -110,6 +110,12 @@ pub fn evaluate(settings: &Settings, context: &Context) -> Decision {
     if !settings.enabled {
         return Decision::Hold;
     }
+    if settings.pause_on_lock && context.screen_locked {
+        return Decision::Pause {
+            reason: "Ekran kilitli".into(),
+            rule_id: None,
+        };
+    }
     if settings.pause_on_other_audio {
         let reason = if context.call_audio {
             Some("Arama sesi algılandı")
@@ -311,6 +317,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_locked_screen_pauses_only_when_the_user_asked_for_it() {
+        let context = Context {
+            app: "Visual Studio Code".into(),
+            screen_locked: true,
+            ..Context::default()
+        };
+        let mut settings = settings();
+        assert!(matches!(
+            evaluate(&settings, &context),
+            Decision::Play { .. }
+        ));
+        settings.pause_on_lock = true;
+        // Independent of the protection from other media.
+        settings.pause_on_other_audio = false;
+        assert!(evaluate(&settings, &context).is_media_interrupt());
+        settings.enabled = false;
+        assert_eq!(evaluate(&settings, &context), Decision::Hold);
+    }
     #[test]
     fn media_protection_still_works_when_saved_rules_are_disabled() {
         let mut settings = settings();

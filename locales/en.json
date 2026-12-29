@@ -697,5 +697,13 @@
   "Güncelleme doğrulanamadı ve kurulmadı.": "The update could not be verified and was not installed.",
   "Güncelleme kurulamadı. Deskody’nin önceki sürümü duruyor.": "The update could not be installed. Your current version of Deskody is still in place.",
   "Güncelleme kurulamadı. Önceki sürüm şurada: {}": "The update could not be installed. The previous version is here: {}",
-  "Güncellemek için Deskody’yi Uygulamalar klasörüne taşıyıp oradan aç.": "To update, move Deskody to the Applications folder and open it from there."
+  "Güncellemek için Deskody’yi Uygulamalar klasörüne taşıyıp oradan aç.": "To update, move Deskody to the Applications folder and open it from there.",
+  "Ekran kilitli": "Screen locked",
+  "Ekran kilitlenince duraklat": "Pause when the screen locks",
+  "Kilidi açınca müzik kaldığı yerden sürer. Kilitliyken kendin başlattığın müzik durmaz.": "Music continues when you unlock. Music you start while the screen is locked keeps playing.",
+  "Mac açılınca başlat": "Start with your Mac",
+  "Oturum açtığında Deskody arka planda hazır olur.": "Deskody is ready in the background when you log in.",
+  "Sistem Ayarları’nda kapatılmış. Anahtara basıp açılan listede Deskody’yi aç.": "Turned off in System Settings. Use the switch, then turn on Deskody in the list that opens.",
+  "Açılışta başlatma ayarlanamadı.": "Could not change starting at login.",
+  "Önce Deskody’yi Uygulamalar klasörüne taşıyıp oradan aç.": "Move Deskody to the Applications folder first and open it from there."
 }

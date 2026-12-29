@@ -16,6 +16,10 @@ macOS’ta 0.1.20’den sonraki sürümler kendini günceller. Deskody açıldı
 
 0.1.20 ve önceki sürümlerde son bir kez DMG ile kurulum gerekir. macOS güncellemeden sonra izinleri yeniden isteyebilir. Deskody Bridge ayrıca güncellenir.
 
+## Mac açılınca başlatma
+
+macOS 13 ve üzerinde **Ayarlar → Mac açılınca başlat** seçeneğini açın ya da tanıtımın son adımında seçin. Oturum açtığınızda Deskody arka planda başlar, penceresi açılmaz. Varsayılan olarak kapalıdır. macOS bu tercihi **Sistem Ayarları → Genel → Giriş Öğeleri** listesinde tutar; oradan kapatırsanız yeniden açmak için de orayı kullanın.
+
 ## Dil
 
 Deskody ilk açılışta **İngilizce** başlar; tanıtımın ilk ekranında **Türkçe** seçebilirsiniz. Sonradan **Settings → Language → App language** bölümünden **Türkçe** seçebilirsiniz. Türkçe arayüzde bu alan **Ayarlar → Dil → Uygulama dili** olarak görünür.
@@ -49,6 +53,8 @@ Deskody ilk kurulumda kısa bir tanıtım açar: müzik kaynağını seçer, bir
 Boş liste alanı mevcut müziği devam ettirir. PDF, VS Code, Terminal, Xcode ve Windows Terminal kuralları hazır gelir; kendi listelerinizi eşleştirin. Kural uygulama alanında yerel uygulama adı veya tam uygulama kimliği kullanabilirsiniz.
 
 Otomasyon açıkken **Ayarlar → Otomasyon davranışı → Başka medya çalarken duraklat** seçeneği algılanan arama sesinde de çalışır. Kesinti korumasını kullanmaya devam ederken **Kurallarım** bölümünden kuralları tek tek kapatabilirsiniz. Kesinti bitince Deskody kendi duraklattığı ve hâlâ doğrulayabildiği parçayı sürdürür. Kesinti sırasında müziği açmak için **Bu sefer devam et**, kesintiden sonra da duraklatılmış bırakmak için **Sessiz kal** seçeneğini kullanın.
+
+macOS'ta aynı bölümdeki **Ekran kilitlenince duraklat** seçeneği, ekranı kilitlediğinizde müziği durdurur ve kilidi açınca aynı parçayı sürdürür. Varsayılan olarak kapalıdır ve otomasyonun açık olmasını gerektirir. Ekran kilitliyken medya tuşu veya telefonunuzla başlattığınız müzik durdurulmaz.
 
 macOS'taki `Code` / `com.microsoft.VSCode`, Windows'taki `Code.exe` ve Linux'taki `code`, `Visual Studio Code` koşuluyla eşleşir. **Kural durumu** alanı son çalışma uygulamasını, kimliğini, dosya/sekme bilgisini, kontrol edilen oynatıcıyı ve son kural olayını gösterir. Düzenleyicide **Son algılanan uygulamayı kullan** ile kesin uygulama kimliğini alabilirsiniz. Bu tanılama verileri yalnızca bellekte tutulur.
 

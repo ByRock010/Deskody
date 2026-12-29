@@ -1139,6 +1139,9 @@ h1 {
   margin-top: 6px;
   line-height: 1.6;
 }
+.setting-row p.setting-error {
+  color: #f0c08e;
+}
 .range-field {
   display: block;
   margin: 17px 0 25px;

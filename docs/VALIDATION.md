@@ -1,3 +1,17 @@
+# Start at login and pause on lock — 2026-12-29
+
+- Rust (127), Vitest (56), Playwright (53), Clippy for macOS and the Windows GNU target, the native
+  menu test and a release bundle passed. The bundle links ServiceManagement weakly, as macOS 12 needs.
+- The native code read the lock state (unlocked) and the login item state (off) on macOS 27.
+- The release bundle, still numbered 0.1.22, was installed over the published 0.1.22 on Apple Silicon.
+  Settings, music list and pairing key are unchanged and Chrome reconnected.
+- Not tried yet: switching the login item on in a real installation, an actual login, a real lock and
+  unlock, macOS 12, and whether the login item survives an update of the ad-hoc signed application.
+- The notch suite stopped twice at different checks while the owner was using the Mac and other
+  applications came to the front. The notch code did not change. Linux was left to CI.
+
+---
+
 # Deskody 0.1.22 packages — 2026-12-29
 
 - Only the version changed, to give 0.1.21 a first update from GitHub. The DMG and the update package

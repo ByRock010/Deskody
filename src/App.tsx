@@ -61,6 +61,8 @@ import {
   type UpdateStatus,
 } from "./types";
 import { UpdateBanner } from "./UpdateBanner";
+import { LoginStartRow } from "./LoginStartRow";
+import { Toggle } from "./Toggle";
 
 type Page = "overview" | "rules" | "activity" | "settings";
 const navigation = [
@@ -70,31 +72,6 @@ const navigation = [
   { id: "settings", label: t("Ayarlar"), icon: Settings2 },
 ] as const;
 
-function Toggle({
-  checked,
-  onChange,
-  label,
-  disabled = false,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={t(label)}
-      disabled={disabled}
-      className={`toggle ${checked ? "on" : ""}`}
-      onClick={() => onChange(!checked)}
-    >
-      <span />
-    </button>
-  );
-}
 function IconBox({
   children,
   color = "sage",
@@ -1001,6 +978,7 @@ export default function App() {
                       <RefreshCw size={14} /> {t("Güncellemeleri denetle")}
                     </button>
                   </div>
+                  <LoginStartRow />
                 </section>
               )}
               {(snapshot.permissions.platform === "macOS" || !desktop) && (
@@ -1380,6 +1358,23 @@ export default function App() {
                     }
                   />
                 </div>
+                {(permissions.platform === "macOS" || !desktop) && (
+                  <div className="setting-row">
+                    <div>
+                      <strong>{t("Ekran kilitlenince duraklat")}</strong>
+                      <p>
+                        {t(
+                          "Kilidi açınca müzik kaldığı yerden sürer. Kilitliyken kendin başlattığın müzik durmaz.",
+                        )}
+                      </p>
+                    </div>
+                    <Toggle
+                      label={t("Ekran kilitlenince duraklat")}
+                      checked={draft.pauseOnLock ?? false}
+                      onChange={(pauseOnLock) => change({ pauseOnLock })}
+                    />
+                  </div>
+                )}
                 <label className="range-field">
                   <span>
                     {" "}

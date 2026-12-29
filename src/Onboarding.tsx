@@ -18,6 +18,7 @@ import {
   usePermissions,
 } from "./OnboardingPermissions";
 import { TrackPicker } from "./TrackPicker";
+import { LoginStartRow } from "./LoginStartRow";
 import { api, desktop } from "./bridge";
 import { t, useLanguage } from "./i18n";
 import {
@@ -490,6 +491,7 @@ export function Onboarding({
                   </dd>
                 </div>
               </dl>
+              <LoginStartRow />
             </>
           )}
 

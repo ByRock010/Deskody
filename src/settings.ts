@@ -59,6 +59,7 @@ export function defaultSettings(): Settings {
     settleMs: 2000,
     fadeMs: 600,
     pauseOnOtherAudio: true,
+    pauseOnLock: false,
     browserBridge: false,
     rules,
   };

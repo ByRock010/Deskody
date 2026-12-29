@@ -8,6 +8,7 @@ pub mod engine;
 pub mod i18n;
 pub mod keep;
 pub mod library;
+pub mod login;
 pub mod media;
 pub mod model;
 pub mod platform;
