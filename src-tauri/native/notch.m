@@ -6,6 +6,7 @@
 #import "notch_audio.h"
 #import "notch_search.h"
 #import "notch_rules.h"
+#import "notch_drawer.h"
 
 // An app-owned Space keeps the overlay out of the desktop swipe's sliding
 // surfaces. Resolve the WindowServer SPI at runtime so AppKit remains the fallback.
@@ -67,6 +68,8 @@ static uint64_t dnPinWindow(NSWindow *window) {
     return 0;
 }
 
+// Room below the camera for the player, an error row, the drawer and the shadow.
+static const CGFloat dnCanvasHeight = 440;
 static NSString *dnText(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
 static NSString *dnL(NSDictionary *snapshot, NSString *key) {
     if ([snapshot[@"settings"][@"language"] isEqual:@"tr"]) return key;
@@ -354,6 +357,10 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) DeskodyNotchSearch *searchView;
 @property(strong) DeskodyNotchRules *rulesView;
 @property BOOL showingRules;
+// Below the player: what comes next, or the lyrics. Each button opens and closes its own.
+@property(strong) DeskodyNotchDrawer *drawer;
+@property(strong) NSButton *upcoming;
+@property(strong) NSButton *lyrics;
 // Switches the service has not confirmed yet ({rule ID: on}; flow control has an empty ID),
 // and the one on its way.
 @property(strong) NSMutableDictionary<NSString *, NSNumber *> *toggles;
@@ -460,8 +467,8 @@ static NSString *dnJSON(NSDictionary *value) {
 @implementation DeskodyNotchHost
 - (instancetype)init {
     if (!(self = [super init])) return nil;
-    [self createPanelWithFrame:NSMakeRect(0, 0, 464, 280)];
-    self.root = [[DeskodyNotchView alloc] initWithFrame:NSMakeRect(0, 0, 464, 280)];
+    [self createPanelWithFrame:NSMakeRect(0, 0, 464, dnCanvasHeight)];
+    self.root = [[DeskodyNotchView alloc] initWithFrame:NSMakeRect(0, 0, 464, dnCanvasHeight)];
     self.root.wantsLayer = YES;
     [self.root setAccessibilityLabel:@"Deskody Notch"];
     self.panel.contentView = self.root;
@@ -478,7 +485,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.glow.colors = @[(id)[NSColor colorWithRed:.07 green:.055 blue:.09 alpha:1].CGColor, (id)NSColor.blackColor.CGColor];
     self.glow.startPoint = CGPointMake(0, 1); self.glow.endPoint = CGPointMake(1, 0);
     [clipped.layer addSublayer:self.glow];
-    self.body = [[DeskodyNotchView alloc] initWithFrame:NSMakeRect(12, 0, 440, 260)];
+    self.body = [[DeskodyNotchView alloc] initWithFrame:NSMakeRect(12, 0, 440, dnCanvasHeight-20)];
     self.body.wantsLayer = YES; [clipped addSubview:self.body];
     self.compact = [[DeskodyNotchDecoration alloc] initWithFrame:clipped.bounds];
     self.compact.wantsLayer = YES; [clipped addSubview:self.compact];
@@ -533,6 +540,9 @@ static NSString *dnJSON(NSDictionary *value) {
     self.undo = dnButton(self.body, NSMakeRect(346, 172, 72, 20), @"arrow.uturn.backward", self, @selector(undoPressed:));
     self.undo.imagePosition = NSNoImage; self.undo.font = [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold];
     self.undo.hidden = YES;
+    self.upcoming = [self drawerButton];
+    self.lyrics = [self drawerButton];
+    [self createDrawer];
     self.flow = dnButton(clipped, NSMakeRect(28, 4, 30, 24), @"waveform.circle", self, @selector(flowPressed:));
     self.browse = dnButton(clipped, NSMakeRect(60, 4, 30, 24), @"books.vertical", self, @selector(browsePressed:));
     self.collapse = dnButton(clipped, NSMakeRect(406, 4, 30, 24), @"chevron.up", self, @selector(collapsePressed:));
@@ -594,6 +604,66 @@ static NSString *dnJSON(NSDictionary *value) {
     self.searchView.onClose = ^{ [weakSelf endSearch]; };
     self.searchView.onResize = ^{ [weakSelf updateOpenedHeightAnimated:YES]; };
 }
+- (NSButton *)drawerButton {
+    NSButton *button = dnButton(self.body, NSMakeRect(0, 0, 60, 22), @"text.quote", self, @selector(drawerPressed:));
+    button.imagePosition = NSNoImage;
+    button.layer.cornerRadius = 7;
+    return button;
+}
+- (void)createDrawer {
+    self.drawer = [[DeskodyNotchDrawer alloc] initWithFrame:NSZeroRect];
+    [self.body addSubview:self.drawer];
+    __weak DeskodyNotchHost *weakSelf = self;
+    self.drawer.translate = ^NSString *(NSString *key) { return dnL(weakSelf.snapshot, key); };
+    self.drawer.onRequest = ^(NSUInteger request, NSString *kind) {
+        NSDictionary *player = [weakSelf player];
+        weakSelf.callback(kind.UTF8String, dnJSON(@{@"request":@(request), @"playerId":dnText(player[@"id"]),
+            @"trackId":dnText(player[@"trackId"])}).UTF8String, false);
+    };
+    self.drawer.onResize = ^{ [weakSelf updateOpenedHeightAnimated:YES]; };
+}
+- (void)drawerPressed:(NSButton *)button {
+    NSString *kind = button == self.lyrics ? @"lyrics" : @"upcoming";
+    if ([self.drawer.kind isEqual:kind]) [self.drawer closeAnimated:!self.reducedMotion];
+    else [self.drawer open:kind song:[self drawerSongFor:kind]];
+    [self syncMedia];
+}
+// Read again when this changes. Shuffling changes what comes next, but not the words.
+- (NSString *)drawerSongFor:(NSString *)kind {
+    NSDictionary *player = [self player];
+    NSString *song = [NSString stringWithFormat:@"%@|%@", dnText(player[@"id"]), dnText(player[@"trackId"])];
+    return [kind isEqual:@"lyrics"] ? song : [NSString stringWithFormat:@"%@|%@", song, player[@"shuffle"]];
+}
+- (BOOL)offersDrawer:(NSString *)kind {
+    return [self.snapshot[[kind isEqual:@"lyrics"] ? @"hasLyrics" : @"hasUpcoming"] isEqual:@YES];
+}
+// Places both buttons at the end of the player's last row. Returns where they begin.
+- (CGFloat)syncDrawer {
+    NSString *kind = self.drawer.kind;
+    if (kind && ![self offersDrawer:kind]) [self.drawer closeAnimated:NO];
+    // Not while another page covers it: coming back reads it again.
+    else if (kind && self.expanded && !self.searching && !self.showingRules) [self.drawer open:kind song:[self drawerSongFor:kind]];
+    CGFloat edge = 420;
+    for (NSButton *button in @[self.lyrics, self.upcoming]) {
+        BOOL words = button == self.lyrics, open = [self.drawer.kind isEqual:words ? @"lyrics" : @"upcoming"];
+        button.hidden = ![self offersDrawer:words ? @"lyrics" : @"upcoming"];
+        if (button.hidden) continue;
+        NSString *title = dnL(self.snapshot, words ? @"Sözler" : @"Sıradakiler");
+        NSFont *font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+        button.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName:font,
+            NSForegroundColorAttributeName:[NSColor colorWithWhite:1 alpha:open ? 1 : .6]}];
+        CGFloat width = ceil([title sizeWithAttributes:@{NSFontAttributeName:font}].width) + 18;
+        button.frame = NSMakeRect(edge - width, 141, width, 22);
+        button.enabled = [self controlsReady];
+        button.layer.borderColor = [NSColor colorWithWhite:1 alpha:open ? .35 : .14].CGColor;
+        button.layer.borderWidth = 1;
+        button.toolTip = open ? dnL(self.snapshot, words ? @"Sözleri kapat" : @"Sıradakileri kapat") : title;
+        [button setAccessibilityLabel:title];
+        [button setAccessibilityExpanded:open];
+        edge = NSMinX(button.frame) - 6;
+    }
+    return edge;
+}
 - (void)createRulesIn:(NSView *)parent {
     self.toggles = [NSMutableDictionary new];
     self.rulesView = [[DeskodyNotchRules alloc] initWithFrame:self.body.frame];
@@ -625,6 +695,7 @@ static NSString *dnJSON(NSDictionary *value) {
     // Settles the player's own height first, so that turning the page moves straight to it.
     if (show) [self showNotice:nil]; else [self syncMedia];
     self.showingRules = self.rulesView.active = show;
+    if (!show) [self.drawer reload];
     [self syncRules];
     if (show) [self.rulesView scrollToTop];
     [self turnPage];
@@ -659,6 +730,8 @@ static NSString *dnJSON(NSDictionary *value) {
 - (void)endSearch {
     if (!self.searching) return;
     [self releaseSearch];
+    // Music may have been added to the queue.
+    [self.drawer reload];
     [self turnPage];
 }
 - (void)releaseSearch {
@@ -682,13 +755,20 @@ static NSString *dnJSON(NSDictionary *value) {
     // The height also changes the page; pages of equal height still need to change places.
     if (![self updateOpenedHeightAnimated:YES]) [self setExpanded:self.expanded animated:YES];
 }
-// Without flow control there is no rule to name and nothing to pin: the last row goes away.
-- (CGFloat)playerHeight { return [self.snapshot[@"settings"][@"enabled"] isEqual:@YES] ? 172 : 148; }
+// Without flow control there is no rule to name and nothing to pin. The last row then only
+// stays for the drawer's buttons.
+- (CGFloat)playerHeight {
+    return [self.snapshot[@"settings"][@"enabled"] isEqual:@YES] || [self offersDrawer:@"upcoming"] || [self offersDrawer:@"lyrics"] ? 172 : 148;
+}
 - (BOOL)updateOpenedHeightAnimated:(BOOL)animated {
+    // The body starts three points below the camera, like the other pages.
+    CGFloat drawer = self.drawer.desiredHeight;
+    if (self.drawer.kind) self.drawer.frame = NSMakeRect(0, [self playerHeight] - 3 + (self.errorLabel.stringValue.length ? 38 : 0),
+        self.body.bounds.size.width, drawer);
     CGFloat height = self.notchSize.height + (self.searching ? 3 + self.searchView.desiredHeight
         : self.showingRules ? 3 + self.rulesView.desiredHeight
         // Reserve an error row only when needed; camera-safe header height never changes.
-        : [self playerHeight] + (self.errorLabel.stringValue.length ? 38 : 0));
+        : [self playerHeight] + (self.errorLabel.stringValue.length ? 38 : 0) + drawer);
     if (self.openedRect.size.height == height) return NO;
     NSRect rect = self.openedRect; rect.size.height = height; self.openedRect = rect;
     [CATransaction begin]; [CATransaction setDisableActions:YES];
@@ -769,7 +849,7 @@ static NSString *dnJSON(NSDictionary *value) {
 - (BOOL)layoutOnScreen:(NSScreen *)screen reset:(BOOL)reset {
     NSSize notchSize = dnNotchSize(screen);
     CGFloat width = MIN(464, screen.frame.size.width - 32);
-    NSRect frame = NSMakeRect(NSMidX(screen.frame)-width/2, NSMaxY(screen.frame)-notchSize.height-280, width, notchSize.height+280);
+    NSRect frame = NSMakeRect(NSMidX(screen.frame)-width/2, NSMaxY(screen.frame)-notchSize.height-dnCanvasHeight, width, notchSize.height+dnCanvasHeight);
     BOOL sameGeometry = self.screen && NSEqualSizes(self.notchSize, notchSize)
         && self.screen.safeAreaInsets.top == screen.safeAreaInsets.top
         && self.screen.backingScaleFactor == screen.backingScaleFactor
@@ -779,12 +859,12 @@ static NSString *dnJSON(NSDictionary *value) {
     self.notchSize = notchSize;
     // Compact/expanded content is constrained to desktop-size displays; NSPanel has no webview.
     [self.panel setFrame:frame display:NO];
-    [self.root setFrame:NSMakeRect(0, 0, width, self.notchSize.height+280)];
+    [self.root setFrame:NSMakeRect(0, 0, width, self.notchSize.height+dnCanvasHeight)];
     self.shape.frame = self.root.bounds; self.clip.frame = self.root.bounds;
     CGFloat center = width/2;
     [self updateClosedRect];
     self.openedRect = NSMakeRect(12, 0, width-24, self.notchSize.height+[self playerHeight]);
-    self.body.frame = NSMakeRect(12, self.notchSize.height+3, width-24, 260);
+    self.body.frame = NSMakeRect(12, self.notchSize.height+3, width-24, dnCanvasHeight-20);
     self.searchView.frame = self.rulesView.frame = self.body.frame;
     self.glow.frame = self.openedRect;
     CGFloat miniSize = MIN(22, self.notchSize.height-8);
@@ -964,6 +1044,8 @@ static NSString *dnJSON(NSDictionary *value) {
     [self.closeTimer invalidate]; self.closeTimer = nil;
     if (!expanded) { [self releaseSearch]; self.showingRules = self.rulesView.active = NO; }
     BOOL changed = self.expanded != expanded;
+    // The notch always opens with the player alone. Until then the drawer fades with it.
+    if (changed && expanded) [self.drawer closeAnimated:NO];
     self.expanded = expanded;
     CGRect target = expanded ? self.openedRect : self.closedRect;
     CAShapeLayer *shapePresentation = (CAShapeLayer *)self.shape.presentationLayer;
@@ -1200,7 +1282,7 @@ static NSString *dnJSON(NSDictionary *value) {
         : dnL(self.snapshot, @"Bu uygulamada hep bunu çal");
     [self.keep setAccessibilityLabel:self.keep.toolTip];
     // At the end of the rule's row. Its name takes the rest.
-    CGFloat edge = 420;
+    CGFloat edge = [self syncDrawer];
     for (NSButton *button in @[self.keep, self.resume]) {
         if (button.hidden) continue;
         button.frame = NSMakeRect(edge - 24, 140, 24, 24);
@@ -1636,6 +1718,14 @@ void deskody_notch_search(const char *json) {
         id payload = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
         if (![payload isKindOfClass:NSDictionary.class]) return;
         dispatch_async(dispatch_get_main_queue(), ^{ [notchHost.searchView receive:payload]; });
+    }
+}
+void deskody_notch_drawer(const char *json) {
+    if (!json) return;
+    @autoreleasepool {
+        id payload = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
+        if (![payload isKindOfClass:NSDictionary.class]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ [notchHost.drawer receive:payload]; });
     }
 }
 void deskody_notch_kept(const char *message) {

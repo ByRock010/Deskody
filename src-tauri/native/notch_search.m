@@ -25,6 +25,17 @@ static NSString *dnFolded(NSString *text) {
     return [[text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch locale:nil]
         stringByReplacingOccurrencesOfString:@"ı" withString:@"i"];
 }
+NSImage *dnSquareCover(NSString *artwork) {
+    CGImageRef decoded = dnCoverImage(artwork);
+    if (!decoded) return nil;
+    CGFloat width = CGImageGetWidth(decoded), height = CGImageGetHeight(decoded), side = MIN(width, height);
+    CGImageRef square = CGImageCreateWithImageInRect(decoded, CGRectMake((width - side) / 2, (height - side) / 2, side, side));
+    CGImageRelease(decoded);
+    if (!square) return nil;
+    NSImage *image = [[NSImage alloc] initWithCGImage:square size:NSZeroSize];
+    CGImageRelease(square);
+    return image;
+}
 static NSColor *dnWhite(CGFloat alpha) { return [NSColor colorWithWhite:1 alpha:alpha]; }
 static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NSColor *color) {
     NSTextField *label = [NSTextField labelWithString:@""];
@@ -160,7 +171,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 - (void)setFavorite:(BOOL)favorite { _favorite = favorite; [self updateAccessories]; }
 - (void)setQueueable:(BOOL)queueable { _queueable = queueable; [self updateAccessories]; }
 - (void)setQueued:(BOOL)queued { _queued = queued; [self updateAccessories]; }
-// Extra actions appear on the current row only; a favourite keeps its star.
+// Every row that can be queued says so. The star appears on the current row; a favourite keeps it.
 - (void)updateAccessories {
     if (self.destination) {
         self.mark.hidden = !self.chosen && !self.saved;
@@ -172,8 +183,9 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.star.image = [NSImage imageWithSystemSymbolName:self.favorite ? @"star.fill" : @"star" accessibilityDescription:nil];
     self.queue.image = [NSImage imageWithSystemSymbolName:self.queued ? @"checkmark" : @"text.badge.plus" accessibilityDescription:nil];
     self.star.hidden = !self.chosen && !self.favorite;
-    self.queue.hidden = !self.chosen || !self.queueable;
-    CGFloat right = self.chosen || self.favorite ? 65 : 12;
+    self.queue.hidden = !self.queueable;
+    self.queue.contentTintColor = dnWhite(self.chosen || self.queued ? .75 : .4);
+    CGFloat right = !self.star.hidden ? 65 : self.queueable ? 38 : 12;
     for (NSTextField *label in self.labels) {
         NSRect frame = label.frame;
         frame.size.width = self.bounds.size.width - frame.origin.x - right;
@@ -688,15 +700,8 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     NSUInteger request = self.request;
     __weak DeskodyNotchSearch *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        CGImageRef decoded = dnCoverImage(artwork);
-        if (!decoded) return;
-        // Video thumbnails are wide; show their center instead of black bars.
-        CGFloat width = CGImageGetWidth(decoded), height = CGImageGetHeight(decoded), side = MIN(width, height);
-        CGImageRef square = CGImageCreateWithImageInRect(decoded, CGRectMake((width - side) / 2, (height - side) / 2, side, side));
-        CGImageRelease(decoded);
-        if (!square) return;
-        NSImage *image = [[NSImage alloc] initWithCGImage:square size:NSZeroSize];
-        CGImageRelease(square);
+        NSImage *image = dnSquareCover(artwork);
+        if (!image) return;
         dispatch_async(dispatch_get_main_queue(), ^{
             DeskodyNotchSearch *view = weakSelf;
             if (view.request != request) return;

@@ -191,7 +191,9 @@ async function handleCommand(command, music, musicState) {
       });
       if (!result?.ok)
         throw new Error(result?.error || "Oynatıcı komutu onaylamadı");
-      const asked = ["playlists", "collection"].find((name) => Array.isArray(result[name]));
+      const asked = ["playlists", "collection", "upcoming", "lyrics"].find(
+        (name) => result[name] && typeof result[name] === "object",
+      );
       if (asked) {
         const answer = { [asked]: result[asked] };
         commandResult = answer;

@@ -78,6 +78,20 @@ the extension. The page requests are
 before its automatic suggestions. Bridge 0.1.10 also finds previous and next in the player bar
 that YouTube Music now shows to some visitors.
 
+### Up next and lyrics
+
+| Route | Up next | Lyrics |
+| --- | --- | --- |
+| macOS Spotify app | `spotify_cli queue list`, covers from `lookup`; podcasts are left out | Not available: the CLI has none |
+| Optional Spotify Web API | Not available | Not available |
+| YouTube Music, Bridge 0.1.16 | The page's queue store, then its automatic suggestions while autoplay is on | The page's own client: `next` names the lyrics page, `browse` reads it. Works signed out |
+| Others | Not available | Not available |
+
+`upcoming` and `lyrics` (`trackId`) only read. Their answers travel as `commandResult`, like
+`playlists`. Up next is at most 50 songs, each checked like a search result. Lyrics are bounded
+plain text with their source line, and are never stored. Empty text means that YouTube Music has
+none for the song.
+
 ### Repeat and shuffle
 
 Both are `TransportAction`s that name the wanted state, so a repeated request changes nothing.

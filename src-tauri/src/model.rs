@@ -270,6 +270,8 @@ pub struct Grant {
     pub state: Consent,
 }
 
+/// The YouTube Music tab that the browser extension reports.
+pub const YOUTUBE_MUSIC: &str = "browser:music.youtube.com";
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[serde(default)]
@@ -308,6 +310,16 @@ pub struct Player {
     pub repeat: Option<Repeat>,
     /// Whether the player also reports repeating a single song.
     pub can_repeat_one: bool,
+}
+impl Player {
+    /// Whether the songs after the current one can be read.
+    pub fn has_upcoming(&self) -> bool {
+        self.can_queue && !self.id.starts_with("spotify:web:")
+    }
+    /// Only YouTube Music's own page offers the words of a song.
+    pub fn has_lyrics(&self) -> bool {
+        self.id == YOUTUBE_MUSIC && !self.track_id.is_empty()
+    }
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -514,9 +526,17 @@ pub struct SavedMusic {
     pub cover: Option<String>,
 }
 impl SavedMusic {
-    /// Bounded text, a playable target and a cover from a known host.
+    /// A playlist or album of the library.
     pub fn checked(self) -> Option<Self> {
         use crate::search::Kind;
+        self.checked_as(&[Kind::Playlist, Kind::Album])
+    }
+    /// A song that plays later.
+    pub fn checked_song(self) -> Option<Self> {
+        self.checked_as(&[crate::search::Kind::Track])
+    }
+    /// Bounded text, a playable target and a cover from a known host.
+    fn checked_as(self, kinds: &[crate::search::Kind]) -> Option<Self> {
         let detail = self.detail.chars().filter(|c| !c.is_control());
         let detail = detail.take(200).collect();
         let cover = self.cover.filter(|url| crate::artwork::allowed_url(url));
@@ -528,16 +548,34 @@ impl SavedMusic {
         }
         .checked()
         .ok()?;
-        (matches!(item.kind, Kind::Playlist | Kind::Album) && !item.title.is_empty()).then_some(
-            Self {
-                kind: item.kind,
-                title: item.title,
-                artist: item.artist,
-                detail,
-                url: item.url,
-                cover,
-            },
-        )
+        (kinds.contains(&item.kind) && !item.title.is_empty()).then_some(Self {
+            kind: item.kind,
+            title: item.title,
+            artist: item.artist,
+            detail,
+            url: item.url,
+            cover,
+        })
+    }
+}
+/// Empty text means that the service has none for the song.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Lyrics {
+    pub text: String,
+    /// Who provides them, in the service's own words.
+    #[serde(default)]
+    pub source: String,
+}
+impl Lyrics {
+    pub fn checked(self) -> Self {
+        let text = self.text.chars();
+        let text = text.filter(|c| *c == '\n' || !c.is_control()).take(20_000);
+        let source = self.source.chars().filter(|c| !c.is_control()).take(200);
+        Self {
+            text: text.collect::<String>().trim().to_owned(),
+            source: source.collect::<String>().trim().to_owned(),
+        }
     }
 }
 /// The track the user wanted to save. It may no longer be the current one.
@@ -584,8 +622,26 @@ impl TransportRequest {
 }
 
 #[cfg(test)]
-mod transport_tests {
+mod tests {
     use super::*;
+    #[test]
+    fn only_players_that_can_answer_offer_the_queue_and_lyrics() {
+        let offers = |id: &str, track_id: &str, can_queue: bool| {
+            let player = Player {
+                id: id.into(),
+                track_id: track_id.into(),
+                can_queue,
+                ..Default::default()
+            };
+            (player.has_upcoming(), player.has_lyrics())
+        };
+        assert_eq!(offers(YOUTUBE_MUSIC, "a", true), (true, true));
+        assert_eq!(offers(YOUTUBE_MUSIC, "", false), (false, false));
+        assert_eq!(offers("com.spotify.client", "a", true), (true, false));
+        // The Web API connection has no way to read them.
+        assert_eq!(offers("spotify:web:abc", "a", true), (false, false));
+        assert_eq!(offers("com.apple.Music", "a", false), (false, false));
+    }
     #[test]
     fn repeat_and_shuffle_use_the_names_the_notch_and_the_extension_send() {
         let action = |json: &str| serde_json::from_str::<TransportAction>(json).unwrap();

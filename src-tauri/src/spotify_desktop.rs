@@ -152,6 +152,9 @@ pub fn save(track: &str, playlist: &str) -> Result<()> {
 pub fn collection() -> Result<Vec<SavedMusic>> {
     collection_with(read_library)
 }
+pub fn upcoming() -> Result<Vec<SavedMusic>> {
+    upcoming_with(run_tool)
+}
 /// Whole playlists do not fit the output limit of the other commands.
 fn read_library(args: &[&str]) -> Result<String> {
     process::run_up_to(8 << 20, &cli_path()?, args, Duration::from_secs(6))
@@ -171,7 +174,7 @@ fn confirmed(mut changed: impl FnMut() -> Result<bool>) -> Result<()> {
     Err(err("Spotify değişikliği onaylamadı. Tekrar dene."))
 }
 
-fn upcoming(json: &str) -> Result<Vec<(String, String)>> {
+fn queued(json: &str) -> Result<Vec<(String, String)>> {
     #[derive(Deserialize)]
     struct Queue {
         next_tracks: Vec<Entry>,
@@ -191,15 +194,76 @@ fn upcoming(json: &str) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// The songs after the current one, in Spotify's order.
+fn upcoming_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMusic>> {
+    #[derive(Deserialize)]
+    struct Queue {
+        next_tracks: Vec<Song>,
+    }
+    #[derive(Deserialize)]
+    struct Song {
+        uri: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        artist: String,
+    }
+    let queue: Queue = serde_json::from_str(&run(&["queue", "list", "--format", "json"])?)
+        .map_err(|_| err("Spotify çalma sırası okunamadı."))?;
+    let songs = queue.next_tracks.into_iter().filter_map(|song| {
+        SavedMusic {
+            kind: crate::search::Kind::Track,
+            title: song.name,
+            artist: song.artist,
+            detail: String::new(),
+            url: track_uri(&song.uri).ok()?,
+            cover: None,
+        }
+        .checked_song()
+    });
+    let mut songs: Vec<_> = songs.take(50).collect();
+    if songs.is_empty() {
+        return Ok(songs);
+    }
+    #[derive(Default, Deserialize)]
+    struct Details {
+        entities: Vec<Entity>,
+    }
+    #[derive(Deserialize)]
+    struct Entity {
+        uri: String,
+        #[serde(default)]
+        image_url: Option<String>,
+    }
+    let mut command = vec!["lookup"];
+    command.extend(songs.iter().map(|song| song.url.as_str()));
+    command.extend(["--format", "json"]);
+    // The names are enough; covers are extra.
+    let details: Details = run(&command)
+        .ok()
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
+    let covers: std::collections::HashMap<_, _> = details
+        .entities
+        .into_iter()
+        .filter_map(|e| Some((e.uri, e.image_url?)))
+        .filter(|(_, cover)| crate::artwork::allowed_url(cover))
+        .collect();
+    for song in &mut songs {
+        song.cover = covers.get(&song.url).cloned();
+    }
+    Ok(songs)
+}
+
 fn queue_with(uri: &str, mut run: impl FnMut(&[&str]) -> Result<String>) -> Result<()> {
     let uri = track_uri(uri)?;
     if local_target(&run(&["devices", "list", "--format", "json"])?)?.is_some() {
         return Err(err("Sıraya eklemek için önce bu Mac’te bir şarkı çal."));
     }
     const LIST: [&str; 4] = ["queue", "list", "--format", "json"];
-    let before = upcoming(&run(&LIST)?)?;
+    let before = queued(&run(&LIST)?)?;
     run(&["queue", "add", &uri])?;
-    confirmed(|| Ok(upcoming(&run(&LIST)?)? != before))
+    confirmed(|| Ok(queued(&run(&LIST)?)? != before))
 }
 
 fn liked_with(uri: &str, run: &mut impl FnMut(&[&str]) -> Result<String>) -> Result<bool> {
@@ -521,6 +585,43 @@ mod tests {
             assert!(added);
             assert_eq!(result.is_ok(), accepted);
         }
+    }
+    #[test]
+    fn upcoming_songs_come_with_covers_when_spotify_has_them() {
+        let other = "spotify:track:1301WleyT98MSxVHPZCA6M";
+        let track = |uri: &str, name: &str| serde_json::json!({"uri": uri, "uid": "u", "name": name, "artist": "Band", "provider": "context"});
+        let list = serde_json::json!({"currently_playing": track(URI, "Now"), "next_tracks": [
+            track(URI, "Next"), track(other, "Later"),
+            track("spotify:episode:4LhgwcTWwJQc6DFTkLXVEc", "Podcast"), track("spotify:delimiter", ""),
+        ], "revision": 1})
+        .to_string();
+        let covers = serde_json::json!({"entities": [
+            {"uri": URI, "image_url": "https://i.scdn.co/image/next"},
+            {"uri": other, "image_url": "https://evil.test/x"},
+        ]})
+        .to_string();
+        for details in [Some(covers), None] {
+            let found = upcoming_with(|args| match args[0] {
+                "queue" => {
+                    assert_eq!(args, ["queue", "list", "--format", "json"]);
+                    Ok(list.clone())
+                }
+                "lookup" => {
+                    assert_eq!(args, ["lookup", URI, other, "--format", "json"]);
+                    details.clone().ok_or_else(|| err("offline"))
+                }
+                _ => panic!("only reads: {args:?}"),
+            })
+            .unwrap();
+            let songs: Vec<_> = found
+                .iter()
+                .map(|s| (&*s.title, &*s.artist, &*s.url))
+                .collect();
+            assert_eq!(songs, [("Next", "Band", URI), ("Later", "Band", other)]);
+            assert_eq!(found[0].cover.is_some(), details.is_some());
+            assert_eq!(found[1].cover, None);
+        }
+        assert!(upcoming_with(|_| Ok("{}".into())).is_err());
     }
     #[test]
     fn the_queue_never_changes_on_another_device_or_for_a_list() {

@@ -1,3 +1,17 @@
+# Up next and lyrics in the notch — 2026-12-29
+
+- Rust (132), Vitest (63), Playwright (53), Clippy for macOS and the Windows GNU target and rustfmt
+  passed. The full notch suite passed on macOS 27, as did its new off-screen part for the drawer.
+- The native menu test failed once at "menu actions complete before dismissal" while a compile ran
+  beside it and passed when repeated. Its code did not change.
+- The shapes of YouTube Music's queue and lyrics and of Spotify's queue were read once from the real
+  services, signed out and muted for YouTube Music. Nothing changed on the owner's accounts.
+- The release bundle, still numbered 0.1.22, was installed on Apple Silicon. Settings, music list and
+  pairing key are unchanged and Chrome reconnected. The owner then confirmed that up next and lyrics
+  both open. Linux was left to CI.
+
+---
+
 # Start at login and pause on lock — 2026-12-29
 
 - Rust (127), Vitest (56), Playwright (53), Clippy for macOS and the Windows GNU target, the native

@@ -40,7 +40,7 @@ not create a notch window; their existing quick panel is unchanged.
   morph without overshoot (620 ms open / 520 ms close). Content and decorative wings
   crossfade in sequence, continuing from presentation values when interrupted.
   Expanded content adds 172 points below the camera header, 148 while flow control is off and
-  38 more for an error,
+  the player offers neither its queue nor lyrics, and 38 more for an error,
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
 - The magnifying glass beside the collapse button opens music search. See below.
@@ -101,8 +101,8 @@ Deskody can play.
   in `searchSource`; without one there is no search button.
 - A chosen result plays at once and the player returns. An error stays above the results.
 - Pointing at a row shows a play symbol over its cover; keyboard selection only highlights it.
-- The current row shows a star and, if `Player.canQueue` is set, a queue button. Favourites
-  keep their star. Shift-Return or Option-Return queues the selected row. Search stays open
+- If `Player.canQueue` is set, every row that can be queued shows a queue button. The current
+  row also shows a star. Favourites keep their star. Shift-Return or Option-Return queues the selected row. Search stays open
   and the row shows a check mark. VoiceOver offers both as custom actions.
 - Without a query, Tab switches between **Recently played** and **Favorites**. An empty list
   has no tab. Covers there come from searches of the current run; none are saved.
@@ -129,6 +129,20 @@ snapshot carries the lists of the committed source in `library`.
 rule in effect or the manual choice. A like names the track it was meant for, so a track
 change in between is refused. Support per player is listed in
 [MEDIA-CONTROLS.md](MEDIA-CONTROLS.md).
+
+**Up next and lyrics.** Two buttons end the player's last row. Each opens its own content in a
+drawer below the player, which stays usable, and closes it again; the other button switches. The
+notch always opens with the player alone, so nothing is read until a button is pressed.
+`native/notch_drawer.m` draws it. The host sends `upcoming` or `lyrics` (`request`, `playerId`,
+`trackId`); `desktop.rs` answers through `deskody_notch_drawer`, covers last. An answer with an old
+request number is dropped. The snapshot sets `hasUpcoming` and `hasLyrics`; without them the button
+is hidden and an open drawer closes.
+
+- Up next shows up to 50 songs, four and a half rows at a time. It is a list, not a control: it does
+  not jump, remove or reorder. It is read again when the song or shuffle changes and after the search
+  or another page closes; the earlier list stays until the answer arrives.
+- Lyrics scroll and name their source. Another song clears them at once. They do not follow the song
+  line by line, because the page does not offer the times.
 
 **Save to a playlist.** The search view also shows the playlists: the field filters them by name,
 ignoring case and accents, and nothing is searched online. The host captures the player and track

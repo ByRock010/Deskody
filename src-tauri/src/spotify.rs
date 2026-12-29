@@ -681,6 +681,12 @@ impl Platform for WithSpotify {
     fn collection(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
         self.native.collection(player)
     }
+    fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        self.native.upcoming(player)
+    }
+    fn lyrics(&mut self, player: &str, track_id: &str) -> Result<Lyrics> {
+        self.native.lyrics(player, track_id)
+    }
     fn media_key(&mut self) -> Result<()> {
         self.native.media_key()
     }

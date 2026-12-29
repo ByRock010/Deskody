@@ -119,12 +119,12 @@
     throw new Error("YouTube Music beğeniyi onaylamadı; tekrar deneyin");
   }
   // The page's own client signs its requests; Deskody never reads cookies or tokens.
-  function network() {
+  function client() {
     const manager = document.querySelector("ytmusic-app")?.networkManager;
-    return globalThis.ytcfg?.get?.("LOGGED_IN") === true &&
-      typeof manager?.fetch === "function"
-      ? manager
-      : null;
+    return typeof manager?.fetch === "function" ? manager : null;
+  }
+  function network() {
+    return globalThis.ytcfg?.get?.("LOGGED_IN") === true ? client() : null;
   }
   async function ask(path, body) {
     const manager = network();
@@ -216,6 +216,12 @@
     }
     return rows;
   }
+  const text = (value) => (value?.runs || []).map((run) => run.text).join("").trim();
+  // The one closest to the size of a row's cover.
+  const smallCover = (images) =>
+    (images || [])
+      .filter((image) => typeof image.url === "string" && image.url.length <= 512)
+      .sort((a, b) => Math.abs((a.width || 0) - 96) - Math.abs((b.width || 0) - 96))[0]?.url;
   // A playlist or album. Artists, profiles and podcasts have no playlist to start.
   function savedItem(row) {
     const browse = String(row.navigationEndpoint?.browseEndpoint?.browseId || "");
@@ -225,7 +231,6 @@
       : browse.startsWith("VL")
         ? browse.slice(2)
         : null;
-    const text = (value) => (value?.runs || []).map((run) => run.text).join("").trim();
     const title = text(row.title);
     // Saved episodes are podcasts.
     if (!playlistId(id) || !title || id === "SE") return null;
@@ -233,9 +238,7 @@
     // The mixed page and albums name their kind first.
     if (album || details.length > 2) details.shift();
     const artist = details.length > 1 ? details.shift() : "";
-    const cover = (pick(row.thumbnailRenderer, "thumbnails")[0] || [])
-      .filter((image) => typeof image.url === "string" && image.url.length <= 512)
-      .sort((a, b) => Math.abs((a.width || 0) - 96) - Math.abs((b.width || 0) - 96))[0]?.url;
+    const cover = smallCover(pick(row.thumbnailRenderer, "thumbnails")[0]);
     return {
       kind: album ? "album" : "playlist",
       title: title.slice(0, 120),
@@ -256,6 +259,61 @@
     for (const item of pages.flat().map(savedItem))
       if (item && !found.has(item.url)) found.set(item.url, item);
     return [...found.values()].slice(0, 200);
+  }
+  // What plays after the current song. The page keeps its automatic suggestions apart and
+  // moves each one into the queue when it starts.
+  function upcoming() {
+    const queue = queueStore()?.getState().queue;
+    if (!queue?.items.length)
+      throw new Error("Sıradakileri görmek için YouTube Music’te önce bir şarkı çalın");
+    const song = (item) =>
+      item?.playlistPanelVideoRenderer ||
+      item?.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer;
+    const current = Number.isInteger(queue.selectedItemIndex)
+      ? queue.selectedItemIndex
+      : queue.items.findIndex((item) => song(item)?.selected);
+    return [
+      ...queue.items.slice(current + 1),
+      ...((queue.autoplay !== false && queue.automixItems) || []),
+    ]
+      .map(song)
+      .filter((row) => /^[A-Za-z0-9_-]{11}$/.test(row?.videoId || "") && text(row.title))
+      .slice(0, 50)
+      .map((row) => {
+        const cover = smallCover(row.thumbnail?.thumbnails);
+        return {
+          kind: "track",
+          title: text(row.title).slice(0, 120),
+          artist: text(row.shortBylineText).slice(0, 120),
+          url: `https://music.youtube.com/watch?v=${row.videoId}`,
+          ...(cover ? { cover } : {}),
+        };
+      });
+  }
+  // What the page shows under "Lyrics". It needs no account.
+  async function lyrics(videoId) {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || ""))
+      throw new Error("Bu parçanın sözleri açılamıyor");
+    const unreadable = new Error("YouTube Music sözleri okunamadı; sayfayı yenileyin");
+    const read = async (path, body) => {
+      try {
+        return await client().fetch(path, body);
+      } catch {
+        throw unreadable;
+      }
+    };
+    const none = { text: "", source: "" };
+    const tabs = pick(await read("/next", { videoId }), "tabRenderer");
+    if (!tabs.length) throw unreadable;
+    const id = (tab) => String(tab.endpoint?.browseEndpoint?.browseId || "");
+    const tab = tabs.find((tab) => id(tab).startsWith("MPLYt"));
+    if (!tab || tab.unselectable) return none;
+    const page = await read("/browse", { browseId: id(tab) });
+    const shelf = pick(page, "musicDescriptionShelfRenderer")[0];
+    if (!shelf && !pick(page, "messageRenderer").length) throw unreadable;
+    return shelf
+      ? { text: text(shelf.description).slice(0, 20000), source: text(shelf.footer).slice(0, 200) }
+      : none;
   }
   async function addToQueue(url) {
     const store = queueStore();
@@ -564,6 +622,8 @@
         }),
         save: () => saveTo(songToSave(request.trackId), request.playlist),
         collection: async () => ({ collection: await collection() }),
+        upcoming: async () => ({ upcoming: upcoming() }),
+        lyrics: async () => ({ lyrics: await lyrics(request.trackId) }),
       };
       if (Object.hasOwn(slow, request.action)) {
         slow[request.action]().then(

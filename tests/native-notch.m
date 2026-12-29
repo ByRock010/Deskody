@@ -3,6 +3,7 @@
 #import "../src-tauri/native/notch.m"
 #import "../src-tauri/native/notch_search.m"
 #import "../src-tauri/native/notch_rules.m"
+#import "../src-tauri/native/notch_drawer.m"
 #undef DeskodyNotchAudio
 #import <ApplicationServices/ApplicationServices.h>
 static void check(BOOL ok, NSString *message) {
@@ -746,7 +747,9 @@ static void checkOverlayMembership(NSString *message) {
             check(view.rows.count == 3 && !view.lists[0].hidden && view.lists[1].hidden && !view.clear.hidden && view.kinds[0].hidden,
                 @"an empty search lists the music picked before");
             DeskodyNotchResult *row = (DeskodyNotchResult *)view.rows[0];
-            check(reaches(row.star) && reaches(row.queue) && ((DeskodyNotchResult *)view.rows[1]).star.hidden, @"only the current row shows its actions");
+            DeskodyNotchResult *second = (DeskodyNotchResult *)view.rows[1];
+            check(reaches(row.star) && reaches(row.queue) && second.star.hidden, @"only the current row offers to become a favourite");
+            check(reaches(second.queue) && NSMaxX(second.labels[0].frame) <= NSMinX(second.queue.frame), @"every row can be added to the queue");
             check(NSMaxX(row.labels[0].frame) <= NSMinX(row.star.frame) && NSMaxX(row.star.frame) <= NSMinX(row.queue.frame)
                 && NSMaxX(row.queue.frame) <= NSMaxX(row.bounds), @"row actions overlap neither text nor each other");
             check(row.playShade.hidden, @"a selected row shows no play symbol without the pointer");
@@ -1072,8 +1075,128 @@ static void checkOverlayMembership(NSString *message) {
     }
 }
 @end
+static NSMutableArray<NSDictionary *> *asked;
+static void drawerAction(const char *name, const char *payload, bool enabled) {
+    (void)enabled;
+    NSString *kind = [NSString stringWithUTF8String:name];
+    if (![@[@"upcoming", @"lyrics"] containsObject:kind]) return;
+    NSMutableDictionary *question = [object(payload) mutableCopy];
+    question[@"kind"] = kind;
+    [asked addObject:question];
+}
+static void answerDrawer(NSDictionary *payload) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    deskody_notch_drawer([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.15]];
+}
+static BOOL fitsCanvas(void) {
+    return NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height
+        && NSMaxY([notchHost.drawer convertRect:notchHost.drawer.bounds toView:notchHost.root]) <= NSMaxY(notchHost.openedRect) + .01;
+}
+// Lays the notch out without ever showing it, so that this can run while the Mac is in use.
+static void testDrawer(void) {
+    asked = [NSMutableArray new];
+    fixture = [NSJSONSerialization JSONObjectWithData:[NSJSONSerialization dataWithJSONObject:@{
+        @"settings":@{@"enabled":@YES, @"language":@"en", @"notchEnabled":@NO, @"rules":@[@{@"id":@"study", @"name":@"A rule with quite a long name for one row of the notch"}]},
+        @"status":@{@"activeRule":@"study", @"manualOverride":@YES, @"keep":@{@"kept":@NO, @"music":@{@"title":@"Night Drive"}},
+            @"player":@{@"id":@"browser:music.youtube.com", @"name":@"YouTube Music · Eklenti", @"track":@"Night Drive", @"artist":@"Chromatic City",
+                @"trackId":@"aaaaaaaaaaa", @"duration":@196, @"position":@83, @"playing":@NO, @"liked":@NO, @"canSave":@YES, @"shuffle":@NO, @"repeat":@"off",
+                @"canSeek":@YES, @"canNext":@YES, @"canPrevious":@YES, @"canPlay":@YES, @"canQueue":@YES, @"artwork":coverFixture()}},
+        @"searchSource":@"YouTube Music", @"hasCollection":@YES, @"hasUpcoming":@YES, @"hasLyrics":@YES,
+        @"translations":[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:@"locales/en.json"] options:0 error:nil]
+    } options:0 error:nil] options:NSJSONReadingMutableContainers error:nil];
+    check(deskody_notch_create(drawerAction), @"native notch created");
+    [notchHost applySnapshot:fixture];
+    [notchHost layoutOnScreen:NSScreen.screens.firstObject reset:YES];
+    [notchHost setExpanded:YES animated:NO];
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.2]];
+    DeskodyNotchDrawer *drawer = notchHost.drawer;
+    CGFloat closed = notchHost.notchSize.height + 172;
+    check(!notchHost.panel.visible, @"the drawer is tested without showing the notch");
+    check(notchHost.openedRect.size.height == closed && drawer.hidden && !asked.count, @"the notch opens with the player alone and asks for nothing");
+    check(reaches(notchHost.upcoming) && reaches(notchHost.lyrics) && reaches(notchHost.keep) && reaches(notchHost.resume), @"every button in the rule's row receives clicks");
+    check(NSMaxX(notchHost.contextLabel.frame) <= NSMinX(notchHost.resume.frame) && NSMaxX(notchHost.keep.frame) <= NSMinX(notchHost.upcoming.frame)
+        && NSMaxX(notchHost.upcoming.frame) <= NSMinX(notchHost.lyrics.frame) && NSMaxX(notchHost.lyrics.frame) <= 420, @"the row's controls do not overlap");
+    capture(@"/tmp/deskody-notch-drawer-closed.png");
+
+    fixture[@"settings"][@"enabled"] = @NO;
+    [notchHost applySnapshot:fixture];
+    check(notchHost.openedRect.size.height == closed && reaches(notchHost.upcoming) && notchHost.contextLabel.hidden, @"both stay available while flow control is off");
+    fixture[@"hasUpcoming"] = fixture[@"hasLyrics"] = @NO;
+    [notchHost applySnapshot:fixture];
+    check(notchHost.openedRect.size.height == closed - 24 && notchHost.upcoming.hidden && notchHost.lyrics.hidden, @"a player that offers neither keeps the smaller notch");
+    fixture[@"hasUpcoming"] = fixture[@"hasLyrics"] = fixture[@"settings"][@"enabled"] = @YES;
+    [notchHost applySnapshot:fixture];
+
+    [notchHost.upcoming performClick:nil];
+    check(asked.count == 1 && [asked[0][@"kind"] isEqual:@"upcoming"] && [asked[0][@"playerId"] isEqual:@"browser:music.youtube.com"], @"the queue is read when its button is pressed");
+    check(!drawer.hidden && [drawer.message isEqual:@"Loading…"] && notchHost.openedRect.size.height > closed && fitsCanvas(), @"the notch grows below the player at once");
+    check(notchHost.play.enabled && notchHost.body.layer.opacity == 1, @"the player stays in place and usable");
+    NSMutableArray *songs = [NSMutableArray new];
+    for (NSUInteger i = 1; i <= 12; i++) [songs addObject:@{@"kind":@"track", @"title":[NSString stringWithFormat:i == 2 ? @"A song title that is far too long to fit into one row of the notch %lu" : @"Rainy Window %lu", (unsigned long)i],
+        @"artist":@"Low Tide", @"detail":@"", @"url":[NSString stringWithFormat:@"https://music.youtube.com/watch?v=next%lu", (unsigned long)i]}];
+    answerDrawer(@{@"request":@([asked[0][@"request"] unsignedIntegerValue] + 7), @"error":@"another answer"});
+    check([drawer.message isEqual:@"Loading…"], @"an answer to another question is dropped");
+    answerDrawer(@{@"request":asked[0][@"request"], @"upcoming":songs});
+    check(drawer.rows.count == 12 && !drawer.message.length && drawer.desiredHeight < 200 && fitsCanvas(), @"upcoming songs show four and a half rows");
+    check([drawer.rows[0].accessibilityLabel isEqual:@"Rainy Window 1, Low Tide"], @"a song is read out with its artist");
+    answerDrawer(@{@"request":asked[0][@"request"], @"urls":@[songs[0][@"url"], songs[2][@"url"]], @"artwork":coverFixture()});
+    capture(@"/tmp/deskody-notch-upcoming.png");
+    [notchHost applySnapshot:fixture];
+    check(asked.count == 1, @"a new sample of the same song asks nothing");
+    fixture[@"status"][@"error"] = @"Test: something failed";
+    [notchHost applySnapshot:fixture];
+    check(fitsCanvas() && NSMinY(drawer.frame) >= NSMaxY(notchHost.errorLabel.frame), @"an error moves the drawer down and still fits");
+    [fixture[@"status"] removeObjectForKey:@"error"];
+    fixture[@"status"][@"player"][@"trackId"] = @"bbbbbbbbbbb";
+    [notchHost applySnapshot:fixture];
+    check(asked.count == 2 && drawer.rows.count == 12, @"the next song reads the queue again and keeps the list meanwhile");
+    answerDrawer(@{@"request":asked[1][@"request"], @"upcoming":@[]});
+    check(!drawer.rows.count && [drawer.message isEqual:@"Nothing else is in the queue."], @"an empty queue says so");
+
+    [notchHost.lyrics performClick:nil];
+    check(asked.count == 3 && [asked[2][@"kind"] isEqual:@"lyrics"] && [asked[2][@"trackId"] isEqual:@"bbbbbbbbbbb"], @"lyrics are asked for the song on screen");
+    answerDrawer(@{@"request":asked[1][@"request"], @"upcoming":songs});
+    check(!drawer.rows.count, @"a late queue does not replace the lyrics");
+    NSMutableArray *lines = [NSMutableArray new];
+    for (NSUInteger i = 1; i <= 40; i++) [lines addObject:i % 5 ? [NSString stringWithFormat:@"Example line %lu of a song that does not exist", (unsigned long)i] : @""];
+    answerDrawer(@{@"request":asked[2][@"request"], @"lyrics":@{@"text":[lines componentsJoinedByString:@"\n"], @"source":@"Source: Example"}});
+    check([drawer.words.stringValue hasPrefix:@"Example line 1 "] && !drawer.message.length && fitsCanvas(), @"lyrics fill the drawer");
+    check(NSHeight(drawer.words.frame) > 40 * 14, @"every line of the lyrics can be reached by scrolling");
+    capture(@"/tmp/deskody-notch-lyrics.png");
+    fixture[@"status"][@"player"][@"trackId"] = @"ccccccccccc";
+    [notchHost applySnapshot:fixture];
+    check(asked.count == 4 && !drawer.words.stringValue.length && [drawer.message isEqual:@"Loading…"], @"another song never shows the words of the last one");
+    answerDrawer(@{@"request":asked[3][@"request"], @"lyrics":@{@"text":@"", @"source":@""}});
+    check([drawer.message isEqual:@"YouTube Music has no lyrics for this song."], @"a song without lyrics says so");
+    [notchHost.lyrics performClick:nil];
+    check(!drawer.kind && notchHost.openedRect.size.height == closed, @"the same button closes the drawer");
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.5]];
+    check(drawer.hidden && !drawer.message.length, @"a closed drawer keeps nothing");
+    [notchHost.lyrics performClick:nil];
+    answerDrawer(@{@"request":asked.lastObject[@"request"], @"error":@"Reload Deskody Bridge in your browser and refresh the page"});
+    check([drawer.message hasPrefix:@"Reload"] && fitsCanvas(), @"a failure is explained in the drawer");
+    capture(@"/tmp/deskody-notch-drawer-error.png");
+    fixture[@"hasLyrics"] = @NO;
+    [notchHost applySnapshot:fixture];
+    check(drawer.hidden && notchHost.openedRect.size.height == closed, @"a player without lyrics closes them");
+
+    [notchHost.upcoming performClick:nil];
+    NSUInteger before = asked.count;
+    [notchHost flowPressed:nil];
+    check(notchHost.showingRules && notchHost.body.layer.opacity == 0, @"another page covers the player and its drawer");
+    [notchHost flowPressed:nil];
+    check(asked.count == before + 1 && !drawer.hidden && notchHost.openedRect.size.height > closed, @"coming back reads the queue again");
+    [notchHost setExpanded:NO animated:NO];
+    fixture[@"status"][@"player"][@"trackId"] = @"ddddddddddd";
+    [notchHost applySnapshot:fixture];
+    [notchHost setExpanded:YES animated:NO];
+    check(asked.count == before + 1 && drawer.hidden && notchHost.openedRect.size.height == closed, @"the notch opens with the player alone again");
+    deskody_notch_destroy();
+}
 int main(int argc, const char **argv) { @autoreleasepool {
     [NSApplication sharedApplication]; [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    if (argc > 1 && !strcmp(argv[1], "--drawer")) { testDrawer(); return 0; }
     NotchTest *test = [NotchTest new]; if (argc>1) test.expected = atoi(argv[1]); NSApp.delegate = test;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 36*NSEC_PER_SEC),dispatch_get_main_queue(),^{ check(NO,@"notch test timed out"); });
     [NSApp run]; return 0;

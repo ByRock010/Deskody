@@ -19,7 +19,7 @@ use std::{
 use subtle::ConstantTimeEq;
 
 pub const PORT: u16 = 43827;
-const YOUTUBE_MUSIC: &str = "browser:music.youtube.com";
+use crate::model::YOUTUBE_MUSIC;
 const TTL: Duration = Duration::from_secs(8);
 const RELOAD: &str = "Deskody Bridge’i tarayıcıda yeniden yükleyip sayfayı yenileyin";
 
@@ -54,6 +54,10 @@ pub struct CommandResult {
     pub playlists: Vec<Playlist>,
     #[serde(default)]
     pub collection: Vec<SavedMusic>,
+    #[serde(default)]
+    pub upcoming: Vec<SavedMusic>,
+    #[serde(default)]
+    pub lyrics: Option<Lyrics>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -87,7 +91,7 @@ impl BrowserCommand {
         self.url.is_some()
             || matches!(
                 self.action.as_str(),
-                "transition" | "playlists" | "save" | "collection"
+                "transition" | "playlists" | "save" | "collection" | "lyrics"
             )
     }
 }
@@ -276,6 +280,7 @@ async fn context(
         || context.command_result.as_ref().is_some_and(|result| {
             result.playlists.len() > 200
                 || result.collection.len() > 200
+                || result.upcoming.len() > 200
                 || result
                     .playlists
                     .iter()
@@ -549,6 +554,24 @@ impl WithBrowser {
         })
     }
 }
+impl WithBrowser {
+    /// Asks the page for something that an older extension may not know.
+    fn ask(&self, action: &str, track_id: Option<&str>) -> Result<CommandResult> {
+        let command = BrowserCommand {
+            id: uuid::Uuid::new_v4().to_string(),
+            action: action.into(),
+            track_id: track_id.map(str::to_owned),
+            ..Default::default()
+        };
+        exchange(&self.bridge, command, &self.cancel)
+            .map_err(|error| match error.to_string().as_str() {
+                "Geçersiz medya komutu" => err(RELOAD),
+                _ => error,
+            })?
+            .command_result
+            .ok_or_else(|| err(RELOAD))
+    }
+}
 impl crate::platform::Platform for WithBrowser {
     fn context(&mut self, settings: &Settings) -> Result<Context> {
         let native = self.native.context(settings);
@@ -786,24 +809,27 @@ impl crate::platform::Platform for WithBrowser {
         if player != YOUTUBE_MUSIC {
             return self.native.collection(player);
         }
-        let command = BrowserCommand {
-            id: uuid::Uuid::new_v4().to_string(),
-            action: "collection".into(),
-            ..Default::default()
-        };
-        let result = exchange(&self.bridge, command, &self.cancel)
-            // An extension before 0.1.13 does not know the command.
-            .map_err(|error| match error.to_string().as_str() {
-                "Geçersiz medya komutu" => err(RELOAD),
-                _ => error,
-            })?
-            .command_result
-            .ok_or_else(|| err(RELOAD))?;
-        Ok(result
-            .collection
+        let answer = self.ask("collection", None)?.collection;
+        Ok(answer.into_iter().filter_map(SavedMusic::checked).collect())
+    }
+    fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.upcoming(player);
+        }
+        let songs = self.ask("upcoming", None)?.upcoming;
+        Ok(songs
             .into_iter()
-            .filter_map(SavedMusic::checked)
+            .filter_map(SavedMusic::checked_song)
             .collect())
+    }
+    fn lyrics(&mut self, player: &str, track_id: &str) -> Result<Lyrics> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.lyrics(player, track_id);
+        }
+        self.ask("lyrics", Some(track_id))?
+            .lyrics
+            .map(Lyrics::checked)
+            .ok_or_else(|| err(RELOAD))
     }
     fn media_key(&mut self) -> Result<()> {
         self.native.media_key()
@@ -814,8 +840,13 @@ impl crate::platform::Platform for WithBrowser {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_library_needs_a_current_extension_and_keeps_only_playable_music() {
+    /// Asks a YouTube Music tab whose extension answers `action` with `result`.
+    fn answered<T>(
+        action: &'static str,
+        error: Option<&str>,
+        result: Option<serde_json::Value>,
+        ask: impl FnOnce(&mut dyn crate::platform::Platform) -> T,
+    ) -> T {
         use crate::platform::Platform;
         struct Native;
         impl Platform for Native {
@@ -844,43 +875,107 @@ mod tests {
                 unreachable!()
             }
         }
-        let read = |error: Option<&str>, result: Option<serde_json::Value>| {
-            let bridge = Arc::new(Mutex::new(Bridge {
-                enabled: true,
-                ..Bridge::default()
-            }));
-            // Nothing has been played in the tab yet.
-            let idle = BrowserContext {
-                music_present: true,
-                music_can_open: true,
-                ..BrowserContext::default()
-            };
-            bridge.lock().unwrap().accept(idle.clone());
-            let page = bridge.clone();
-            let (error, result) = (error.map(str::to_owned), result);
-            let answer = std::thread::spawn(move || loop {
-                let command = page.lock().unwrap().pending_command();
-                if let Some(command) = command {
-                    assert_eq!(command.action, "collection");
-                    page.lock().unwrap().accept(BrowserContext {
-                        acknowledged: Some(command.id),
-                        command_error: error,
-                        command_result: result.map(|v| serde_json::from_value(v).unwrap()),
-                        ..idle
-                    });
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            });
-            let mut platform = WithBrowser {
-                native: Box::new(Native),
-                bridge,
-                cancel: Arc::default(),
-            };
-            let found = platform.collection(YOUTUBE_MUSIC);
-            answer.join().unwrap();
-            found
+        let bridge = Arc::new(Mutex::new(Bridge {
+            enabled: true,
+            ..Bridge::default()
+        }));
+        // The library can be read before anything has been played in the tab.
+        let idle = BrowserContext {
+            music_present: true,
+            music_can_open: true,
+            music_playing: (action != "collection").then_some(false),
+            ..BrowserContext::default()
         };
+        bridge.lock().unwrap().accept(idle.clone());
+        let page = bridge.clone();
+        let error = error.map(str::to_owned);
+        let answer = std::thread::spawn(move || loop {
+            let command = page.lock().unwrap().pending_command();
+            if let Some(command) = command {
+                assert_eq!(command.action, action);
+                page.lock().unwrap().accept(BrowserContext {
+                    acknowledged: Some(command.id),
+                    command_error: error,
+                    command_result: result.map(|v| serde_json::from_value(v).unwrap()),
+                    ..idle
+                });
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        });
+        let mut platform = WithBrowser {
+            native: Box::new(Native),
+            bridge,
+            cancel: Arc::default(),
+        };
+        let found = ask(&mut platform);
+        answer.join().unwrap();
+        found
+    }
+    /// How each of them reports an extension that is too old, or a page that failed.
+    const FAILURES: [(Option<&str>, &str); 3] = [
+        (None, RELOAD),
+        (Some("Geçersiz medya komutu"), RELOAD),
+        (Some("offline"), "offline"),
+    ];
+
+    #[test]
+    fn the_queue_keeps_only_songs_that_can_be_played() {
+        let read =
+            |error, result| answered("upcoming", error, result, |p| p.upcoming(YOUTUBE_MUSIC));
+        let song = |kind: &str, title: &str, url: &str| {
+            serde_json::json!({"kind": kind, "title": title, "artist": "Band", "url": url,
+                "cover": "https://i.ytimg.com/vi/aaaaaaaaaaa/hq720.jpg"})
+        };
+        let next = "https://music.youtube.com/watch?v=aaaaaaaaaaa";
+        let found = read(
+            None,
+            Some(serde_json::json!({"upcoming": [
+                song("track", "Next", next),
+                song("track", "", next),
+                song("track", "Elsewhere", "https://evil.test/watch?v=aaaaaaaaaaa"),
+                song("playlist", "List", "https://music.youtube.com/playlist?list=PLroad"),
+            ]})),
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].title.as_str(), found[0].url.as_str()),
+            ("Next", next)
+        );
+        assert!(found[0].cover.is_some());
+        for (error, expected) in FAILURES {
+            assert_eq!(read(error, None).unwrap_err().to_string(), expected);
+        }
+    }
+    #[test]
+    fn lyrics_are_bounded_text() {
+        let read = |error, result| {
+            answered("lyrics", error, result, |p| {
+                p.lyrics(YOUTUBE_MUSIC, "aaaaaaaaaaa")
+            })
+        };
+        let answer = |text: &str| {
+            let lyrics = serde_json::json!({"text": text, "source": "Source: Example\n"});
+            Some(serde_json::json!({ "lyrics": lyrics }))
+        };
+        let found = read(None, answer("First\r\nSecond\u{0}\n\nThird")).unwrap();
+        assert_eq!(found.text, "First\nSecond\n\nThird");
+        assert_eq!(found.source, "Source: Example");
+        let long = read(None, answer(&"a".repeat(30_000))).unwrap();
+        assert_eq!(long.text.len(), 20_000);
+        assert_eq!(read(None, answer("")).unwrap().text, "");
+        // An answer to something else is no answer.
+        let other = Some(serde_json::json!({"playlists": []}));
+        assert_eq!(read(None, other).unwrap_err().to_string(), RELOAD);
+        for (error, expected) in FAILURES {
+            assert_eq!(read(error, None).unwrap_err().to_string(), expected);
+        }
+    }
+    #[test]
+    fn the_library_needs_a_current_extension_and_keeps_only_playable_music() {
+        let read =
+            |error, result| answered("collection", error, result, |p| p.collection(YOUTUBE_MUSIC));
         let item = |kind: &str, url: &str| {
             serde_json::json!({"kind": kind, "title": "Road Trip", "artist": "Alex",
                 "detail": "58 tracks", "url": url, "cover": "https://evil.test/x"})
@@ -897,11 +992,7 @@ mod tests {
         .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].url.as_str(), &found[0].cover), (list, &None));
-        for (error, expected) in [
-            (None, RELOAD),
-            (Some("Geçersiz medya komutu"), RELOAD),
-            (Some("offline"), "offline"),
-        ] {
+        for (error, expected) in FAILURES {
             assert_eq!(read(error, None).unwrap_err().to_string(), expected);
         }
     }

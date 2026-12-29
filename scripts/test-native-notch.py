@@ -1,10 +1,12 @@
 """Real AppKit notch integration with fixtures, including an external fullscreen Space.
 Requires a logged-in macOS desktop. Temporarily moves/restores the mouse pointer and feeds hover coordinates;
 uses its own windows and fixture metadata, never user settings or real playback.
+Pass --drawer for the checks that need neither the pointer nor the screen.
 """
 from pathlib import Path
 import os
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -18,6 +20,10 @@ for source, output in [('native-notch.m', binary), ('native-menu.m', host_binary
                     '-framework', 'ImageIO', '-framework', 'ApplicationServices',
                     str(root / 'tests' / source), '-o', str(output)],
                    env={**os.environ, 'DEVELOPER_DIR': '/Library/Developer/CommandLineTools'}, check=True, cwd=root)
+# Shows nothing and moves no pointer, so it also works while the Mac is in use.
+subprocess.run([str(binary), '--drawer'], check=True, timeout=30, cwd=root)
+if '--drawer' in sys.argv:
+    sys.exit()
 subprocess.run([str(binary)], check=True, timeout=40, cwd=root)
 with tempfile.TemporaryDirectory(prefix='deskody-notch-') as directory:
     marker = Path(directory) / 'host'

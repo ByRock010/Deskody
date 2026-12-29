@@ -131,6 +131,9 @@ These actions appear when your player supports them:
 - **Add to queue** on a result, or Shift+Return, plays it after the current music without
   interrupting. Spotify accepts single songs only. In YouTube Music, albums and playlists
   work too and are added at the end of the songs you queued.
+- **Up next** (at the bottom right) extends the notch with the songs that follow. Press it again to
+  close it. It works with the Spotify app and with YouTube Music.
+- **Lyrics** beside it shows the words of the current song in YouTube Music, when it has them.
 - **Heart** likes the current song, or removes the like. It works with the Spotify app and
   with YouTube Music when you are signed in.
 - **Plus** beside the heart saves the current song to one of your own playlists. Pick it from
@@ -141,13 +144,13 @@ These actions appear when your player supports them:
   off to the whole list, then to one song. The Spotify app does not tell Deskody when it repeats
   one song, so there the button only turns list repeat on and off. In YouTube Music, shuffle works
   like its own button and may move on to another song.
-- **Pin** (at the bottom right) always plays the current music in the application you are
+- **Pin** (in the bottom row) always plays the current music in the application you are
   using. Deskody updates that application's play rule or creates one. **Undo** is offered for
   a few seconds. If a pause rule or a more specific rule applies, nothing changes and Deskody names the rule.
   The pin is shown only while flow control is on.
 
 YouTube Music needs Deskody Bridge 0.1.10 for the queue and the heart, 0.1.11 for saving to
-a playlist, 0.1.13 for the library and 0.1.14 for repeat and shuffle.
+a playlist, 0.1.13 for the library, 0.1.14 for repeat and shuffle and 0.1.16 for up next and lyrics.
 With the Spotify Web API you can use the queue, repeat and shuffle but not like or save songs
 or open the library. Other players support none of them.
 

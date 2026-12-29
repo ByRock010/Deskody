@@ -93,6 +93,8 @@ enum Command {
     Playlists(String, String, oneshot::Sender<Result<Vec<Playlist>>>),
     SaveTo(SaveRequest, oneshot::Sender<Result<()>>),
     Collection(oneshot::Sender<Result<Vec<SavedMusic>>>),
+    Upcoming(String, oneshot::Sender<Result<Vec<SavedMusic>>>),
+    Lyrics(String, String, oneshot::Sender<Result<Lyrics>>),
     Keep(oneshot::Sender<Result<Kept>>),
     UndoKeep(oneshot::Sender<Result<()>>),
     Refresh,
@@ -267,6 +269,22 @@ impl Service {
         let (tx, rx) = oneshot::channel();
         self.tx
             .try_send(Command::Collection(tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// The songs that follow on the player the user is looking at.
+    pub async fn upcoming(&self, player: String) -> Result<Vec<SavedMusic>> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Upcoming(player, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// The words of the song on screen, even when the next one has just started.
+    pub async fn lyrics(&self, player: String, track: String) -> Result<Lyrics> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Lyrics(player, track, tx))
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
@@ -874,6 +892,16 @@ fn worker(
                     .and_then(|player| adapter.collection(&player.id));
                 let _ = reply.send(result);
             }
+            Ok(Command::Upcoming(player, reply)) => {
+                let result = require_selected(adapter.as_mut(), &settings, &player)
+                    .and_then(|()| adapter.upcoming(&player));
+                let _ = reply.send(result);
+            }
+            Ok(Command::Lyrics(player, track, reply)) => {
+                let result = require_selected(adapter.as_mut(), &settings, &player)
+                    .and_then(|()| adapter.lyrics(&player, &track));
+                let _ = reply.send(result);
+            }
             Ok(Command::Keep(reply)) => {
                 let result: Result<Kept> = (|| {
                     if !settings.enabled {
@@ -1338,6 +1366,15 @@ mod tests {
                 url: LIST.into(),
                 cover: None,
             }])
+        }
+        fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+            self.collection(player)
+        }
+        fn lyrics(&mut self, _: &str, track: &str) -> Result<Lyrics> {
+            Ok(Lyrics {
+                text: track.into(),
+                source: String::new(),
+            })
         }
         fn save(&mut self, _: &str, track: &str, playlist: &str) -> Result<()> {
             let call = format!("save:{track}:{playlist}");
@@ -1838,6 +1875,22 @@ mod tests {
         assert!(harness.input.lock().unwrap().calls.is_empty());
         harness.input.lock().unwrap().player = None;
         assert!(harness.service.collection().await.is_err());
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn the_queue_and_lyrics_are_read_from_the_player_on_screen_only() {
+        let harness = keep_harness(true);
+        let service = &harness.service;
+        let player = "com.spotify.client".to_string();
+        let songs = service.upcoming(player.clone()).await.unwrap();
+        assert_eq!(songs[0].title, player);
+        // The song on screen, even when the next one has started meanwhile.
+        let lyrics = service.lyrics(player, "shown".into()).await.unwrap();
+        assert_eq!(lyrics.text, "shown");
+        assert!(service.upcoming("other".into()).await.is_err());
+        assert!(service.lyrics("other".into(), SONG.into()).await.is_err());
+        assert!(harness.input.lock().unwrap().calls.is_empty());
         harness.service.stop().await;
     }
 

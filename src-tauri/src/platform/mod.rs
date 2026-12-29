@@ -57,6 +57,13 @@ pub trait Platform: Send {
     fn collection(&mut self, _player: &str) -> Result<Vec<SavedMusic>> {
         Err(err("Bu oynatıcıda kitaplık desteklenmiyor"))
     }
+    /// The songs after the current one. Changes nothing.
+    fn upcoming(&mut self, _player: &str) -> Result<Vec<SavedMusic>> {
+        Err(err("Bu oynatıcının sırası okunamıyor"))
+    }
+    fn lyrics(&mut self, _player: &str, _track_id: &str) -> Result<Lyrics> {
+        Err(err("Bu oynatıcıda şarkı sözleri desteklenmiyor"))
+    }
 }
 
 pub fn create() -> Box<dyn Platform> {

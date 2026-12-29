@@ -204,6 +204,9 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
 - **Sıraya ekle** (sonuç satırında veya Shift+Enter) müziği, çalanı kesmeden sonrasına ekler.
   Spotify’da yalnızca tek şarkılar eklenebilir. YouTube Music’te albüm ve listeler de
   eklenir; sıraya aldığınız şarkıların sonuna yerleşir.
+- **Sıradakiler** (sağ altta) çentiği aşağı uzatıp sonra çalacak şarkıları gösterir. Kapatmak için
+  yeniden basın. Spotify uygulamasında ve YouTube Music’te çalışır.
+- **Sözler** (onun yanında) YouTube Music’te çalan şarkının sözlerini, varsa gösterir.
 - **Kalp** çalan şarkıyı beğenir veya beğeniyi geri alır. Spotify uygulamasında ve oturum
   açılmış YouTube Music’te çalışır.
 - **Artı** (kalbin yanında) çalan şarkıyı kendi listelerinizden birine kaydeder. Listeyi seçin
@@ -215,7 +218,7 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
   kapalı, liste ve tek şarkı arasında geçer. Spotify uygulaması tek şarkıyı tekrarladığını
   bildirmediği için orada düğme yalnızca liste tekrarını açıp kapatır. YouTube Music’te
   karıştırma, sayfanın kendi düğmesi gibi çalışır ve başka bir şarkıya geçebilir.
-- **Raptiye** (sağ altta) çalan müziği, kullandığınız uygulamada hep çalınacak müzik yapar. Deskody o
+- **Raptiye** (alt satırda) çalan müziği, kullandığınız uygulamada hep çalınacak müzik yapar. Deskody o
   uygulamanın çalma kuralını günceller, yoksa yeni kural oluşturur. Birkaç saniye boyunca
   **Geri al** görünür. Bir duraklatma kuralı veya daha özel bir kural geçerliyse hiçbir şey
   değişmez ve Deskody o kuralın adını gösterir. Raptiye yalnızca
@@ -229,7 +232,7 @@ ve oturum açtığınız YouTube Music’le çalışır. Sanatçılar, podcast�
 Şarkılar listesi gösterilmez.
 
 YouTube Music’te sıra ve kalp için Deskody Bridge 0.1.10, listeye kaydetmek için 0.1.11, kitaplık
-için 0.1.13, tekrar ve karıştırma için 0.1.14 gerekir. Spotify Web API ile sıra, tekrar ve
+için 0.1.13, tekrar ve karıştırma için 0.1.14, sıradakiler ve sözler için 0.1.16 gerekir. Spotify Web API ile sıra, tekrar ve
 karıştırma çalışır ama beğenemez, listeye kaydedemez ve kitaplığı açamazsınız. Diğer oynatıcılar bunların hiçbirini desteklemez.
 
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.

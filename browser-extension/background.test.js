@@ -112,6 +112,29 @@ it("asks for a new proof before every report", async () => {
   expect(nonces.every((nonce) => /^[a-f0-9]{64}$/.test(nonce))).toBe(true);
 });
 
+it.each([
+  ["playlists", []],
+  ["upcoming", [{ title: "Next" }]],
+  ["lyrics", { text: "Words", source: "" }],
+])("hands over the answer to %s with its acknowledgement", async (action, value) => {
+  const bodies = [];
+  const { context } = run({
+    sendMessage: async (_id, message) =>
+      message.type === "command" ? { ok: true, [action]: value } : {},
+    answer: (path, options) => {
+      if (path === "/hello")
+        return reply(200, proof(options.headers["x-deskody-nonce"]));
+      bodies.push(JSON.parse(options.body));
+      return reply(200);
+    },
+  });
+  await vi.waitFor(() => expect(typeof context.report).toBe("function"));
+  await context.report();
+  await context.handleCommand({ id: "asked", action }, tab, {});
+  await vi.waitFor(() => expect(bodies.at(-1).acknowledged).toBe("asked"));
+  expect(bodies.at(-1).commandResult).toEqual({ [action]: value });
+});
+
 it.each(["seek", "next"])(
   "never attaches a %s acknowledgement to a state read started before it",
   async (action) => {

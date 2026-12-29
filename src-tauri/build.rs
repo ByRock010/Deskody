@@ -7,6 +7,7 @@ fn main() {
             .file("native/notch_audio.m")
             .file("native/notch_search.m")
             .file("native/notch_rules.m")
+            .file("native/notch_drawer.m")
             .file("native/spotify.m")
             .flag("-fobjc-arc")
             .flag("-mmacosx-version-min=12.0")
@@ -33,6 +34,8 @@ fn main() {
         println!("cargo:rerun-if-changed=native/notch_search.h");
         println!("cargo:rerun-if-changed=native/notch_rules.m");
         println!("cargo:rerun-if-changed=native/notch_rules.h");
+        println!("cargo:rerun-if-changed=native/notch_drawer.m");
+        println!("cargo:rerun-if-changed=native/notch_drawer.h");
         println!("cargo:rerun-if-changed=native/rules.h");
         println!("cargo:rerun-if-changed=native/spotify.m");
     }

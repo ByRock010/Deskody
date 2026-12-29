@@ -364,6 +364,12 @@ impl Platform for MacOs {
         }
         spotify_desktop::collection()
     }
+    fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        if player != SPOTIFY {
+            return Err(err("Bu oynatıcının sırası okunamıyor"));
+        }
+        spotify_desktop::upcoming()
+    }
     fn media_key(&mut self) -> Result<()> {
         if !unsafe { mo_accessibility() } {
             return Err(err("Medya tuşu için Erişilebilirlik izni gerekli. Sistem izinleri bölümünde İzin ver’e basın."));

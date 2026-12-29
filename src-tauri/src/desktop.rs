@@ -61,6 +61,7 @@ mod mac_menu {
         fn deskody_notch_result(error: *const c_char);
         fn deskody_notch_search(json: *const c_char);
         fn deskody_notch_kept(message: *const c_char);
+        fn deskody_notch_drawer(json: *const c_char);
         pub fn mo_observe_activation(changed: unsafe extern "C" fn());
     }
     pub unsafe extern "C" fn application_activated() {
@@ -84,6 +85,9 @@ mod mac_menu {
             && !(snapshot.settings.provider == crate::model::Provider::Spotify
                 && snapshot.settings.spotify_web))
             .into();
+        let player = snapshot.status.player.as_ref();
+        payload["hasUpcoming"] = player.is_some_and(|p| p.has_upcoming()).into();
+        payload["hasLyrics"] = player.is_some_and(|p| p.has_lyrics()).into();
         if let Some(library) = APP
             .get()
             .and_then(|app| app.try_state::<crate::library::Library>())
@@ -154,6 +158,18 @@ mod mac_menu {
             unsafe { deskody_notch_search(json.as_ptr()) };
         }
     }
+    fn send_drawer(payload: serde_json::Value) {
+        if let Ok(json) = CString::new(payload.to_string()) {
+            unsafe { deskody_notch_drawer(json.as_ptr()) };
+        }
+    }
+    fn failure(service: &Service, request: u64, error: &str) -> serde_json::Value {
+        let language = service
+            .get()
+            .map(|s| s.settings.language)
+            .unwrap_or_default();
+        serde_json::json!({ "request": request, "error": crate::i18n::text(language, error) })
+    }
     /// Outside the command queue, like the main window's search. Never starts playback.
     async fn search(app: &tauri::AppHandle, payload: &str) {
         let Ok(NotchSearch {
@@ -173,42 +189,26 @@ mod mac_menu {
         .await;
         send_search(match result {
             Ok(tracks) => serde_json::json!({ "request": request, "tracks": tracks }),
-            Err(error) => {
-                let language = service
-                    .get()
-                    .map(|s| s.settings.language)
-                    .unwrap_or_default();
-                serde_json::json!({
-                    "request": request, "error": crate::i18n::text(language, &error),
-                })
-            }
+            Err(error) => failure(&service, request, &error),
         });
     }
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct NotchPlaylists {
+    struct NotchMusic {
         request: u64,
         player_id: String,
         track_id: String,
     }
     /// Answers through the search view, which shows the playlists.
     async fn playlists(service: &Service, payload: &str) {
-        let Ok(asked) = serde_json::from_str::<NotchPlaylists>(payload) else {
+        let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
             return;
         };
         let request = asked.request;
         send_search(
             match service.playlists(asked.player_id, asked.track_id).await {
                 Ok(playlists) => serde_json::json!({ "request": request, "playlists": playlists }),
-                Err(error) => {
-                    let language = service
-                        .get()
-                        .map(|s| s.settings.language)
-                        .unwrap_or_default();
-                    serde_json::json!({
-                        "request": request, "error": crate::i18n::text(language, &error.to_string()),
-                    })
-                }
+                Err(error) => failure(service, request, &error.to_string()),
             },
         );
     }
@@ -232,16 +232,40 @@ mod mac_menu {
                     }));
                 });
             }
-            Err(error) => {
-                let language = service
-                    .get()
-                    .map(|s| s.settings.language)
-                    .unwrap_or_default();
-                send_search(serde_json::json!({
-                    "request": request, "error": crate::i18n::text(language, &error.to_string()),
-                }));
-            }
+            Err(error) => send_search(failure(service, request, &error.to_string())),
         }
+    }
+    /// The songs that follow. Text first, then each cover.
+    async fn upcoming(service: &Service, payload: &str) {
+        let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
+            return;
+        };
+        let request = asked.request;
+        let generation = next_covers();
+        match service.upcoming(asked.player_id).await {
+            Ok(songs) => {
+                send_drawer(serde_json::json!({ "request": request, "upcoming": songs }));
+                let covers = songs.into_iter().map(|song| (song.url, song.cover));
+                send_covers(generation, covers, move |cover| {
+                    send_drawer(serde_json::json!({
+                        "request": request, "urls": cover.urls, "artwork": cover.artwork,
+                    }));
+                });
+            }
+            Err(error) => send_drawer(failure(service, request, &error.to_string())),
+        }
+    }
+    async fn lyrics(service: &Service, payload: &str) {
+        let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
+            return;
+        };
+        let request = asked.request;
+        send_drawer(
+            match service.lyrics(asked.player_id, asked.track_id).await {
+                Ok(lyrics) => serde_json::json!({ "request": request, "lyrics": lyrics }),
+                Err(error) => failure(service, request, &error.to_string()),
+            },
+        );
     }
     pub unsafe extern "C" fn action(action: *const c_char, rule: *const c_char, enabled: bool) {
         unsafe {
@@ -308,6 +332,14 @@ mod mac_menu {
             let service = app.state::<Service>();
             if action == "playlists" {
                 playlists(&service, &rule).await;
+                return;
+            }
+            if action == "upcoming" {
+                upcoming(&service, &rule).await;
+                return;
+            }
+            if action == "lyrics" {
+                lyrics(&service, &rule).await;
                 return;
             }
             if action == "collection" {

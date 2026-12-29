@@ -48,7 +48,7 @@ function fixture({
     ...extra,
   });
   const store = {
-    getState: () => ({ queue: { items: page.items, nextQueueItemId: 7, repeatMode: page.repeat, shuffleEnabled: page.shuffle } }),
+    getState: () => ({ queue: { items: page.items, nextQueueItemId: 7, repeatMode: page.repeat, shuffleEnabled: page.shuffle, ...page.queue } }),
     dispatch: ({ type, payload }) => {
       page.dispatched = { type, ...payload };
       if (page.queued)
@@ -545,6 +545,93 @@ describe("saving to a YouTube Music playlist", () => {
     expect(call().canSave).toBe(false);
     expect((await finish("playlists", { trackId })).error).toBeTruthy();
     expect(page.requests).toEqual([]);
+  });
+});
+
+describe("what comes next and the lyrics", () => {
+  const runs = (...texts) => ({ runs: texts.map((text) => ({ text })) });
+  const song = (videoId, title, artist, extra) => ({
+    playlistPanelVideoRenderer: { videoId, title: runs(title), shortBylineText: runs(artist), ...extra },
+  });
+  const watch = (id) => `https://music.youtube.com/watch?v=${id}`;
+  const track = (id, title, artist) => ({ kind: "track", title, artist, url: watch(id) });
+
+  it("lists the songs after the current one, then the automatic suggestions", async () => {
+    const { finish, page } = fixture();
+    page.items = [
+      song("played00000", "Played", "Band"),
+      song("current0000", "Current", "Band", { selected: true }),
+      song("next0000000", "Next", "Band", {
+        thumbnail: { thumbnails: [
+          { url: "https://lh3.googleusercontent.com/large", width: 544 },
+          { url: "https://lh3.googleusercontent.com/small", width: 60 },
+        ] },
+      }),
+      // A song that also has a video.
+      { playlistPanelVideoWrapperRenderer: {
+        primaryRenderer: song("wrapped0000", "Wrapped", "Duo"),
+        counterpart: [{ counterpartRenderer: song("video000000", "Its video", "Duo") }],
+      } },
+      { automixPreviewVideoRenderer: {} },
+      song("bad id", "Broken", "Band"),
+    ];
+    page.queue = { selectedItemIndex: 1, autoplay: true, automixItems: [song("auto0000000", "Suggested", "Other")] };
+    expect((await finish("upcoming")).upcoming).toEqual([
+      { ...track("next0000000", "Next", "Band"), cover: "https://lh3.googleusercontent.com/small" },
+      track("wrapped0000", "Wrapped", "Duo"),
+      track("auto0000000", "Suggested", "Other"),
+    ]);
+    page.queue.autoplay = false;
+    expect((await finish("upcoming")).upcoming).toHaveLength(2);
+    // Reading never changes the queue or playback.
+    expect([page.dispatched, page.clicks, page.requests]).toEqual([undefined, [], []]);
+  });
+  it("finds the current song without an index, and bounds the list", async () => {
+    const { finish, page } = fixture();
+    page.items = [
+      song("played00000", "Played", "Band"),
+      song("current0000", "Current", "Band", { selected: true }),
+      ...Array.from({ length: 80 }, () => song("next0000000", "Next", "Band")),
+    ];
+    expect((await finish("upcoming")).upcoming).toHaveLength(50);
+    page.items = page.items.slice(0, 2);
+    expect((await finish("upcoming")).upcoming).toEqual([]);
+    expect((await fixture({ queue: [] }).finish("upcoming")).error).toBeTruthy();
+  });
+
+  const tab = (extra) => ({ tabs: [
+    { tabRenderer: { title: "Up next" } },
+    { tabRenderer: { endpoint: { browseEndpoint: { browseId: "MPLYt_words" } }, ...extra } },
+  ] });
+  const words = { contents: { sectionListRenderer: { contents: [
+    { musicDescriptionShelfRenderer: { description: runs("First line\n", "Second line"), footer: runs("Source: Example") } },
+  ] } } };
+
+  it("reads the lyrics of the song on screen, also while signed out", async () => {
+    for (const signedIn of [true, false]) {
+      const { finish, page } = fixture({ signedIn });
+      page.answer = (body) => (body.videoId ? tab() : words);
+      expect((await finish("lyrics", { trackId: "ccccccccccc" })).lyrics).toEqual({
+        text: "First line\nSecond line", source: "Source: Example",
+      });
+      expect(page.requests).toEqual([
+        { url: "/next", body: { videoId: "ccccccccccc" } },
+        { url: "/browse", body: { browseId: "MPLYt_words" } },
+      ]);
+    }
+  });
+  it("tells a song without lyrics from an answer it cannot read", async () => {
+    const read = async (answer, extra) => {
+      const { finish, page } = fixture();
+      page.answer = answer;
+      return finish("lyrics", { trackId: "ccccccccccc", ...extra });
+    };
+    const none = { text: "", source: "" };
+    expect((await read(() => tab({ unselectable: true }))).lyrics).toEqual(none);
+    expect((await read((body) => (body.videoId ? tab() : { contents: { messageRenderer: {} } }))).lyrics).toEqual(none);
+    for (const answer of [{ somethingNew: {} }, new Error("offline"), (body) => (body.videoId ? tab() : { somethingNew: {} })])
+      expect((await read(answer)).error).toContain("sözleri okunamadı");
+    expect((await read(() => tab(), { trackId: "../x" })).error).toBeTruthy();
   });
 });
 

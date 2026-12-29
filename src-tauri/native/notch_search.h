@@ -3,6 +3,8 @@
 
 // Decodes a bounded artwork data URI off the main thread. Implemented in notch.m.
 CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
+// The same cover for a row. Wide video thumbnails show their center instead of black bars.
+NSImage *dnSquareCover(NSString *artwork);
 
 // Search field, result kinds and results. Without a query it lists the music the user
 // picked before and their favourites. It also lets the user choose the playlist a song is
