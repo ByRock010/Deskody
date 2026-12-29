@@ -130,7 +130,9 @@ rule in effect or the manual choice. A like names the track it was meant for, so
 change in between is refused. Support per player is listed in
 [MEDIA-CONTROLS.md](MEDIA-CONTROLS.md).
 
-**Up next and lyrics.** Two buttons end the player's last row. Each opens its own content in a
+**Up next and lyrics.** Up next begins the player's last row and lyrics end it, with equal widths.
+The rule's name, resume and pin sit in the middle between them, or at the right end when the player
+has no lyrics, as with Spotify. Each button opens its own content in a
 drawer below the player, which stays usable, and closes it again; the other button switches. The
 notch always opens with the player alone, so nothing is read until a button is pressed.
 `native/notch_drawer.m` draws it. The host sends `upcoming` or `lyrics` (`request`, `playerId`,

@@ -637,14 +637,15 @@ static NSString *dnJSON(NSDictionary *value) {
 - (BOOL)offersDrawer:(NSString *)kind {
     return [self.snapshot[[kind isEqual:@"lyrics"] ? @"hasLyrics" : @"hasUpcoming"] isEqual:@YES];
 }
-// Places both buttons at the end of the player's last row. Returns where they begin.
-- (CGFloat)syncDrawer {
+// Up next begins the player's last row and lyrics end it.
+- (void)syncDrawer {
     NSString *kind = self.drawer.kind;
     if (kind && ![self offersDrawer:kind]) [self.drawer closeAnimated:NO];
     // Not while another page covers it: coming back reads it again.
     else if (kind && self.expanded && !self.searching && !self.showingRules) [self.drawer open:kind song:[self drawerSongFor:kind]];
-    CGFloat edge = 420;
-    for (NSButton *button in @[self.lyrics, self.upcoming]) {
+    // One width for both, so that they mirror each other.
+    CGFloat width = 0;
+    for (NSButton *button in @[self.upcoming, self.lyrics]) {
         BOOL words = button == self.lyrics, open = [self.drawer.kind isEqual:words ? @"lyrics" : @"upcoming"];
         button.hidden = ![self offersDrawer:words ? @"lyrics" : @"upcoming"];
         if (button.hidden) continue;
@@ -652,17 +653,42 @@ static NSString *dnJSON(NSDictionary *value) {
         NSFont *font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
         button.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName:font,
             NSForegroundColorAttributeName:[NSColor colorWithWhite:1 alpha:open ? 1 : .6]}];
-        CGFloat width = ceil([title sizeWithAttributes:@{NSFontAttributeName:font}].width) + 18;
-        button.frame = NSMakeRect(edge - width, 141, width, 22);
+        width = MAX(width, ceil([title sizeWithAttributes:@{NSFontAttributeName:font}].width) + 18);
         button.enabled = [self controlsReady];
         button.layer.borderColor = [NSColor colorWithWhite:1 alpha:open ? .35 : .14].CGColor;
         button.layer.borderWidth = 1;
         button.toolTip = open ? dnL(self.snapshot, words ? @"Sözleri kapat" : @"Sıradakileri kapat") : title;
         [button setAccessibilityLabel:title];
         [button setAccessibilityExpanded:open];
-        edge = NSMinX(button.frame) - 6;
     }
-    return edge;
+    // In line with the cover and the timeline.
+    self.upcoming.frame = NSMakeRect(24, 141, width, 22);
+    self.lyrics.frame = NSMakeRect(self.body.bounds.size.width - 24 - width, 141, width, 22);
+}
+// The rule's name with its buttons: in the middle between up next and lyrics, at the free end
+// beside up next alone, and otherwise from one end of the row to the other.
+- (void)layoutContext {
+    BOOL upcoming = !self.upcoming.hidden, lyrics = !self.lyrics.hidden;
+    CGFloat left = upcoming ? NSMaxX(self.upcoming.frame) + 10 : 26;
+    CGFloat right = lyrics ? NSMinX(self.lyrics.frame) - 6 : 420;
+    CGFloat buttons = 0;
+    for (NSButton *button in @[self.resume, self.keep]) if (!button.hidden) buttons += 28;
+    // Without a button at its end, the name stops where the timeline does.
+    if (!lyrics && !buttons) right = 416;
+    CGFloat name = MAX(0, right - left - 15 - buttons);
+    if (upcoming || lyrics) name = MIN(name, ceil(self.contextLabel.cell.cellSize.width) + 1);
+    CGFloat width = 15 + name + buttons;
+    CGFloat x = !upcoming && !lyrics ? left
+        : upcoming && lyrics ? MIN(MAX(left, (self.body.bounds.size.width - width) / 2), right - width)
+        : upcoming ? right - width : left;
+    self.contextIcon.frame = NSMakeRect(x, 146, 12, 12);
+    self.contextLabel.frame = NSMakeRect(x + 15, 145, name, 14);
+    x += 15 + name;
+    for (NSButton *button in @[self.resume, self.keep]) {
+        if (button.hidden) continue;
+        button.frame = NSMakeRect(x + 4, 140, 24, 24);
+        x += 28;
+    }
 }
 - (void)createRulesIn:(NSView *)parent {
     self.toggles = [NSMutableDictionary new];
@@ -1281,14 +1307,8 @@ static NSString *dnJSON(NSDictionary *value) {
         : keepTitle.length ? [NSString stringWithFormat:@"%@: %@", dnL(self.snapshot, @"Bu uygulamada hep bunu çal"), keepTitle]
         : dnL(self.snapshot, @"Bu uygulamada hep bunu çal");
     [self.keep setAccessibilityLabel:self.keep.toolTip];
-    // At the end of the rule's row. Its name takes the rest.
-    CGFloat edge = [self syncDrawer];
-    for (NSButton *button in @[self.keep, self.resume]) {
-        if (button.hidden) continue;
-        button.frame = NSMakeRect(edge - 24, 140, 24, 24);
-        edge = NSMinX(button.frame) - 4;
-    }
-    self.contextLabel.frame = NSMakeRect(41, 145, MIN(edge, 415) - 41, 14);
+    [self syncDrawer];
+    [self layoutContext];
     // Both are dimmed while off. Hidden unless the player reports them.
     BOOL shuffling = [player[@"shuffle"] isEqual:@YES];
     self.shuffle.hidden = ![player[@"shuffle"] isKindOfClass:NSNumber.class];

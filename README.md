@@ -131,9 +131,9 @@ These actions appear when your player supports them:
 - **Add to queue** on a result, or Shift+Return, plays it after the current music without
   interrupting. Spotify accepts single songs only. In YouTube Music, albums and playlists
   work too and are added at the end of the songs you queued.
-- **Up next** (at the bottom right) extends the notch with the songs that follow. Press it again to
+- **Up next** (at the bottom left) extends the notch with the songs that follow. Press it again to
   close it. It works with the Spotify app and with YouTube Music.
-- **Lyrics** beside it shows the words of the current song in YouTube Music, when it has them.
+- **Lyrics** (at the bottom right) shows the words of the current song in YouTube Music, when it has them.
 - **Heart** likes the current song, or removes the like. It works with the Spotify app and
   with YouTube Music when you are signed in.
 - **Plus** beside the heart saves the current song to one of your own playlists. Pick it from

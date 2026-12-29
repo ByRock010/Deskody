@@ -1115,9 +1115,30 @@ static void testDrawer(void) {
     check(!notchHost.panel.visible, @"the drawer is tested without showing the notch");
     check(notchHost.openedRect.size.height == closed && drawer.hidden && !asked.count, @"the notch opens with the player alone and asks for nothing");
     check(reaches(notchHost.upcoming) && reaches(notchHost.lyrics) && reaches(notchHost.keep) && reaches(notchHost.resume), @"every button in the rule's row receives clicks");
-    check(NSMaxX(notchHost.contextLabel.frame) <= NSMinX(notchHost.resume.frame) && NSMaxX(notchHost.keep.frame) <= NSMinX(notchHost.upcoming.frame)
-        && NSMaxX(notchHost.upcoming.frame) <= NSMinX(notchHost.lyrics.frame) && NSMaxX(notchHost.lyrics.frame) <= 420, @"the row's controls do not overlap");
+    // Where the player's cover and timeline begin and end.
+    CGFloat middle = NSMidX(notchHost.body.bounds);
+    check(NSMinX(notchHost.upcoming.frame) == 24 && NSMaxX(notchHost.lyrics.frame) == NSWidth(notchHost.body.bounds) - 24
+        && NSWidth(notchHost.upcoming.frame) == NSWidth(notchHost.lyrics.frame), @"up next and lyrics mirror each other at both ends of the row");
+    check(NSMaxX(notchHost.upcoming.frame) < NSMinX(notchHost.contextIcon.frame) && NSMaxX(notchHost.contextIcon.frame) <= NSMinX(notchHost.contextLabel.frame)
+        && NSMaxX(notchHost.contextLabel.frame) <= NSMinX(notchHost.resume.frame) && NSMaxX(notchHost.resume.frame) <= NSMinX(notchHost.keep.frame)
+        && NSMaxX(notchHost.keep.frame) < NSMinX(notchHost.lyrics.frame), @"a long rule name and its buttons fit between them");
     capture(@"/tmp/deskody-notch-drawer-closed.png");
+
+    NSMutableDictionary *rule = fixture[@"settings"][@"rules"][0];
+    NSString *longName = rule[@"name"];
+    rule[@"name"] = @"Study";
+    [notchHost applySnapshot:fixture];
+    check(fabs((NSMinX(notchHost.contextIcon.frame) + NSMaxX(notchHost.keep.frame)) / 2 - middle) <= 1, @"a short rule name sits in the middle with its buttons");
+    capture(@"/tmp/deskody-notch-row-youtube.png");
+    fixture[@"hasLyrics"] = @NO;
+    [notchHost applySnapshot:fixture];
+    check(notchHost.lyrics.hidden && !notchHost.upcoming.hidden && NSMinX(notchHost.upcoming.frame) == 24, @"Spotify shows up next alone, in the same place");
+    check(NSMaxX(notchHost.keep.frame) == 420 && NSMinX(notchHost.contextIcon.frame) > middle && reaches(notchHost.keep), @"the rule takes the end that lyrics leave free");
+    capture(@"/tmp/deskody-notch-row-spotify.png");
+    rule[@"name"] = longName;
+    [notchHost applySnapshot:fixture];
+    check(NSMaxX(notchHost.upcoming.frame) < NSMinX(notchHost.contextIcon.frame) && NSMaxX(notchHost.keep.frame) == 420, @"a long rule name stops at up next");
+    fixture[@"hasLyrics"] = @YES;
 
     fixture[@"settings"][@"enabled"] = @NO;
     [notchHost applySnapshot:fixture];

@@ -204,9 +204,9 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
 - **Sıraya ekle** (sonuç satırında veya Shift+Enter) müziği, çalanı kesmeden sonrasına ekler.
   Spotify’da yalnızca tek şarkılar eklenebilir. YouTube Music’te albüm ve listeler de
   eklenir; sıraya aldığınız şarkıların sonuna yerleşir.
-- **Sıradakiler** (sağ altta) çentiği aşağı uzatıp sonra çalacak şarkıları gösterir. Kapatmak için
+- **Sıradakiler** (sol altta) çentiği aşağı uzatıp sonra çalacak şarkıları gösterir. Kapatmak için
   yeniden basın. Spotify uygulamasında ve YouTube Music’te çalışır.
-- **Sözler** (onun yanında) YouTube Music’te çalan şarkının sözlerini, varsa gösterir.
+- **Sözler** (sağ altta) YouTube Music’te çalan şarkının sözlerini, varsa gösterir.
 - **Kalp** çalan şarkıyı beğenir veya beğeniyi geri alır. Spotify uygulamasında ve oturum
   açılmış YouTube Music’te çalışır.
 - **Artı** (kalbin yanında) çalan şarkıyı kendi listelerinizden birine kaydeder. Listeyi seçin

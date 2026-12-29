@@ -3,7 +3,8 @@
 - Built the universal DMG, the update package and the Bridge 0.1.16 ZIP. The DMG and the update package
   hold the same application for Apple Silicon and Intel; its ad-hoc signature is valid and it needs
   macOS 12. The ZIP equals the extension build.
-- Rust (132), Vitest (63), Playwright (53), Clippy for macOS and the off-screen notch checks passed
+- Up next and lyrics moved to opposite ends of the player's last row and the packages were built again.
+- Rust (132), Vitest (63), Playwright (53), Clippy for macOS and the full notch suite passed
   after the version change. The update code did not change since 0.1.22.
 - The owner's signature was checked against the key, package and version.
 - The update from an installed 0.1.22 and an Intel Mac were still to be tried when this was written.
