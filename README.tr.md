@@ -6,9 +6,9 @@ Tauri v2 + Rust + React/TypeScript ile geliştirilmiş, macOS öncelikli menü �
 
 ## macOS için indir
 
-Apple Silicon ve Intel Mac’ler için [Deskody 0.1.22 Universal DMG](https://github.com/ByRock010/Deskody/releases/download/v0.1.22/Deskody_macOS_universal.dmg) dosyasını indirin. DMG’yi açın, **Deskody** simgesini **Uygulamalar** klasörüne sürükleyin ve oradan çalıştırın. macOS ilk açılışı engellerse [Apple’ın noter onayı olmayan uygulamalar için açılış adımlarını](https://support.apple.com/tr-tr/102445) izleyin.
+Apple Silicon ve Intel Mac’ler için [Deskody 0.1.23 Universal DMG](https://github.com/ByRock010/Deskody/releases/download/v0.1.23/Deskody_macOS_universal.dmg) dosyasını indirin. DMG’yi açın, **Deskody** simgesini **Uygulamalar** klasörüne sürükleyin ve oradan çalıştırın. macOS ilk açılışı engellerse [Apple’ın noter onayı olmayan uygulamalar için açılış adımlarını](https://support.apple.com/tr-tr/102445) izleyin.
 
-YouTube Music için isteğe bağlı [Chromium tarayıcıları için Deskody Bridge 0.1.15 ZIP](https://github.com/ByRock010/Deskody/releases/download/v0.1.22/Deskody-Bridge-0.1.15-Chromium.zip) dosyasını indirin. ZIP’i açın, **Deskody Bridge** klasörünü tarayıcının eklenti yöneticisinden yükleyin ve [eşleştirme adımlarını](#tarayıcı-eklentisi) izleyin.
+YouTube Music için isteğe bağlı [Chromium tarayıcıları için Deskody Bridge 0.1.16 ZIP](https://github.com/ByRock010/Deskody/releases/download/v0.1.23/Deskody-Bridge-0.1.16-Chromium.zip) dosyasını indirin. ZIP’i açın, **Deskody Bridge** klasörünü tarayıcının eklenti yöneticisinden yükleyin ve [eşleştirme adımlarını](#tarayıcı-eklentisi) izleyin.
 
 ## Güncelleme
 
