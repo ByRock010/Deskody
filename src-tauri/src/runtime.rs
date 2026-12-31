@@ -94,7 +94,7 @@ enum Command {
     SaveTo(SaveRequest, oneshot::Sender<Result<()>>),
     Collection(oneshot::Sender<Result<Vec<SavedMusic>>>),
     Upcoming(String, oneshot::Sender<Result<Vec<SavedMusic>>>),
-    Suggestions(String, oneshot::Sender<Result<Vec<SavedMusic>>>),
+    Suggestions(String, bool, oneshot::Sender<Result<Vec<SavedMusic>>>),
     EditQueue(QueueEditRequest, oneshot::Sender<Result<()>>),
     Lyrics(String, String, oneshot::Sender<Result<Lyrics>>),
     Keep(oneshot::Sender<Result<Kept>>),
@@ -282,11 +282,11 @@ impl Service {
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
-    /// Songs the selected player's service suggests to the user.
-    pub async fn suggestions(&self, player: String) -> Result<Vec<SavedMusic>> {
+    /// Songs the selected player's service suggests to the user; with `more`, the next ones.
+    pub async fn suggestions(&self, player: String, more: bool) -> Result<Vec<SavedMusic>> {
         let (tx, rx) = oneshot::channel();
         self.tx
-            .try_send(Command::Suggestions(player, tx))
+            .try_send(Command::Suggestions(player, more, tx))
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
@@ -916,9 +916,9 @@ fn worker(
                     .and_then(|()| adapter.upcoming(&player));
                 let _ = reply.send(result);
             }
-            Ok(Command::Suggestions(player, reply)) => {
+            Ok(Command::Suggestions(player, more, reply)) => {
                 let result = require_selected(adapter.as_mut(), &settings, &player)
-                    .and_then(|()| adapter.suggestions(&player));
+                    .and_then(|()| adapter.suggestions(&player, more));
                 let _ = reply.send(result);
             }
             Ok(Command::EditQueue(request, reply)) => {
@@ -1430,7 +1430,7 @@ mod tests {
         fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
             self.collection(player)
         }
-        fn suggestions(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        fn suggestions(&mut self, player: &str, _: bool) -> Result<Vec<SavedMusic>> {
             self.collection(player)
         }
         fn edit_queue(&mut self, _: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
@@ -1956,9 +1956,9 @@ mod tests {
         let player = "com.spotify.client".to_string();
         let songs = service.upcoming(player.clone()).await.unwrap();
         assert_eq!(songs[0].title, player);
-        let songs = service.suggestions(player.clone()).await.unwrap();
+        let songs = service.suggestions(player.clone(), true).await.unwrap();
         assert_eq!(songs[0].title, player);
-        assert!(service.suggestions("other".into()).await.is_err());
+        assert!(service.suggestions("other".into(), false).await.is_err());
         // The song on screen, even when the next one has started meanwhile.
         let lyrics = service.lyrics(player, "shown".into()).await.unwrap();
         assert_eq!(lyrics.text, "shown");

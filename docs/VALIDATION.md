@@ -11,6 +11,14 @@
 - The first installed build showed no suggestions for YouTube Music: Bridge 0.1.18's background script
   dropped the answer. Fixed in 0.1.19, with a test of the whole path, and installed again.
 - The owner then confirmed that it works in the running app, without naming the player.
+- The covers did not match the owner's home page: its first shelves hold cards, which Bridge 0.1.19
+  skipped, and a second request returns the page in another order. Bridge 0.1.21 reads the page on
+  screen, cards included. On the signed-out page the result stayed the same behind another page.
+- A refresh button was added to the covers. On the signed-out page it went on through the shelves
+  without leaving a song out. Rust (138), Vitest (84), Playwright (53), Clippy for macOS and the
+  Windows GNU target and the off-screen part of the notch suite passed.
+- A build numbered 0.1.24 with Bridge 0.1.21 was installed on Apple Silicon. The owner confirmed that
+  it works, without naming the player.
 
 ---
 

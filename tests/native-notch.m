@@ -1266,6 +1266,9 @@ static void testSuggestions(void) {
     check(((DeskodyNotchSuggestion *)view.covers[0]).image.image.size.width > 0
         && ((DeskodyNotchSuggestion *)view.covers[0]).image.image != ((DeskodyNotchSuggestion *)view.covers[1]).image.image, @"covers arrive after the songs");
     check(reaches(view.covers[0]) && reaches(view.covers[3]), @"every visible cover receives clicks");
+    check(reaches(notchHost.refresh) && NSMaxY(notchHost.refresh.frame) <= NSMinY(view.frame) && [notchHost.refresh.toolTip isEqual:@"Refresh"]
+        && !NSIntersectsRect([notchHost.refresh convertRect:notchHost.refresh.bounds toView:nil], [notchHost.collapse convertRect:notchHost.collapse.bounds toView:nil]),
+        @"a small button above the covers refreshes them");
     capture(@"/tmp/deskody-notch-suggestions.png");
 
     [view pointAt:onCover(1)];
@@ -1323,6 +1326,24 @@ static void testSuggestions(void) {
     check(!view.active && ![view hitTest:NSMakePoint(NSMidX(view.frame), NSMidY(view.frame))], @"covers take no clicks under another page");
     [notchHost flowPressed:nil];
 
+    [view scrollTo:4 * 42 animated:NO];
+    [notchHost.refresh performClick:nil];
+    check(suggested.count == 2 && [suggested[1][@"more"] isEqual:@YES] && [suggested[0][@"more"] isEqual:@NO], @"the button asks for other songs");
+    check(view.refreshing && !notchHost.refresh.enabled && view.covers.count == 12, @"it waits, and the covers stay meanwhile");
+    capture(@"/tmp/deskody-notch-suggestions-refreshing.png");
+    [notchHost.refresh performClick:nil];
+    [notchHost applySnapshot:fixture];
+    check(suggested.count == 2, @"another click waits for the answer");
+    answerSuggestions(@{@"request":suggested[1][@"request"], @"error":@"Could not read"});
+    check(notchHost.refresh.enabled && view.covers.count == 12 && [notchHost.errorLabel.stringValue isEqual:@"Could not read"], @"a failure the user waited for is explained");
+    [notchHost.refresh performClick:nil];
+    check(!notchHost.errorLabel.stringValue.length, @"trying again clears it");
+    answerSuggestions(@{@"request":suggested[2][@"request"], @"songs":suggestedSongs(@"Valley", 12)});
+    check(!view.refreshing && notchHost.refresh.enabled && view.scroll.contentView.bounds.origin.x == 0
+        && [((DeskodyNotchSuggestion *)view.covers[0]).song[@"title"] isEqual:@"Valley 1"], @"the new ones replace the covers on screen");
+    check(notchHost.openedRect.size.height == height, @"refreshing does not change the size of the notch");
+    [suggested removeObjectsInRange:NSMakeRange(1, 2)];
+
     // Half an hour later.
     view.readAt -= 1801; view.askedAt -= 1801;
     [notchHost applySnapshot:fixture];
@@ -1345,10 +1366,10 @@ static void testSuggestions(void) {
     NSString *identifier = player[@"id"];
     player[@"id"] = @"com.spotify.client";
     [notchHost applySnapshot:fixture];
-    check(!view.covers.count && suggested.count == 3, @"another player never shows the last one's suggestions");
-    answerSuggestions(@{@"request":suggested[2][@"request"], @"failed":@YES});
+    check(!view.covers.count && notchHost.refresh.hidden && suggested.count == 3, @"another player never shows the last one's suggestions");
+    answerSuggestions(@{@"request":suggested[2][@"request"], @"error":@"Could not read"});
     [notchHost applySnapshot:fixture];
-    check(!notchHost.errorLabel.stringValue.length && suggested.count == 3, @"a failure is silent and not repeated at once");
+    check(!notchHost.errorLabel.stringValue.length && suggested.count == 3, @"a failure nobody waited for is silent and not repeated at once");
     view.askedAt -= 121;
     [notchHost applySnapshot:fixture];
     check(suggested.count == 4, @"it is tried again later");

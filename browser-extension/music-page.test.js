@@ -74,7 +74,7 @@ function fixture({
     },
   };
   const store = {
-    getState: () => ({ queue: { items: page.items, nextQueueItemId: 7, repeatMode: page.repeat, shuffleEnabled: page.shuffle, ...page.queue } }),
+    getState: () => ({ navigation: page.navigation, queue: { items: page.items, nextQueueItemId: 7, repeatMode: page.repeat, shuffleEnabled: page.shuffle, ...page.queue } }),
     dispatch: ({ type, payload }) => {
       page.dispatched = { type, ...payload };
       if (type !== "ADD_ITEMS") {
@@ -847,35 +847,91 @@ describe("suggestions from the home page", () => {
   const more = (contents, continuations) => ({ continuationContents: { sectionListContinuation: { contents, continuations } } });
   const watch = (id) => `https://music.youtube.com/watch?v=${id}`;
 
-  it("takes the first shelf of songs, also when lists come before it", async () => {
-    const { finish, page } = fixture();
+  const card = (videoId, title, subtitle, type) => ({
+    musicTwoRowItemRenderer: {
+      title: runs(title), subtitle: runs(...subtitle),
+      thumbnailRenderer: { musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: `https://i.ytimg.com/${videoId}`, width: 226 }] } } },
+      navigationEndpoint: { watchEndpoint: { videoId, watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType: `MUSIC_VIDEO_TYPE_${type}` } } } },
+    },
+  });
+  const shown = (browseId, response) => ({ mainContent: { endpoint: { data: { browseId } }, response } });
+  const titles = (answer) => answer.suggestions.map((song) => song.title);
+
+  it("follows the home page on screen from the top, with its cards and rows", async () => {
+    const { call, finish, page } = fixture();
     const pages = {
-      FEmusic_home: home([shelf(list)], next("two")),
       two: more([
         shelf(
-          row("aaaaaaaaaaa", "First", ["Band", " & ", "Guest", " • ", "12M plays"], {
+          row("ccccccccccc", "Row", ["Band", " & ", "Guest", " • ", "12M plays"], {
             thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [
               { url: "https://lh3.googleusercontent.com/large", width: 544 },
               { url: "https://lh3.googleusercontent.com/small", width: 60 },
             ] } } },
           }),
-          row(undefined, "Second", ["Duo"], { overlay: { watchEndpoint: { videoId: "bbbbbbbbbbb" } } }),
+          row(undefined, "Second row", ["Duo"], { overlay: { watchEndpoint: { videoId: "ddddddddddd" } } }),
           row("bad id", "Broken", ["Band"]),
-          row("ccccccccccc", "", ["Band"]),
+          row("eeeeeeeeeee", "", ["Band"]),
         ),
-        shelf(row("ddddddddddd", "Another shelf", ["Band"])),
-      ], next("three")),
+      ]),
     };
     page.answer = (body) => pages[body.browseId || body.continuation];
+    page.navigation = shown("FEmusic_home", home([
+      shelf(
+        card("aaaaaaaaaaa", "Song card", ["Şarkı", " • ", "Singer"], "ATV"),
+        list,
+        card("bbbbbbbbbbb", "Video card", ["Uploader", " • ", "9,3 Mn görüntüleme"], "UGC"),
+      ),
+      shelf(card("aaaaaaaaaaa", "Song card", ["Şarkı", " • ", "Singer"], "ATV")),
+    ], next("two")));
     expect((await finish("suggestions")).suggestions).toEqual([
-      { kind: "track", title: "First", artist: "Band & Guest", url: watch("aaaaaaaaaaa"), cover: "https://lh3.googleusercontent.com/small" },
-      { kind: "track", title: "Second", artist: "Duo", url: watch("bbbbbbbbbbb") },
+      { kind: "track", title: "Song card", artist: "Singer", url: watch("aaaaaaaaaaa"), cover: "https://i.ytimg.com/aaaaaaaaaaa" },
+      { kind: "track", title: "Video card", artist: "Uploader", url: watch("bbbbbbbbbbb"), cover: "https://i.ytimg.com/bbbbbbbbbbb" },
+      { kind: "track", title: "Row", artist: "Band & Guest", url: watch("ccccccccccc"), cover: "https://lh3.googleusercontent.com/small" },
+      { kind: "track", title: "Second row", artist: "Duo", url: watch("ddddddddddd") },
     ]);
-    expect(page.requests.map(({ url, body }) => [url, body])).toEqual([
-      ["/browse", { browseId: "FEmusic_home" }], ["/browse", { continuation: "two" }],
-    ]);
-    // Reading never changes the queue or playback.
-    expect([page.dispatched, page.clicks]).toEqual([undefined, []]);
+    // Another copy of the page would be arranged differently.
+    expect(page.requests.map(({ body }) => body)).toEqual([{ continuation: "two" }]);
+    // Reading never changes the queue or playback, and the same page is read once.
+    expect((await finish("suggestions")).suggestions).toHaveLength(4);
+    expect([page.requests.length, page.dispatched, page.clicks]).toEqual([1, undefined, []]);
+
+    // Reloaded, then covered by an artist's page: the last home page counts.
+    const many = Array.from({ length: 12 }, (_, i) => card(`new${String(i).padStart(8, "0")}`, `New ${i}`, ["Band"], "UGC"));
+    page.navigation = shown("FEmusic_home", home([shelf(...many)], next("two")));
+    call();
+    page.navigation = shown("UCartist", home([shelf(card("fffffffffff", "Artist's own", ["Band"], "ATV"))]));
+    expect(titles(await finish("suggestions"))).toEqual(many.map((_, i) => `New ${i}`));
+    expect(page.requests).toHaveLength(1);
+  });
+  it("goes on to the next songs of the page, then starts again", async () => {
+    const { finish, page } = fixture();
+    const songs = (from, count) => shelf(...Array.from({ length: count }, (_, i) => card(`id${String(from + i).padStart(9, "0")}`, `${from + i}`, ["Band"], "UGC")));
+    const numbers = (from, count) => Array.from({ length: count }, (_, i) => String(from + i));
+    page.answer = () => more([songs(25, 10)]);
+    page.navigation = shown("FEmusic_home", home([songs(0, 25)], next("two")));
+    const ask = async (extra) => titles(await finish("suggestions", extra));
+    expect(await ask({})).toEqual(numbers(0, 20));
+    expect(await ask({ more: true })).toEqual(numbers(20, 15));
+    // Reading again without the button keeps the place.
+    expect(await ask({})).toEqual(numbers(20, 15));
+    expect(await ask({ more: true })).toEqual(numbers(0, 20));
+    expect(page.requests.map(({ body }) => body)).toEqual([{ continuation: "two" }]);
+    await ask({ more: true });
+    // The user reloaded the page: its first songs are new.
+    page.navigation = shown("FEmusic_home", home([songs(50, 25)]));
+    expect(await ask({ more: true })).toEqual(numbers(50, 20));
+
+    // Short parts leave no song out.
+    page.answer = ({ continuation }) => (continuation === "a" ? more([songs(120, 10)], next("b")) : more([songs(130, 5)]));
+    page.navigation = shown("FEmusic_home", home([songs(100, 20)], next("a")));
+    for (const [from, count] of [[100, 20], [120, 10], [130, 5], [100, 20]]) expect(await ask({ more: true })).toEqual(numbers(from, count));
+  });
+  it("asks for the home page when it was never shown, and keeps that answer", async () => {
+    const { finish, page } = fixture();
+    page.navigation = shown("UCartist", home([shelf(card("fffffffffff", "Artist's own", ["Band"], "ATV"))]));
+    page.answer = () => home([shelf(card("aaaaaaaaaaa", "Song card", ["Song", " • ", "Singer"], "ATV"))]);
+    for (let i = 0; i < 2; i++) expect(titles(await finish("suggestions"))).toEqual(["Song card"]);
+    expect(page.requests.map(({ body }) => body)).toEqual([{ browseId: "FEmusic_home" }]);
   });
   it("works while signed out, and gives up after a few pages without songs", async () => {
     const { finish, page } = fixture({ signedIn: false });
@@ -887,7 +943,8 @@ describe("suggestions from the home page", () => {
     const { finish, page } = fixture();
     page.answer = () => home([shelf(...Array.from({ length: 40 }, (_, i) => row(`song${String(i).padStart(7, "0")}`, "Song", ["Band"])))]);
     expect((await finish("suggestions")).suggestions).toHaveLength(20);
-    page.answer = () => { throw new Error("offline"); };
-    expect((await finish("suggestions")).error).toContain("önerileri okunamadı");
+    const other = fixture();
+    other.page.answer = () => { throw new Error("offline"); };
+    expect((await other.finish("suggestions")).error).toContain("önerileri okunamadı");
   });
 });

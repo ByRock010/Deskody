@@ -361,6 +361,9 @@ static CGPathRef dnPath(CGRect r) {
 // Below the player: what comes next, or the lyrics. Each button opens and closes its own.
 @property(strong) DeskodyNotchDrawer *drawer;
 @property(strong) DeskodyNotchSuggestions *suggestions;
+// Above the last cover.
+@property(strong) NSButton *refresh;
+@property(strong) NSProgressIndicator *refreshSpinner;
 // A suggested song is on its way to the queue.
 @property BOOL queueing;
 @property(strong) NSButton *upcoming;
@@ -642,9 +645,21 @@ static NSString *dnJSON(NSDictionary *value) {
     [self.body addSubview:self.suggestions];
     __weak DeskodyNotchHost *weakSelf = self;
     self.suggestions.translate = ^NSString *(NSString *key) { return dnL(weakSelf.snapshot, key); };
-    self.suggestions.onRequest = ^(NSUInteger request) {
-        weakSelf.callback("suggestions", dnJSON(@{@"request":@(request), @"playerId":dnText([weakSelf player][@"id"])}).UTF8String, false);
+    self.suggestions.onRequest = ^(NSUInteger request, BOOL more) {
+        weakSelf.callback("suggestions", dnJSON(@{@"request":@(request), @"playerId":dnText([weakSelf player][@"id"]), @"more":@(more)}).UTF8String, false);
     };
+    self.suggestions.onError = ^(NSString *error) { [weakSelf showNotice:error]; };
+    self.refresh = dnButton(self.body, NSMakeRect(398, -1, 18, 18), @"arrow.clockwise", self, @selector(refreshPressed:));
+    self.refresh.image = [self.refresh.image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:10 weight:NSFontWeightSemibold]];
+    self.refresh.imageScaling = NSImageScaleNone;
+    self.refresh.contentTintColor = [NSColor colorWithWhite:1 alpha:.5];
+    self.refresh.layer.cornerRadius = 6;
+    self.refreshSpinner = [[NSProgressIndicator alloc] initWithFrame:NSInsetRect(self.refresh.bounds, 4, 4)];
+    self.refreshSpinner.style = NSProgressIndicatorStyleSpinning;
+    self.refreshSpinner.controlSize = NSControlSizeMini;
+    self.refreshSpinner.displayedWhenStopped = NO;
+    self.refreshSpinner.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    [self.refresh addSubview:self.refreshSpinner];
     self.suggestions.onChange = ^{ [weakSelf syncTitle]; };
     self.suggestions.onPlay = ^BOOL (NSDictionary *song) {
         DeskodyNotchHost *host = weakSelf;
@@ -660,6 +675,7 @@ static NSString *dnJSON(NSDictionary *value) {
     };
     self.suggestions.onRelease = ^{ [weakSelf updatePointer:NSEvent.mouseLocation]; };
 }
+- (void)refreshPressed:(id)sender { [self showNotice:nil]; [self.suggestions refresh]; }
 // The current song, or the suggestion under the pointer in its place. The covers take the room
 // that the current song's name leaves, and never move while another name is shown.
 - (void)syncTitle {
@@ -672,6 +688,13 @@ static NSString *dnJSON(NSDictionary *value) {
     for (NSTextField *label in @[self.titleLabel, self.artistLabel, self.sourceLabel]) text = MAX(text, ceil(label.cell.cellSize.width));
     CGFloat covers = [self.suggestions widthIn:right - left - text - 14];
     [self.suggestions setFrame:NSMakeRect(right - covers, 18, covers, 36)];
+    BOOL refreshing = self.suggestions.refreshing;
+    self.refresh.hidden = !covers;
+    self.refresh.enabled = !refreshing;
+    self.refresh.imagePosition = refreshing ? NSNoImage : NSImageOnly;
+    self.refresh.toolTip = dnL(self.snapshot, @"Yenile");
+    [self.refresh setAccessibilityLabel:self.refresh.toolTip];
+    if (refreshing) [self.refreshSpinner startAnimation:nil]; else [self.refreshSpinner stopAnimation:nil];
     for (NSTextField *label in @[self.titleLabel, self.artistLabel, self.sourceLabel]) {
         NSRect frame = label.frame;
         frame.size.width = covers ? right - covers - 14 - left : 315;

@@ -210,6 +210,8 @@ mod mac_menu {
         player_id: String,
         #[serde(default)]
         track_id: String,
+        #[serde(default)]
+        more: bool,
     }
     /// Answers through the search view, which shows the playlists.
     async fn playlists(service: &Service, payload: &str) {
@@ -267,14 +269,14 @@ mod mac_menu {
             Err(error) => send_drawer(failure(service, request, &error.to_string())),
         }
     }
-    /// Text first, then each cover. The notch keeps what it has when this fails.
+    /// Text first, then each cover. The notch shows an error only when the user asked.
     async fn suggestions(service: &Service, payload: &str) {
         let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
             return;
         };
         let request = asked.request;
         let generation = next_covers(&SUGGESTED_COVERS);
-        match service.suggestions(asked.player_id).await {
+        match service.suggestions(asked.player_id, asked.more).await {
             Ok(songs) => {
                 send_suggestions(serde_json::json!({ "request": request, "songs": songs }));
                 let covers = songs.into_iter().map(|song| (song.url, song.cover));
@@ -284,7 +286,7 @@ mod mac_menu {
                     }));
                 });
             }
-            Err(_) => send_suggestions(serde_json::json!({ "request": request, "failed": true })),
+            Err(error) => send_suggestions(failure(service, request, &error.to_string())),
         }
     }
     async fn lyrics(service: &Service, payload: &str) {

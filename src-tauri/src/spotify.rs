@@ -681,8 +681,8 @@ impl Platform for WithSpotify {
     fn collection(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
         self.native.collection(player)
     }
-    fn suggestions(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
-        self.native.suggestions(player)
+    fn suggestions(&mut self, player: &str, more: bool) -> Result<Vec<SavedMusic>> {
+        self.native.suggestions(player, more)
     }
     fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
         self.native.upcoming(player)

@@ -45,6 +45,7 @@
             entries: command.entries,
             entry: command.entry,
             after: command.after,
+            more: command.more,
           }),
         }),
       );

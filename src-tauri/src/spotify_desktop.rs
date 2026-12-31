@@ -158,10 +158,14 @@ pub fn edit_queue(entry: &str, edit: &QueueEdit) -> Result<()> {
 pub fn upcoming() -> Result<Vec<SavedMusic>> {
     upcoming_with(run_tool)
 }
-pub fn suggestions() -> Result<Vec<SavedMusic>> {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let half_hours = now.map_or(0, |now| now.as_secs() / 1800);
-    suggestions_with(half_hours as usize, read_library)
+/// The mixes change once a day. Until then `more` goes on to their next songs.
+pub fn suggestions(more: bool) -> Result<Vec<SavedMusic>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ROUND: AtomicUsize = AtomicUsize::new(0);
+    let round = ROUND.load(Ordering::Relaxed) + usize::from(more);
+    let songs = suggestions_with(round, read_library)?;
+    ROUND.store(round, Ordering::Relaxed);
+    Ok(songs)
 }
 /// Whole playlists do not fit the output limit of the other commands.
 fn read_library(args: &[&str]) -> Result<String> {
@@ -876,7 +880,12 @@ mod tests {
     #[ignore = "needs a running, signed-in Spotify"]
     fn real_suggestions() {
         let started = std::time::Instant::now();
-        let songs = suggestions().unwrap();
+        let songs = suggestions(false).unwrap();
+        let others = suggestions(true).unwrap();
+        let known = others
+            .iter()
+            .filter(|o| songs.iter().any(|s| s.url == o.url));
+        println!("{} of the next {} were known", known.count(), others.len());
         let covers = songs.iter().filter(|song| song.cover.is_some()).count();
         println!(
             "{} songs, {covers} covers, {:?}",

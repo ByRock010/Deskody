@@ -262,8 +262,8 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
       (window as any).ytcfg = { get: (key: string) => key === "LOGGED_IN" };
       (document.querySelector("ytmusic-app") as any).networkManager = {
         fetch: async (path: string, body: any) => body?.browseId === "FEmusic_home"
-          ? { contents: { musicCarouselShelfRenderer: { contents: [{ musicResponsiveListItemRenderer: { playlistItemData: { videoId: "ccccccccccc" },
-              flexColumns: ["Suggested", "Band"].map((text) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } } })) } }] } } }
+          ? { contents: { musicCarouselShelfRenderer: { contents: Array.from({ length: 21 }, (_, i) => ({ musicResponsiveListItemRenderer: { playlistItemData: { videoId: "ccccccccc" + (10 + i) },
+              flexColumns: ["Suggested " + i, "Band"].map((text) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } } })) } })) } } }
           : path === "/browse"
           ? { contents: { gridRenderer: { items: [{ musicTwoRowItemRenderer: { title: { runs: [{ text: "Study" }] },
               navigationEndpoint: { browseEndpoint: { browseId: "VLPLstudy" } } } }] } } }
@@ -281,8 +281,10 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     await expect.poll(() => bodies.find(b => b.acknowledged === "library-test")?.commandResult)
       .toEqual({ collection: [{ kind: "playlist", title: "Study", artist: "", detail: "", url: "https://music.youtube.com/playlist?list=PLstudy" }] });
     command = { id: "suggestions-test", action: "suggestions", volume: null };
-    await expect.poll(() => bodies.find(b => b.acknowledged === "suggestions-test")?.commandResult)
-      .toEqual({ suggestions: [{ kind: "track", title: "Suggested", artist: "Band", url: "https://music.youtube.com/watch?v=ccccccccccc" }] });
+    await expect.poll(() => bodies.find(b => b.acknowledged === "suggestions-test")?.commandResult?.suggestions?.length).toBe(20);
+    command = { id: "more-suggestions-test", action: "suggestions", volume: null, more: true };
+    await expect.poll(() => bodies.find(b => b.acknowledged === "more-suggestions-test")?.commandResult)
+      .toEqual({ suggestions: [{ kind: "track", title: "Suggested 20", artist: "Band", url: "https://music.youtube.com/watch?v=ccccccccc30" }] });
     // The page's queue holds both modes; its own buttons change them.
     await page.evaluate(() => {
       const queue: any = { items: [{}], repeatMode: "NONE", shuffleEnabled: false };

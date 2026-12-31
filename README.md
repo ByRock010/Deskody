@@ -137,7 +137,8 @@ These actions appear when your player supports them:
   the Spotify app, the songs you skip this way stay in the queue.
 - **Suggested songs** are the covers beside the title: your home page's first songs in YouTube
   Music, or songs from your Daily Mixes in the Spotify app. Point at one to see its name, click to
-  play it, scroll sideways for more. A right-click also adds it to the queue.
+  play it, scroll sideways for more. A right-click also adds it to the queue. The small arrow above
+  them brings the next ones.
 - **Lyrics** (at the bottom right) shows the words of the current song in YouTube Music, when it has them.
 - **Heart** likes the current song, or removes the like. It works with the Spotify app and
   with YouTube Music when you are signed in.
@@ -156,7 +157,7 @@ These actions appear when your player supports them:
 
 YouTube Music needs Deskody Bridge 0.1.10 for the queue and the heart, 0.1.11 for saving to
 a playlist, 0.1.13 for the library, 0.1.14 for repeat and shuffle and 0.1.16 for up next and lyrics.
-Changing up next needs 0.1.17; with 0.1.16 it is only a list. Suggested songs need 0.1.19.
+Changing up next needs 0.1.17; with 0.1.16 it is only a list. Suggested songs need 0.1.21.
 With the Spotify Web API you can use the queue, repeat and shuffle but not like or save songs
 or open the library. Other players support none of them.
 

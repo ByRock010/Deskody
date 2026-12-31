@@ -386,42 +386,82 @@
     }
     throw failed;
   }
-  // The first songs on the home page: "Quick picks" for a signed-in user. Mixes and playlists
-  // may come before them, and the page loads its shelves a few at a time.
-  async function suggestions() {
+  // The home page as the user sees it. YouTube Music arranges it anew for every request, so
+  // another copy would show other songs. The page keeps it while a song is open above it.
+  let home = null;
+  function shownHome() {
+    const content = queueStore()?.getState().navigation?.mainContent;
+    if (content?.endpoint?.data?.browseId === "FEmusic_home" && content.response)
+      if (home?.page !== content.response) home = { page: content.response };
+    // One that was only asked for has no counterpart on screen, and grows old.
+    if (home?.askedAt && Date.now() - home.askedAt > 1800000) home = null;
+    return home;
+  }
+  // Its songs from the top, wherever they are, twenty at a time. `more` goes on to the next
+  // ones, unless the user has reloaded the page meanwhile; after the last it starts again.
+  async function suggestions(more) {
     const unreadable = new Error("YouTube Music önerileri okunamadı; sayfayı yenileyin");
-    if (!client()) throw unreadable;
-    let body = { browseId: "FEmusic_home" };
-    for (let page = 0; page < 5; page++) {
-      let response;
+    const read = async (body) => {
       try {
-        response = await client().fetch("/browse", body);
+        return await client().fetch("/browse", body);
       } catch {
         throw unreadable;
       }
-      for (const shelf of pick(response, "musicCarouselShelfRenderer")) {
-        const songs = pick(shelf.contents, "musicResponsiveListItemRenderer")
-          .map(suggestedSong)
-          .filter(Boolean);
-        if (songs.length) return songs.slice(0, 20);
-      }
-      const continuation = pick(response, "nextContinuationData")[0]?.continuation;
-      if (!continuation) break;
-      body = { continuation };
+    };
+    const source =
+      shownHome() ||
+      (home = { page: await read({ browseId: "FEmusic_home" }), askedAt: Date.now() });
+    const add = (response) => {
+      for (const shelf of pick(response, "musicCarouselShelfRenderer"))
+        for (const item of shelf.contents || []) {
+          const song = suggestedSong(item);
+          if (song && !source.songs.has(song.url)) source.songs.set(song.url, song);
+        }
+      source.next = pick(response, "nextContinuationData")[0]?.continuation;
+    };
+    const first = !source.songs;
+    if (first) {
+      source.songs = new Map();
+      source.start = 0;
+      add(source.page);
     }
-    return [];
+    // The page loads its shelves a few at a time.
+    const load = async (wanted) => {
+      for (let part = 0; part < 4 && source.next && source.songs.size < wanted; part++)
+        add(await read({ continuation: source.next }));
+    };
+    if (more && !first) {
+      // Where the last answer ended: it may have been shorter than twenty.
+      const start = source.end;
+      await load(start + 10);
+      source.start = start < source.songs.size ? start : 0;
+    } else await load(source.start + 10);
+    const songs = [...source.songs.values()].slice(source.start, source.start + 20);
+    source.end = source.start + songs.length;
+    return songs;
   }
-  function suggestedSong(row) {
+  // A card or a row of the home page. Lists, albums and artists open a page of their own.
+  function suggestedSong(item) {
+    const row = item.musicResponsiveListItemRenderer;
+    const card = item.musicTwoRowItemRenderer;
     const column = (index) =>
-      text(row.flexColumns?.[index]?.musicResponsiveListItemFlexColumnRenderer?.text);
-    const id = row.playlistItemData?.videoId || pick(row.overlay, "videoId")[0];
-    if (!/^[A-Za-z0-9_-]{11}$/.test(id || "") || !column(0)) return null;
-    const cover = smallCover(pick(row.thumbnail, "thumbnails")[0]);
+      row.flexColumns?.[index]?.musicResponsiveListItemFlexColumnRenderer?.text;
+    const watch = card?.navigationEndpoint?.watchEndpoint;
+    const id = row
+      ? row.playlistItemData?.videoId || pick(row.overlay, "videoId")[0]
+      : watch?.videoId;
+    const title = text(row ? column(0) : card?.title);
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id || "") || !title) return null;
+    const details = text(row ? column(1) : card.subtitle).split("•").map((part) => part.trim());
+    // Cards of songs name their kind first; those of videos begin with the artist.
+    const type = watch?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+    if (type === "MUSIC_VIDEO_TYPE_ATV" && details.length > 1) details.shift();
+    const cover = smallCover(pick(row ? row.thumbnail : card.thumbnailRenderer, "thumbnails")[0]);
     return {
       kind: "track",
-      title: column(0).slice(0, 120),
-      // Some rows add the number of plays or the album.
-      artist: column(1).split("•")[0].trim().slice(0, 120),
+      title: title.slice(0, 120),
+      // The number of plays or the album may follow.
+      artist: details[0].slice(0, 120),
       url: `https://music.youtube.com/watch?v=${id}`,
       ...(cover ? { cover } : {}),
     };
@@ -517,6 +557,8 @@
       ? value
       : null;
   function snapshot() {
+    // Remembered while the user looks at another page.
+    shownHome();
     const element = media();
     if (element && !identities.has(element))
       identities.set(element, ++nextIdentity);
@@ -762,7 +804,7 @@
         queuePlay: () => playFromQueue(request.entry),
         queueMove: async () => moveInQueue(request.entry, request.after),
         queueRemove: async () => removeFromQueue(request.entry),
-        suggestions: async () => ({ suggestions: await suggestions() }),
+        suggestions: async () => ({ suggestions: await suggestions(request.more === true) }),
         lyrics: async () => ({ lyrics: await lyrics(request.trackId) }),
       };
       if (Object.hasOwn(slow, request.action)) {

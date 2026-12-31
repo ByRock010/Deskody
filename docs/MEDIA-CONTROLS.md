@@ -114,7 +114,7 @@ the queue, and so does the extension. A queue on a cast device is not changed.
 
 | Route | Source |
 | --- | --- |
-| YouTube Music, Bridge 0.1.19 | `suggestions`: the first shelf of songs in `/browse` `FEmusic_home`, through the page's own client. Up to five parts of the page are read, because lists can come first. Works signed out. |
+| YouTube Music, Bridge 0.1.21 | `suggestions`: the songs of the home page from the top, on cards and in rows, without its lists. YouTube Music arranges the page anew for every request, so the one on screen is read from the page's store (`navigation.mainContent`) and remembered while another page covers it. Only a home page that was never shown is requested (`/browse` `FEmusic_home`, kept for half an hour), and further parts until ten songs are found. With `more`, the twenty after the last answer; after the end, or on a page the user reloaded, the first ones. Works signed out. |
 | macOS Spotify app | The search finds the user's Daily Mixes (IDs beginning `37i9dQZF1E`); `playlist get` reads them and their songs take turns. Each half hour begins further down. |
 | Others | Not available |
 

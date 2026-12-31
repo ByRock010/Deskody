@@ -211,6 +211,7 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
 - **Önerilen şarkılar** şarkı adının yanındaki kapaklardır: YouTube Music’te ana sayfanızın ilk
   şarkıları, Spotify uygulamasında Daily Mix listelerinizden şarkılar. Adını görmek için üzerine
   gelin, çalmak için tıklayın, devamı için yana kaydırın. Sağ tıkla sıraya da eklenir.
+  Üstlerindeki küçük ok sonraki şarkıları getirir.
 - **Sözler** (sağ altta) YouTube Music’te çalan şarkının sözlerini, varsa gösterir.
 - **Kalp** çalan şarkıyı beğenir veya beğeniyi geri alır. Spotify uygulamasında ve oturum
   açılmış YouTube Music’te çalışır.
@@ -238,7 +239,7 @@ ve oturum açtığınız YouTube Music’le çalışır. Sanatçılar, podcast�
 
 YouTube Music’te sıra ve kalp için Deskody Bridge 0.1.10, listeye kaydetmek için 0.1.11, kitaplık
 için 0.1.13, tekrar ve karıştırma için 0.1.14, sıradakiler ve sözler için 0.1.16 gerekir.
-Sıradakileri değiştirmek için 0.1.17 gerekir; 0.1.16’da yalnızca liste görünür. Önerilen şarkılar için 0.1.19 gerekir. Spotify Web API ile sıra, tekrar ve
+Sıradakileri değiştirmek için 0.1.17 gerekir; 0.1.16’da yalnızca liste görünür. Önerilen şarkılar için 0.1.21 gerekir. Spotify Web API ile sıra, tekrar ve
 karıştırma çalışır ama beğenemez, listeye kaydedemez ve kitaplığı açamazsınız. Diğer oynatıcılar bunların hiçbirini desteklemez.
 
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.

@@ -44,7 +44,8 @@ not create a notch window; their existing quick panel is unchanged.
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
 - Covers of suggested songs fill the room right of the title: three to five, by the length of the
-  title; the panel does not grow. See **Suggested songs**.
+  title; the panel does not grow. A small arrow above the last one refreshes them. See
+  **Suggested songs**.
 - The magnifying glass beside the collapse button opens music search. See below.
 - The books beside flow control show the user's library. They are hidden unless the
   snapshot sets `hasCollection`. See **Library**.
@@ -177,8 +178,11 @@ favourite lists. Artists, profiles and podcasts are left out: they have no link 
 **Suggested songs.** `hasSuggestions` offers them. The host sends `suggestions` (`request`,
 `playerId`); `desktop.rs` answers through `deskody_notch_suggestions` with up to twenty songs, then
 their covers. It asks for a new player at once and otherwise only while collapsed, when the last
-answer is over half an hour old; a failure is retried after two minutes and never shown. What
-arrives while covers are on screen waits for the next opening. Pointing at a cover shows its title
+answer is over half an hour old (ten minutes for the browser, which reads the page it shows); a
+failure is retried after two minutes and never shown. What arrives while covers are on screen waits
+for the next opening. The arrow sends `more`: the next songs of the same home page or Daily Mixes,
+because reading those again would mostly give the same ones. They replace the covers at once, and a
+failure is shown. Pointing at a cover shows its title
 and artist in the labels of the current song. A click sends `playTarget`, the context menu and
 VoiceOver also `queue`. Nothing is saved. `native/notch_suggestions.m` draws the covers.
 

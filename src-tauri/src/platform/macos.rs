@@ -370,11 +370,11 @@ impl Platform for MacOs {
         }
         spotify_desktop::upcoming()
     }
-    fn suggestions(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+    fn suggestions(&mut self, player: &str, more: bool) -> Result<Vec<SavedMusic>> {
         if player != SPOTIFY {
             return Err(err("Bu oynatıcının önerileri okunamıyor"));
         }
-        spotify_desktop::suggestions()
+        spotify_desktop::suggestions(more)
     }
     fn edit_queue(&mut self, player: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
         if player != SPOTIFY {

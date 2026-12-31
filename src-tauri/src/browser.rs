@@ -93,6 +93,9 @@ pub struct BrowserCommand {
     pub entry: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// Asks `suggestions` for the songs after those it gave last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more: Option<bool>,
 }
 impl BrowserCommand {
     /// Waits for YouTube Music's servers, not just for the page.
@@ -847,11 +850,18 @@ impl crate::platform::Platform for WithBrowser {
             .filter_map(SavedMusic::checked_song)
             .collect())
     }
-    fn suggestions(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+    fn suggestions(&mut self, player: &str, more: bool) -> Result<Vec<SavedMusic>> {
         if player != YOUTUBE_MUSIC {
-            return self.native.suggestions(player);
+            return self.native.suggestions(player, more);
         }
-        let songs = self.ask("suggestions", None)?.suggestions;
+        let command = BrowserCommand {
+            id: uuid::Uuid::new_v4().to_string(),
+            action: "suggestions".into(),
+            more: more.then_some(true),
+            ..Default::default()
+        };
+        let answer = self.exchange_known(command)?.command_result;
+        let songs = answer.ok_or_else(|| err(RELOAD))?.suggestions;
         Ok(songs
             .into_iter()
             .filter_map(SavedMusic::checked_song)
@@ -976,7 +986,7 @@ mod tests {
     fn suggestions_keep_only_songs_that_can_be_played() {
         let read = |error, result| {
             answered("suggestions", error, result, |p| {
-                p.suggestions(YOUTUBE_MUSIC)
+                p.suggestions(YOUTUBE_MUSIC, true)
             })
         };
         let song = |kind: &str, url: &str| serde_json::json!({"kind": kind, "title": "Next", "artist": "Band", "url": url});

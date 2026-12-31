@@ -3,7 +3,8 @@
 #import "notch_suggestions.h"
 
 static const CGFloat dnSuggestedSize = 36, dnSuggestedStep = 42;
-static const NSTimeInterval dnSuggestedAge = 1800, dnSuggestedRetry = 120;
+// The browser reads the home page it already shows; Spotify needs several commands.
+static const NSTimeInterval dnSuggestedPageAge = 600, dnSuggestedAge = 1800, dnSuggestedRetry = 120;
 static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
 
 @class DeskodyNotchSuggestion;
@@ -154,19 +155,35 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
         self.player = player;
         self.waiting = nil;
         self.askedAt = self.readAt = 0;
+        _refreshing = NO;
         [self showSongs:@[]];
     }
-    BOOL needed = !self.readAt || (!inUse && now - self.readAt > dnSuggestedAge);
+    NSTimeInterval age = [player hasPrefix:@"browser:"] ? dnSuggestedPageAge : dnSuggestedAge;
+    BOOL needed = !self.readAt || (!inUse && now - self.readAt > age);
     if (!needed || (self.askedAt && now - self.askedAt < dnSuggestedRetry)) return;
-    self.askedAt = now;
-    self.request++;
-    if (self.onRequest) self.onRequest(self.request);
+    [self ask:NO];
 }
+- (void)ask:(BOOL)more {
+    self.askedAt = NSProcessInfo.processInfo.systemUptime;
+    self.request++;
+    BOOL changed = _refreshing != more;
+    _refreshing = more;
+    if (self.onRequest) self.onRequest(self.request, more);
+    if (changed) [self changed];
+}
+- (void)refresh { if (self.player && !self.refreshing) [self ask:YES]; }
 - (void)receive:(NSDictionary *)payload {
     if ([payload[@"request"] unsignedIntegerValue] != self.request) return;
     NSString *artwork = dnSuggestedText(payload[@"artwork"]);
     if (artwork.length) { [self receiveCover:artwork urls:payload[@"urls"]]; return; }
-    if (![payload[@"songs"] isKindOfClass:NSArray.class]) return;
+    BOOL wanted = self.refreshing;
+    _refreshing = NO;
+    if (![payload[@"songs"] isKindOfClass:NSArray.class]) {
+        if (!wanted) return;
+        [self changed];
+        if (self.onError) self.onError(dnSuggestedText(payload[@"error"]));
+        return;
+    }
     NSMutableArray *songs = [NSMutableArray new];
     for (NSDictionary *song in payload[@"songs"]) {
         if (![song isKindOfClass:NSDictionary.class] || !dnSuggestedText(song[@"url"]).length) continue;
@@ -176,9 +193,10 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
         [songs addObject:kept];
     }
     self.readAt = NSProcessInfo.processInfo.systemUptime;
-    // Nothing changes under the pointer.
-    if (self.inUse && self.covers.count) self.waiting = songs;
+    // Nothing changes under the pointer, unless the user asked for it.
+    if (self.inUse && self.covers.count && !wanted) self.waiting = songs;
     else [self showSongs:songs];
+    if (wanted) { [self scrollTo:0 animated:NO]; [self changed]; }
 }
 - (void)begin {
     if (self.waiting) [self showSongs:self.waiting];
@@ -186,7 +204,7 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
 }
 - (void)showSongs:(NSArray<NSDictionary *> *)songs {
     self.waiting = nil;
-    if (!songs.count && !self.covers.count) return;
+    if ([songs isEqual:[self.covers valueForKey:@"song"]]) return;
     for (NSView *cover in self.covers) [cover removeFromSuperview];
     NSMutableArray *covers = [NSMutableArray new];
     for (NSDictionary *song in songs) {
