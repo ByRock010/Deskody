@@ -1,3 +1,19 @@
+# Deskody 0.1.25 packages — 2026-12-31
+
+- Built the universal DMG, the update package and the Bridge 0.1.21 ZIP. The DMG and the update package
+  hold the same application for Apple Silicon and Intel; its ad-hoc signature is valid and it needs
+  macOS 12. The extension equals the one of 0.1.24.
+- After the version change Rust (138), Vitest (84), Playwright (53), Clippy for macOS and the Windows GNU
+  target, rustfmt and the off-screen notch and menu suites passed. The on-screen menu suite passed before
+  it, on the same native code. The part of the notch suite that moves the pointer was not run.
+- Apart from the version, both lock files equal those of 0.1.24, whose dependencies were compared with
+  the OSV database on the same day.
+- A build numbered 0.1.24 with the panel runs on the owner's Apple Silicon Mac; the owner then asked for
+  this release. The owner's signature was then checked against the application's public key. The update
+  from an installed 0.1.24, an Intel Mac and a second display were still open when this was written.
+
+---
+
 # The notch's features in the menu bar — 2026-12-31
 
 - Rust (138), Vitest (84), Playwright (53), Clippy for macOS and the Windows GNU target and rustfmt
