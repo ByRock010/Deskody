@@ -1,3 +1,18 @@
+# Deskody 0.1.24 packages — 2026-12-31
+
+- Built the universal DMG, the update package and the Bridge 0.1.21 ZIP. The DMG and the update package
+  hold the same application for Apple Silicon and Intel; its ad-hoc signature is valid and it needs
+  macOS 12. The ZIP equals the extension build.
+- The tests of the entry below ran after the version change. The part of the notch suite that moves the
+  pointer was not run. The update code did not change since 0.1.23.
+- Dependencies were compared with the OSV database. On macOS only `url` 2.5.8 is affected
+  (RUSTSEC-2026-0592); neither Deskody nor its macOS libraries call that function. The Windows and Linux
+  dependencies have further entries that were not examined.
+- The owner's signature, the update from an installed 0.1.23 and an Intel Mac were still open when this
+  was written.
+
+---
+
 # Suggested songs in the notch — 2026-12-31
 
 - Rust (138), Vitest (82), Playwright (53), Clippy for macOS and the Windows GNU target, rustfmt and
