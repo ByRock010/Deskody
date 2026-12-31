@@ -1,21 +1,44 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Deskody · Eşleştirme</title>
+    <title data-text="pageTitle"></title>
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
     <main>
       <span class="label">DESKODY</span>
-      <h1>Müziğin, akışına bağlansın.</h1>
+      <h1 data-text="heading"></h1>
       <p>
-        Masaüstü uygulamasında Ayarlar → Tarayıcı köprüsünü açın. Eşleştirme
-        anahtarını aşağıya yapıştırın.
+        <span data-text="intro"></span>
+        <a
+          href="https://github.com/ByRock010/Deskody/releases/latest"
+          target="_blank"
+          rel="noreferrer"
+          data-text="getApp"
+        ></a>
       </p>
+      <!-- The Chrome Web Store wants this above the button that agrees to it. -->
+      <section>
+        <h2 data-text="sentTitle"></h2>
+        <ul>
+          <li data-text="sentTab"></li>
+          <li data-text="sentSound"></li>
+          <li data-text="sentMusic"></li>
+        </ul>
+        <p>
+          <span data-text="sentWhere"></span>
+          <a
+            href="https://github.com/ByRock010/Deskody/blob/main/PRIVACY.md"
+            target="_blank"
+            rel="noreferrer"
+            data-text="privacy"
+          ></a>
+        </p>
+      </section>
       <form>
-        <label for="token">Eşleştirme anahtarı</label
+        <label for="token" data-text="key"></label
         ><input
           id="token"
           type="password"
@@ -24,17 +47,10 @@
           maxlength="64"
           autocomplete="off"
           spellcheck="false"
-        /><button type="submit">Bağlantıyı kaydet</button>
+        /><button type="submit" data-text="save"></button>
       </form>
       <p id="status" role="status"></p>
-      <p class="note">
-        Yalnızca bu bilgisayardaki 127.0.0.1:43827 adresiyle iletişim kurulur.
-        Algılanan geçmiş, URL sorguları ve gizli sekmeler paylaşılmaz. Kurala
-        girdiğiniz müzik bağlantısının oynatma bilgileri kullanılır. YouTube
-        Music kontrolü için music.youtube.com sekmesini açık tutun.
-        Eşleştirdiğiniz tarayıcı profilini kullanın; aynı anda tek profil
-        desteklenir.
-      </p>
+      <p class="note" data-text="usage"></p>
     </main>
     <script src="options.js"></script>
   </body>

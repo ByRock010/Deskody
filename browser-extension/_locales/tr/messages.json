@@ -1,0 +1,68 @@
+{
+  "description": {
+    "message": "Etkin sekmenizi ve YouTube Music’i bu bilgisayardaki Deskody uygulamasına bağlar."
+  },
+  "actionTitle": {
+    "message": "Deskody ayarları"
+  },
+  "pageTitle": {
+    "message": "Deskody · Eşleştirme"
+  },
+  "heading": {
+    "message": "Müziğin, akışına bağlansın."
+  },
+  "intro": {
+    "message": "Deskody Bridge, Deskody masaüstü uygulamasıyla çalışır. Uygulamada Ayarlar → Tarayıcı köprüsünü açın, eşleştirme anahtarını gösterip buraya yapıştırın."
+  },
+  "getApp": {
+    "message": "Deskody uygulamasını edinin"
+  },
+  "key": {
+    "message": "Eşleştirme anahtarı"
+  },
+  "save": {
+    "message": "Kabul et ve bağlan"
+  },
+  "sentTitle": {
+    "message": "Eklenti neleri paylaşır?"
+  },
+  "sentTab": {
+    "message": "Kullandığınız sekmenin adresini ve başlığını; kurallarınız buna göre çalışır. Adresin “?” veya “#” işaretinden sonraki bölümü çıkarılır."
+  },
+  "sentSound": {
+    "message": "Başka bir sekmede ses çalıp çalmadığını."
+  },
+  "sentMusic": {
+    "message": "YouTube Music’te çalanı ve Deskody’de açtığınızda sıranızı, listelerinizi, önerileri ve sözleri."
+  },
+  "sentWhere": {
+    "message": "Bunlar yalnızca bu bilgisayardaki Deskody uygulamasına (127.0.0.1:43827), uygulama anahtarınızı bildiğini kanıtladıktan sonra gönderilir. Gizli sekmeler ve tarama geçmişiniz hiçbir zaman paylaşılmaz."
+  },
+  "usage": {
+    "message": "YouTube Music’i yönetmek için bir music.youtube.com sekmesini açık tutun. Aynı anda tek tarayıcı profilini eşleştirin."
+  },
+  "privacy": {
+    "message": "Gizlilik politikası"
+  },
+  "badKey": {
+    "message": "Anahtar 64 onaltılık karakter olmalı."
+  },
+  "saved": {
+    "message": "Kaydedildi. Bağlantı kuruluyor…"
+  },
+  "connected": {
+    "message": "Bağlı"
+  },
+  "waiting": {
+    "message": "Masaüstü bağlantısı bekleniyor"
+  },
+  "checkKey": {
+    "message": "Eşleştirme anahtarını ve Deskody’deki tarayıcı köprüsünü kontrol edin."
+  },
+  "updateApp": {
+    "message": "Bu eklenti için Deskody uygulamasını güncelleyin."
+  },
+  "unreachable": {
+    "message": "Deskody’ye ulaşılamıyor. Uygulamayı açın ve tarayıcı köprüsünü etkinleştirin."
+  }
+}

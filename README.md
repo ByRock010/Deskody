@@ -295,7 +295,9 @@ After updating extension files, click **Reload** in the browser extension manage
 
 ### Bridge privacy
 
-The extension uses `tabs`, `storage`, `alarms` and loopback access. A small HTTP(S) heartbeat script keeps MV3 connectivity alive without reading page content. `music.js` accesses media only on `music.youtube.com`. Incognito tabs, URL queries/fragments and browsing history are not sent as detected context. User-provided playback links are separate commands with only necessary parameters (`v`, `list`, `start_radio`, `index`, `params`). System audio is not recorded.
+The [privacy policy](PRIVACY.md) lists everything the extension and the app handle.
+
+The extension uses `tabs`, `storage`, `alarms` and loopback access. From Bridge 0.1.22, it runs only on `music.youtube.com`; earlier versions, and the Firefox build, also run a small heartbeat script on other sites that reads no page content. Incognito tabs, URL queries/fragments and browsing history are not sent as detected context. User-provided playback links are separate commands with only necessary parameters (`v`, `list`, `start_radio`, `index`, `params`). System audio is not recorded.
 
 The bridge listens only on `127.0.0.1:43827`. Requests are limited to 256 KiB; Host, Origin and constant-time Bearer authentication are checked. From Bridge 0.1.15, the extension sends the key and tab context only after the app has proved that it knows the key, so update the app before the extension. If the key may have leaked, choose **Show pairing key → Create a new key** and paste the new one into the extension. Context expires after eight seconds. Web pages receive no CORS access. The pairing key has user-only file permissions, which are not a substitute for OS isolation against malicious processes running as the same user.
 

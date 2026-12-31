@@ -31,7 +31,7 @@ Rust, Node.js, Visual Studio veya kaynak kod indirmeniz gerekmez.
 - Deskody uygulamasında Ayarlar → Tarayıcı köprüsünü açın ve eşleştirme
   anahtarını kopyalayın.
 - Eklentinin simgesine tıklayın veya Ayrıntılar → Uzantı seçenekleri
-  sayfasını açın; anahtarı yapıştırıp "Bağlantıyı kaydet"e basın.
+  sayfasını açın; anahtarı yapıştırıp "Kabul et ve bağlan"a basın.
 - Aynı tarayıcı profilinde music.youtube.com'u açın. Önceden açıksa
   sekmeyi yenileyin. Hesabınıza giriş yapıp bir kez müzik çalın.
 - Deskody'de YouTube Music kaynağını seçin. Sekme/PWA açık kalmalı;

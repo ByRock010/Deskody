@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "release:macos": "node scripts/release-macos.mjs",
     "extension:build": "node scripts/package-extension.mjs",
+    "extension:store": "node scripts/package-extension.mjs --store",
     "format": "prettier --write src tests browser-extension scripts *.ts *.json"
   },
   "dependencies": {

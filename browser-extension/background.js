@@ -91,7 +91,7 @@ function startOpen(music, command, musicState) {
   })();
 }
 
-// Content scripts run on every site and never need the pairing key. Firefox before
+// Content scripts run inside web pages and never need the pairing key. Firefox before
 // it supported this method keeps its default.
 void api.storage.local
   .setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })
@@ -372,6 +372,7 @@ api.runtime.onMessage.addListener((message) => {
   if (message.type === "heartbeat") void report();
 });
 api.action.onClicked.addListener(() => api.runtime.openOptionsPage());
-// MV3 workers may suspend; the music content script and alarm wake the worker.
+// Each report uses the tabs API, which keeps Chrome's worker from being suspended.
+// Should it stop anyway, tab events, the music page and the alarm wake it.
 setInterval(report, 1500);
 void report();

@@ -96,12 +96,14 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
       ),
     );
   }
-  // Runs with the rights of the script that is present on every site.
-  const everywhere = join(extension, "heartbeat.js");
+  // Has the rights of the extension's own script inside YouTube Music.
+  const manifestPath = join(extension, "manifest.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.content_scripts.push({ matches: ["http://127.0.0.1/*"], js: ["probe.js"] });
+  await writeFile(manifestPath, JSON.stringify(manifest));
   await writeFile(
-    everywhere,
-    (await readFile(everywhere, "utf8")) +
-      `\nchrome.storage.local.get("token").then(
+    join(extension, "probe.js"),
+    `chrome.storage.local.get("token").then(
         ({ token }) => { document.documentElement.dataset.key = token ? "readable" : "empty"; },
         () => { document.documentElement.dataset.key = "denied"; });\n`,
   );
@@ -124,8 +126,11 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     const id = new URL(worker.url()).hostname;
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/options.html`);
-    await page.getByLabel("Eşleştirme anahtarı").fill("a".repeat(64));
-    await page.getByRole("button", { name: "Bağlantıyı kaydet" }).click();
+    await expect(page).toHaveTitle("Deskody · Pairing");
+    await expect(page.getByRole("listitem")).toHaveCount(3);
+    await page.getByLabel("Pairing key").fill("a".repeat(64));
+    await page.getByRole("button", { name: "Agree and connect" }).click();
+    await expect(page.getByRole("status")).toHaveText("Connected", { timeout: 15000 });
     await page.goto("http://127.0.0.1:1420/?private=secret#sensitive");
     await expect
       .poll(() => bodies.some((b) => b.url === "http://127.0.0.1:1420/"), {

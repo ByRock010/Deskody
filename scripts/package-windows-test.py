@@ -34,8 +34,9 @@ if data[pe:pe+4] != b'PE\0\0':
 
 subprocess.run(['node', 'scripts/package-extension.mjs'], cwd=ROOT, check=True)
 manifest = json.loads((ROOT / 'dist-extensions/chromium/manifest.json').read_text())
-files = {'manifest.json', 'background.js', 'media-target.js', 'heartbeat.js',
-         'music.js', 'music-page.js', 'options.html', 'options.css', 'options.js'}
+files = {'manifest.json', 'background.js', 'media-target.js', 'music.js', 'music-page.js',
+         'options.html', 'options.css', 'options.js', '_locales/en/messages.json',
+         '_locales/tr/messages.json', *(f'icons/{size}.png' for size in (16, 32, 48, 128))}
 args.output.mkdir(parents=True, exist_ok=True)
 name = f'Deskody-{version}-Windows-x64-test'
 archive = args.output / f'{name}.zip'
@@ -46,6 +47,7 @@ with tempfile.TemporaryDirectory(prefix='deskody-windows-') as temporary:
     shutil.copy2(installer, package / installer.name)
     # An allowlist excludes browser profiles, caches, settings and pairing keys.
     for file in sorted(files):
+        (bridge / file).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / 'dist-extensions/chromium' / file, bridge / file)
     for source, destination in [('WINDOWS-TEST-KURULUM.txt', 'ONCE-BENI-OKU.txt'),
                                 ('WINDOWS-TEST-SONUCLARI.txt', 'TEST-SONUCLARI.txt')]:

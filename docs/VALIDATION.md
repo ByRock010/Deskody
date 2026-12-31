@@ -1,3 +1,16 @@
+# Deskody Bridge 0.1.22 for the Chrome Web Store — 2026-12-31
+
+- The Chromium extension no longer runs a script on every site. In Chromium without a debugger, on a page
+  other than YouTube Music, the app's stand-in kept receiving reports for 95 seconds with at most 1.6
+  seconds between them, with and without the script; the app drops a report after 8 seconds. With the
+  stand-in unreachable for the first 60 seconds, reports began 0.7 seconds after it answered. Firefox was
+  not measured and keeps the script.
+- The settings page is in English and Turkish and names the shared data above the button that agrees to it.
+- Vitest, the Playwright extension tests and the store build in Chromium passed. The store's own check, the
+  installed app with 0.1.22 and a real YouTube Music account were still open when this was written.
+
+---
+
 # Deskody 0.1.25 packages — 2026-12-31
 
 - Built the universal DMG, the update package and the Bridge 0.1.21 ZIP. The DMG and the update package

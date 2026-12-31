@@ -1,0 +1,68 @@
+{
+  "description": {
+    "message": "Connect your active tab and YouTube Music to the Deskody app on this computer."
+  },
+  "actionTitle": {
+    "message": "Deskody settings"
+  },
+  "pageTitle": {
+    "message": "Deskody · Pairing"
+  },
+  "heading": {
+    "message": "Connect your music to your focus."
+  },
+  "intro": {
+    "message": "Deskody Bridge works with the Deskody desktop app. In the app, open Settings → Browser bridge, show the pairing key and paste it here."
+  },
+  "getApp": {
+    "message": "Get the Deskody app"
+  },
+  "key": {
+    "message": "Pairing key"
+  },
+  "save": {
+    "message": "Agree and connect"
+  },
+  "sentTitle": {
+    "message": "What the extension shares"
+  },
+  "sentTab": {
+    "message": "The address and title of the tab you are using, so that your rules can follow it. The part of the address after “?” or “#” is removed."
+  },
+  "sentSound": {
+    "message": "Whether another tab is playing sound."
+  },
+  "sentMusic": {
+    "message": "What plays in YouTube Music, and your queue, lists, suggestions and lyrics when you open them in Deskody."
+  },
+  "sentWhere": {
+    "message": "All of this goes only to the Deskody app on this computer (127.0.0.1:43827), after the app has proved that it knows your key. Incognito tabs and your browsing history are never shared."
+  },
+  "usage": {
+    "message": "Keep a music.youtube.com tab open to control YouTube Music. Pair one browser profile at a time."
+  },
+  "privacy": {
+    "message": "Privacy policy"
+  },
+  "badKey": {
+    "message": "The key must have 64 hexadecimal characters."
+  },
+  "saved": {
+    "message": "Saved. Connecting…"
+  },
+  "connected": {
+    "message": "Connected"
+  },
+  "waiting": {
+    "message": "Waiting for the desktop app"
+  },
+  "checkKey": {
+    "message": "Check the pairing key and the browser bridge in Deskody."
+  },
+  "updateApp": {
+    "message": "Update the Deskody app to use this extension."
+  },
+  "unreachable": {
+    "message": "Deskody cannot be reached. Open the app and turn on the browser bridge."
+  }
+}
