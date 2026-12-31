@@ -84,6 +84,13 @@ pub struct BrowserCommand {
     pub shuffle: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repeat: Option<Repeat>,
+    /// Asks `upcoming` to name each place in the queue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
 }
 impl BrowserCommand {
     /// Waits for YouTube Music's servers, not just for the page.
@@ -91,7 +98,7 @@ impl BrowserCommand {
         self.url.is_some()
             || matches!(
                 self.action.as_str(),
-                "transition" | "playlists" | "save" | "collection" | "lyrics"
+                "transition" | "playlists" | "save" | "collection" | "lyrics" | "queuePlay"
             )
     }
 }
@@ -439,6 +446,7 @@ pub fn command(
         playlist: None,
         shuffle: None,
         repeat: None,
+        ..Default::default()
     };
     send_command(bridge, command, cancel)
 }
@@ -561,15 +569,21 @@ impl WithBrowser {
             id: uuid::Uuid::new_v4().to_string(),
             action: action.into(),
             track_id: track_id.map(str::to_owned),
+            entries: (action == "upcoming").then_some(true),
             ..Default::default()
         };
-        exchange(&self.bridge, command, &self.cancel)
-            .map_err(|error| match error.to_string().as_str() {
-                "Geçersiz medya komutu" => err(RELOAD),
-                _ => error,
-            })?
+        self.exchange_known(command)?
             .command_result
             .ok_or_else(|| err(RELOAD))
+    }
+    /// An older extension refuses commands it does not know.
+    fn exchange_known(&self, command: BrowserCommand) -> Result<BrowserContext> {
+        exchange(&self.bridge, command, &self.cancel).map_err(|error| {
+            match error.to_string().as_str() {
+                "Geçersiz medya komutu" => err(RELOAD),
+                _ => error,
+            }
+        })
     }
 }
 impl crate::platform::Platform for WithBrowser {
@@ -702,6 +716,7 @@ impl crate::platform::Platform for WithBrowser {
                     playlist: None,
                     shuffle: None,
                     repeat: None,
+                    ..Default::default()
                 },
                 &self.cancel,
             )
@@ -768,6 +783,7 @@ impl crate::platform::Platform for WithBrowser {
                 volume: None,
                 fade_ms: None,
                 pause: None,
+                ..Default::default()
             },
             &self.cancel,
         )
@@ -821,6 +837,24 @@ impl crate::platform::Platform for WithBrowser {
             .into_iter()
             .filter_map(SavedMusic::checked_song)
             .collect())
+    }
+    fn edit_queue(&mut self, player: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.edit_queue(player, entry, edit);
+        }
+        let (action, after) = match edit {
+            QueueEdit::Play => ("queuePlay", None),
+            QueueEdit::Move { after } => ("queueMove", after.clone()),
+            QueueEdit::Remove => ("queueRemove", None),
+        };
+        self.exchange_known(BrowserCommand {
+            id: uuid::Uuid::new_v4().to_string(),
+            action: action.into(),
+            entry: Some(entry.to_owned()),
+            after,
+            ..Default::default()
+        })
+        .map(|_| ())
     }
     fn lyrics(&mut self, player: &str, track_id: &str) -> Result<Lyrics> {
         if player != YOUTUBE_MUSIC {
@@ -949,6 +983,48 @@ mod tests {
         }
     }
     #[test]
+    fn queue_changes_name_the_place_and_need_a_current_extension() {
+        let edits = [
+            ("queuePlay", QueueEdit::Play),
+            ("queueRemove", QueueEdit::Remove),
+            (
+                "queueMove",
+                QueueEdit::Move {
+                    after: Some("4".into()),
+                },
+            ),
+        ];
+        for (action, edit) in edits {
+            let run = |error| {
+                answered(action, error, None, |p| {
+                    p.edit_queue(YOUTUBE_MUSIC, "7", &edit)
+                })
+            };
+            run(None).unwrap();
+            for (error, expected) in &FAILURES[1..] {
+                assert_eq!(run(*error).unwrap_err().to_string(), *expected);
+            }
+        }
+        let song = |entry: &str| {
+            serde_json::json!({"kind": "track", "title": "Next", "artist": "Band",
+                "url": "https://music.youtube.com/watch?v=aaaaaaaaaaa", "entry": entry})
+        };
+        let answer = serde_json::json!({"upcoming": [song("7"), song("a b"), song("")]});
+        let found = answered("upcoming", None, Some(answer), |p| {
+            p.upcoming(YOUTUBE_MUSIC)
+        });
+        let entries: Vec<_> = found.unwrap().into_iter().map(|s| s.entry).collect();
+        assert_eq!(entries, ["7", "", ""]);
+        let command = BrowserCommand {
+            entry: Some("7".into()),
+            ..Default::default()
+        };
+        let sent = serde_json::to_value(command).unwrap();
+        assert_eq!(sent["entry"], "7");
+        // An older extension never sees fields it has no use for.
+        assert!(sent.get("after").is_none() && sent.get("entries").is_none());
+    }
+    #[test]
     fn lyrics_are_bounded_text() {
         let read = |error, result| {
             answered("lyrics", error, result, |p| {
@@ -1024,6 +1100,7 @@ mod tests {
             playlist: None,
             shuffle: None,
             repeat: None,
+            ..Default::default()
         })
         .unwrap();
         assert_eq!(payload["fadeMs"], 600);

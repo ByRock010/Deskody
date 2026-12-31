@@ -92,6 +92,24 @@ that YouTube Music now shows to some visitors.
 plain text with their source line, and are never stored. Empty text means that YouTube Music has
 none for the song.
 
+### Changing up next
+
+| Route | Move | Remove | Jump |
+| --- | --- | --- | --- |
+| macOS Spotify app | `queue move <from> <to>` | `queue remove <position>` | Moves the song to the front, then `next`; skipped songs stay |
+| YouTube Music, Bridge 0.1.17 | `MOVE_ITEM` in the page's queue store | The page's `queue.removeItem` | The page's `queue.selectQueueItem`; not during an ad |
+| Others | Not available | Not available | Not available |
+
+The commands are `queueMove` (`entry`, `after`), `queueRemove` and `queuePlay` (`entry`). An entry is
+the page's queue item ID or Spotify's `uid`. The extension names entries only when `upcoming` carries
+`entries: true`, so older desktop versions never see the field. Spotify's positions are looked up
+right before the change and the order is compared afterwards.
+
+YouTube Music keeps its suggestions apart from the queue. Moving one puts it into the queue with the
+suggestions above its new place (`SHIFT_AUTOPLAY_ITEMS`), so the order stays as shown. The page may
+replace what follows after a skip while `isRaarEnabled` is set; it clears this when the user changes
+the queue, and so does the extension. A queue on a cast device is not changed.
+
 ### Repeat and shuffle
 
 Both are `TransportAction`s that name the wanted state, so a repeated request changes nothing.

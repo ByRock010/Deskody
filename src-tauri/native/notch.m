@@ -407,6 +407,8 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) NSDictionary *pendingSeek;
 @property BOOL expanded;
 @property BOOL busy;
+// The running command changes a song in up next.
+@property BOOL editing;
 @property BOOL suspended;
 @property BOOL enabled;
 @property BOOL showNowPlaying;
@@ -621,6 +623,14 @@ static NSString *dnJSON(NSDictionary *value) {
             @"trackId":dnText(player[@"trackId"])}).UTF8String, false);
     };
     self.drawer.onResize = ^{ [weakSelf updateOpenedHeightAnimated:YES]; };
+    self.drawer.onEdit = ^BOOL (NSString *entry, NSDictionary *edit) {
+        DeskodyNotchHost *host = weakSelf;
+        if (!host || host.busy) return NO;
+        host.editing = YES;
+        [host send:@"queueEdit" payload:dnJSON(@{@"playerId":dnText([host player][@"id"]), @"entry":entry, @"edit":edit}) enabled:NO];
+        return YES;
+    };
+    self.drawer.onRelease = ^{ [weakSelf updatePointer:NSEvent.mouseLocation]; };
 }
 - (void)drawerPressed:(NSButton *)button {
     NSString *kind = button == self.lyrics ? @"lyrics" : @"upcoming";
@@ -1028,7 +1038,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.lastPointer = point;
     NSPoint local = [self localPoint:point];
     BOOL sameScreen = [self containsPointerOnScreen:point];
-    if (self.seek.dragging) return;
+    if (self.seek.dragging || (self.expanded && self.drawer.holding)) return;
     if (self.expanded) {
         // Typing keeps the search open; Escape, a click elsewhere or lost focus closes it.
         BOOL retained = self.searching || (sameScreen && NSPointInRect(local, NSInsetRect(self.openedRect, -10, -8)));
@@ -1068,7 +1078,7 @@ static NSString *dnJSON(NSDictionary *value) {
 - (void)setExpanded:(BOOL)expanded animated:(BOOL)animated {
     [self.hoverTimer invalidate]; self.hoverTimer = nil;
     [self.closeTimer invalidate]; self.closeTimer = nil;
-    if (!expanded) { [self releaseSearch]; self.showingRules = self.rulesView.active = NO; }
+    if (!expanded) { [self.drawer cancelDrag]; [self releaseSearch]; self.showingRules = self.rulesView.active = NO; }
     BOOL changed = self.expanded != expanded;
     // The notch always opens with the player alone. Until then the drawer fades with it.
     if (changed && expanded) [self.drawer closeAnimated:NO];
@@ -1662,6 +1672,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.seekAgain = NO;
     self.busy = self.choosing = self.searchCommand = NO;
     if (error) self.pendingSeek = nil;
+    if (self.editing) { self.editing = NO; [self.drawer finishEdit:!error]; }
     if (chose && self.searching) {
         self.searchView.busy = NO;
         if (error) { [self.searchView showError:error]; return; }

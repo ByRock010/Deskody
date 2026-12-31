@@ -1,3 +1,17 @@
+# Changing up next — 2026-12-31
+
+- Rust (135), Vitest (77), Playwright (53), Clippy for macOS, rustfmt and the off-screen drawer part of
+  the notch suite passed. The rest of the notch suite, which moves the pointer, was not run.
+- The extension's page script ran on the real YouTube Music page in a separate browser, signed out and
+  muted: moving songs and suggestions, removing both kinds, and jumping while playing and while paused.
+  The next song was then the one shown first.
+- The release bundle, still numbered 0.1.23, was installed on Apple Silicon. One instance runs, and settings,
+  music list and pairing key are unchanged.
+- The owner then tried it in the running app and confirmed that it works, without naming the player.
+  The Spotify commands were otherwise only tested with made-up queues.
+
+---
+
 # Deskody 0.1.23 packages — 2026-12-29
 
 - Built the universal DMG, the update package and the Bridge 0.1.16 ZIP. The DMG and the update package

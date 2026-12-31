@@ -140,8 +140,16 @@ notch always opens with the player alone, so nothing is read until a button is p
 request number is dropped. The snapshot sets `hasUpcoming` and `hasLyrics`; without them the button
 is hidden and an open drawer closes.
 
-- Up next shows up to 50 songs, four and a half rows at a time. It is a list, not a control: it does
-  not jump, remove or reorder. It is read again when the song or shuffle changes and after the search
+- Up next shows up to 50 songs, four and a half rows at a time. A song with an `entry` can be changed;
+  without one (an older extension, or Spotify places that share a name) its row is only information.
+  A click plays it, a drag moves it, and the row under the pointer shows play next, remove and a
+  handle. The context menu and VoiceOver offer the same, with move up and down.
+- The host sends `queueEdit` (`playerId`, `entry`, `edit`: `play`, `move` with `after`, or `remove`).
+  The list shows a move or removal at once and is read again after the answer; a refused change
+  returns to the earlier order with its error. `after` is the song above; without it the song plays next.
+- During a drag or an open context menu (`holding`) the notch ignores the pointer leaving. The list
+  scrolls near its edges, and a queue that arrives meanwhile waits for the drop. Closing the notch puts the song back.
+- The list is read again when the song or shuffle changes and after the search
   or another page closes; the earlier list stays until the answer arrives.
 - Lyrics scroll and name their source. Another song clears them at once. They do not follow the song
   line by line, because the page does not offer the times.

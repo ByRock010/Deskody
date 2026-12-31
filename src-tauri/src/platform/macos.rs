@@ -370,6 +370,17 @@ impl Platform for MacOs {
         }
         spotify_desktop::upcoming()
     }
+    fn edit_queue(&mut self, player: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
+        if player != SPOTIFY {
+            return Err(err("Bu oynatıcının sırası değiştirilemiyor"));
+        }
+        spotify_desktop::edit_queue(entry, edit)?;
+        // A paused Spotify may skip without starting the song.
+        if *edit == QueueEdit::Play {
+            self.play(player, None)?;
+        }
+        Ok(())
+    }
     fn media_key(&mut self) -> Result<()> {
         if !unsafe { mo_accessibility() } {
             return Err(err("Medya tuşu için Erişilebilirlik izni gerekli. Sistem izinleri bölümünde İzin ver’e basın."));

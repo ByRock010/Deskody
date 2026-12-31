@@ -38,6 +38,7 @@ Albüm kayıtları şarkılarla aynı `uri`, `name`, `artists` ve `image` alanla
 - `queue add <uri>` yalnızca şarkı kabul eder. Hiçbir şey eklemese de “Added to queue” yazar. Bu yüzden Deskody `queue list --format json` çıktısındaki `next_tracks[]` içinde şarkıyı arar; bulamazsa hata gösterir.
 - `library contains <uri> --format json`, `{"contains":{"<uri>":true}}` döndürür. `library add` ve `library remove` sonrasında durum yeniden okunur.
 - Sıra komutundan önce etkin cihazın bu Mac olduğu doğrulanır.
+- 2026-12-31’de yardım metninde `queue move <from> <to>` ve `queue remove <position>` görüldü (konumlar 0’dan başlar). Bir şarkıya doğrudan geçen komut yok: Deskody şarkıyı başa taşıyıp `next` çağırır. Her değişiklikten sonra sıra yeniden okunup karşılaştırılır. Bu komutlar gerçek bir hesapta henüz denenmedi.
 - `library list --type playlist` listelerin sahibini söylemez. Bu yüzden her liste `playlist get <uri> --format json` ile okunur (aynı anda en çok sekiz komut). Yalnızca `is_owned` veya `collaborative` olanlar sunulur. Artık bulunmayan listenin adı boştur; atlanır.
 - `playlist add <liste> <şarkı>` öncesinde ve sonrasında listenin `tracks[].uri` alanlarına bakılır: şarkı zaten varsa eklenmez, eklendikten sonra görünmezse hata gösterilir. `track_count`, dönen şarkı sayısından büyük olabildiği için ölçüt değildir.
 

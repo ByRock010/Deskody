@@ -1075,10 +1075,11 @@ static void checkOverlayMembership(NSString *message) {
     }
 }
 @end
-static NSMutableArray<NSDictionary *> *asked;
+static NSMutableArray<NSDictionary *> *asked, *edited;
 static void drawerAction(const char *name, const char *payload, bool enabled) {
     (void)enabled;
     NSString *kind = [NSString stringWithUTF8String:name];
+    if ([kind isEqual:@"queueEdit"]) [edited addObject:object(payload)];
     if (![@[@"upcoming", @"lyrics"] containsObject:kind]) return;
     NSMutableDictionary *question = [object(payload) mutableCopy];
     question[@"kind"] = kind;
@@ -1092,6 +1093,128 @@ static void answerDrawer(NSDictionary *payload) {
 static BOOL fitsCanvas(void) {
     return NSMaxY(notchHost.openedRect) + notchHost.shape.shadowRadius <= notchHost.root.bounds.size.height
         && NSMaxY([notchHost.drawer convertRect:notchHost.drawer.bounds toView:notchHost.root]) <= NSMaxY(notchHost.openedRect) + .01;
+}
+static void settle(NSTimeInterval seconds) { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
+static void finishEdit(const char *error) { deskody_notch_result(error); settle(.1); }
+static NSString *order(void) {
+    NSMutableString *entries = [NSMutableString new];
+    for (DeskodyNotchSong *row in notchHost.drawer.rows) {
+        check(row.frame.origin.y == row.index * dnSongHeight && row.index == [notchHost.drawer.rows indexOfObject:row], @"a row is where its number says");
+        [entries appendString:row.entry];
+    }
+    return entries;
+}
+// `y` is counted from the top of the visible part of the list.
+static NSEvent *mouseAt(NSEventType type, CGFloat y) {
+    NSClipView *clip = notchHost.drawer.scroll.contentView;
+    NSPoint point = [clip convertPoint:NSMakePoint(120, clip.bounds.origin.y + y) toView:nil];
+    return [NSEvent mouseEventWithType:type location:point modifierFlags:0 timestamp:0 windowNumber:notchHost.panel.windowNumber
+        context:nil eventNumber:0 clickCount:1 pressure:1];
+}
+static NSDictionary *lastEdit(void) { NSDictionary *last = edited.lastObject; return last[@"edit"]; }
+static void testQueue(void) {
+    DeskodyNotchDrawer *drawer = notchHost.drawer;
+    edited = [NSMutableArray new];
+    NSMutableArray *songs = [NSMutableArray new];
+    for (NSUInteger i = 0; i < 12; i++) [songs addObject:@{@"kind":@"track", @"title":[NSString stringWithFormat:@"Harbour Lights %lu", (unsigned long)i + 1], @"artist":@"Low Tide",
+        @"url":@"https://music.youtube.com/watch?v=same0000000", @"entry":[NSString stringWithFormat:@"%c", (char)('a' + i)]}];
+    [notchHost.upcoming performClick:nil];
+    void (^answer)(NSArray *) = ^(NSArray *list) { answerDrawer(@{@"request":asked.lastObject[@"request"], @"upcoming":list}); };
+    answer(songs);
+    DeskodyNotchSong *(^row)(NSUInteger) = ^(NSUInteger i) { return (DeskodyNotchSong *)drawer.rows[i]; };
+    check([order() isEqual:@"abcdefghijkl"] && [row(0).accessibilityRole isEqual:NSAccessibilityButtonRole], @"songs with a place in the queue are controls");
+    check(row(1).next.hidden && row(1).remove.hidden && row(1).handle.hidden, @"a resting row shows no buttons");
+    row(0).pointed = row(1).pointed = YES;
+    check(reaches(row(1).next) && reaches(row(1).remove) && !row(1).handle.hidden && !row(1).playShade.hidden, @"the row under the pointer offers its actions");
+    check(row(0).next.hidden && reaches(row(0).remove), @"the first song already plays next");
+    check(NSMaxX(row(1).labels[0].frame) <= NSMinX(row(1).next.frame) && NSMaxX(row(1).next.frame) <= NSMinX(row(1).remove.frame)
+        && NSMaxX(row(1).remove.frame) <= NSMinX(row(1).handle.frame), @"a title ends before the buttons");
+    row(0).pointed = NO;
+    capture(@"/tmp/deskody-notch-queue-hover.png");
+    check([row(1).next.toolTip isEqual:@"Play next"] && row(1).accessibilityCustomActions.count == 4 && row(0).accessibilityCustomActions.count == 2, @"VoiceOver offers what fits the song's place");
+    check([row(1) menuForEvent:[NSEvent new]].itemArray.count == 5 && [[row(1) menuForEvent:[NSEvent new]].itemArray[1].title isEqual:@"Play next"], @"the context menu offers the same");
+
+    NSUInteger reads = asked.count;
+    [row(3).next performClick:nil];
+    check(edited.count == 1 && [edited[0][@"entry"] isEqual:@"d"] && [edited[0][@"playerId"] isEqual:@"browser:music.youtube.com"]
+        && [lastEdit() isEqual:@{@"kind":@"move"}], @"play next moves the song right after the current one");
+    check([order() isEqual:@"dabcefghijkl"], @"the list follows at once");
+    [row(1).remove performClick:nil];
+    [row(2) mouseDown:mouseAt(NSEventTypeLeftMouseDown, 90)];
+    [row(2) mouseUp:mouseAt(NSEventTypeLeftMouseUp, 90)];
+    check(edited.count == 1 && drawer.rows.count == 12, @"one change follows another");
+    finishEdit(NULL);
+    check(asked.count == reads + 1 && [order() isEqual:@"dabcefghijkl"], @"the queue is read again after a change");
+    answer(songs);
+    check([order() isEqual:@"abcdefghijkl"], @"the player's answer has the last word");
+
+    [row(1).remove performClick:nil];
+    check([lastEdit() isEqual:@{@"kind":@"remove"}] && [order() isEqual:@"acdefghijkl"], @"a removed song leaves at once");
+    finishEdit("Test: refused");
+    check([order() isEqual:@"abcdefghijkl"] && [notchHost.errorLabel.stringValue isEqual:@"Test: refused"] && fitsCanvas(), @"a refused change comes back with its reason");
+    notchHost.localError = nil;
+    [notchHost syncMedia];
+    answer(songs);
+
+    // From the first row to the middle of the third.
+    DeskodyNotchSong *first = row(0);
+    [first mouseDown:mouseAt(NSEventTypeLeftMouseDown, 18)];
+    [first mouseDragged:mouseAt(NSEventTypeLeftMouseDragged, 20)];
+    check(!drawer.holding, @"a shaky click is not a drag");
+    [first mouseDragged:mouseAt(NSEventTypeLeftMouseDragged, 92)];
+    check(drawer.holding && first.lifted && first.frame.origin.y == 74 && row(1).frame.origin.y == 0 && row(2).frame.origin.y == 36 && row(3).frame.origin.y == 108, @"the others make room for a dragged song");
+    capture(@"/tmp/deskody-notch-queue-drag.png");
+    // The next song starts and its queue arrives during the drag.
+    fixture[@"status"][@"player"][@"trackId"] = @"eeeeeeeeeee";
+    [notchHost applySnapshot:fixture];
+    answer([songs subarrayWithRange:NSMakeRange(1, 11)]);
+    check(drawer.dragged == first && drawer.rows.count == 12, @"a new queue does not end a drag");
+    NSUInteger before = edited.count;
+    [first mouseUp:mouseAt(NSEventTypeLeftMouseUp, 92)];
+    check(edited.count == before + 1 && [edited.lastObject[@"entry"] isEqual:@"a"] && [lastEdit() isEqual:(@{@"kind":@"move", @"after":@"c"})], @"a drop names the song above");
+    check([order() isEqual:@"bcadefghijkl"] && !drawer.holding && !first.lifted, @"the song stays where it was dropped");
+    finishEdit(NULL);
+    answer(songs);
+
+    before = edited.count;
+    [row(1) mouseDown:mouseAt(NSEventTypeLeftMouseDown, 54)];
+    [drawer.rows[1] mouseDragged:mouseAt(NSEventTypeLeftMouseDragged, 64)];
+    [drawer.rows[1] mouseUp:mouseAt(NSEventTypeLeftMouseUp, 64)];
+    check(edited.count == before && [order() isEqual:@"abcdefghijkl"], @"a song dropped in its place changes nothing");
+
+    first = row(0);
+    [first mouseDown:mouseAt(NSEventTypeLeftMouseDown, 18)];
+    [first mouseDragged:mouseAt(NSEventTypeLeftMouseDragged, NSHeight(drawer.scroll.frame) + 30)];
+    settle(1.5);
+    check(NSMaxY(drawer.scroll.documentVisibleRect) == NSHeight(drawer.scroll.documentView.frame) && drawer.place == 11, @"the list scrolls while a song is held at its edge");
+    [first mouseUp:mouseAt(NSEventTypeLeftMouseUp, NSHeight(drawer.scroll.frame) + 30)];
+    check([lastEdit() isEqual:(@{@"kind":@"move", @"after":@"l"})] && [order() isEqual:@"bcdefghijkla"], @"a song reaches the end of the list");
+    CGFloat offset = drawer.scroll.contentView.bounds.origin.y;
+    finishEdit(NULL);
+    answer(songs);
+    check(offset > 0 && drawer.scroll.contentView.bounds.origin.y == offset, @"reading the queue again does not scroll the list");
+
+    first = row(11);
+    [first mouseDown:mouseAt(NSEventTypeLeftMouseDown, 150)];
+    [first mouseDragged:mouseAt(NSEventTypeLeftMouseDragged, 90)];
+    before = edited.count;
+    [notchHost setExpanded:NO animated:NO];
+    check(!drawer.holding && edited.count == before && !drawer.scrollTimer, @"closing the notch puts a dragged song back");
+    [notchHost setExpanded:YES animated:NO];
+    [notchHost.upcoming performClick:nil];
+    answer(songs);
+
+    [row(2) mouseDown:mouseAt(NSEventTypeLeftMouseDown, 90)];
+    [row(2) mouseUp:mouseAt(NSEventTypeLeftMouseUp, 90)];
+    check([edited.lastObject[@"entry"] isEqual:@"c"] && [lastEdit() isEqual:@{@"kind":@"play"}] && drawer.rows.count == 12, @"a click plays the song");
+    finishEdit(NULL);
+    answer(@[songs[0]]);
+    [row(0).remove performClick:nil];
+    check(!drawer.rows.count && [drawer.message isEqual:@"Nothing else is in the queue."], @"removing the last song says that nothing follows");
+    finishEdit("Test: refused");
+    check([order() isEqual:@"a"] && !drawer.message.length, @"it comes back when the player refuses");
+    finishEdit(NULL);
+    [notchHost.upcoming performClick:nil];
 }
 // Lays the notch out without ever showing it, so that this can run while the Mac is in use.
 static void testDrawer(void) {
@@ -1161,6 +1284,9 @@ static void testDrawer(void) {
     answerDrawer(@{@"request":asked[0][@"request"], @"upcoming":songs});
     check(drawer.rows.count == 12 && !drawer.message.length && drawer.desiredHeight < 200 && fitsCanvas(), @"upcoming songs show four and a half rows");
     check([drawer.rows[0].accessibilityLabel isEqual:@"Rainy Window 1, Low Tide"], @"a song is read out with its artist");
+    ((DeskodyNotchSong *)drawer.rows[1]).pointed = YES;
+    check([drawer.rows[1].accessibilityRole isEqual:NSAccessibilityStaticTextRole] && ((DeskodyNotchSong *)drawer.rows[1]).remove.hidden && ![(DeskodyNotchSong *)drawer.rows[1] menuForEvent:[NSEvent new]],
+        @"a queue that cannot be changed stays information");
     answerDrawer(@{@"request":asked[0][@"request"], @"urls":@[songs[0][@"url"], songs[2][@"url"]], @"artwork":coverFixture()});
     capture(@"/tmp/deskody-notch-upcoming.png");
     [notchHost applySnapshot:fixture];
@@ -1213,6 +1339,7 @@ static void testDrawer(void) {
     [notchHost applySnapshot:fixture];
     [notchHost setExpanded:YES animated:NO];
     check(asked.count == before + 1 && drawer.hidden && notchHost.openedRect.size.height == closed, @"the notch opens with the player alone again");
+    testQueue();
     deskody_notch_destroy();
 }
 int main(int argc, const char **argv) { @autoreleasepool {

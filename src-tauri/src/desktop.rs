@@ -379,6 +379,10 @@ mod mac_menu {
                 "play" | "pause" | "resumeAutomation" => service.media(action).await,
                 "playTarget" => play_target(&app, &rule).await,
                 "queue" => service.queue(rule).await,
+                "queueEdit" => match serde_json::from_str(&rule) {
+                    Ok(request) => service.edit_queue(request).await,
+                    Err(_) => Err(crate::model::err("Geçersiz medya komutu")),
+                },
                 "like" => match serde_json::from_str(&rule) {
                     Ok(request) => service.like(request).await,
                     Err(_) => Err(crate::model::err("Geçersiz medya komutu")),

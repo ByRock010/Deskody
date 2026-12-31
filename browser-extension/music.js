@@ -11,7 +11,7 @@
             "Sayfa içi müzik köprüsü hazır değil. Eklentiyi ve YouTube Music sayfasını yenileyin.",
           ),
         );
-      }, ["queue", "playlists", "save", "collection", "lyrics", "shuffle", "repeat"].includes(action) ? 8000 : 1500);
+      }, ["queue", "playlists", "save", "collection", "lyrics", "shuffle", "repeat", "queuePlay"].includes(action) ? 8000 : 1500);
       function receive(event) {
         if (typeof event.detail !== "string") return;
         let data;
@@ -42,6 +42,9 @@
             playlist: command.playlist,
             shuffle: command.shuffle,
             repeat: command.repeat,
+            entries: command.entries,
+            entry: command.entry,
+            after: command.after,
           }),
         }),
       );
@@ -216,7 +219,7 @@
           operations.delete(operations.keys().next().value);
         return promise;
       }
-      if (!["play", "pause", "volume", "restore", "next", "previous", "seek", "queue", "like", "playlists", "save", "collection", "upcoming", "lyrics", "shuffle", "repeat"].includes(command.action))
+      if (!["play", "pause", "volume", "restore", "next", "previous", "seek", "queue", "like", "playlists", "save", "collection", "upcoming", "lyrics", "shuffle", "repeat", "queuePlay", "queueMove", "queueRemove"].includes(command.action))
         throw new Error("Geçersiz medya komutu");
       if (active) {
         active.controller.abort(

@@ -205,7 +205,9 @@ Oynatıcınız destekliyorsa şu düğmeler de görünür:
   Spotify’da yalnızca tek şarkılar eklenebilir. YouTube Music’te albüm ve listeler de
   eklenir; sıraya aldığınız şarkıların sonuna yerleşir.
 - **Sıradakiler** (sol altta) çentiği aşağı uzatıp sonra çalacak şarkıları gösterir. Kapatmak için
-  yeniden basın. Spotify uygulamasında ve YouTube Music’te çalışır.
+  yeniden basın. Spotify uygulamasında ve YouTube Music’te çalışır. Çalmak için şarkıya tıklayın,
+  yerini değiştirmek için sürükleyin. Üzerindeki düğmeler şarkıyı hemen sonraya alır veya sıradan
+  çıkarır; sağ tık da aynılarını sunar. Spotify uygulamasında bu yolla atladığınız şarkılar sırada kalır.
 - **Sözler** (sağ altta) YouTube Music’te çalan şarkının sözlerini, varsa gösterir.
 - **Kalp** çalan şarkıyı beğenir veya beğeniyi geri alır. Spotify uygulamasında ve oturum
   açılmış YouTube Music’te çalışır.
@@ -232,7 +234,8 @@ ve oturum açtığınız YouTube Music’le çalışır. Sanatçılar, podcast�
 Şarkılar listesi gösterilmez.
 
 YouTube Music’te sıra ve kalp için Deskody Bridge 0.1.10, listeye kaydetmek için 0.1.11, kitaplık
-için 0.1.13, tekrar ve karıştırma için 0.1.14, sıradakiler ve sözler için 0.1.16 gerekir. Spotify Web API ile sıra, tekrar ve
+için 0.1.13, tekrar ve karıştırma için 0.1.14, sıradakiler ve sözler için 0.1.16 gerekir.
+Sıradakileri değiştirmek için 0.1.17 gerekir; 0.1.16’da yalnızca liste görünür. Spotify Web API ile sıra, tekrar ve
 karıştırma çalışır ama beğenemez, listeye kaydedemez ve kitaplığı açamazsınız. Diğer oynatıcılar bunların hiçbirini desteklemez.
 
 Kapalıyken kameranın yanında küçük kapak ve yedi ince ses çubuğu görünür.

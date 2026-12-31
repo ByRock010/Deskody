@@ -152,6 +152,9 @@ pub fn save(track: &str, playlist: &str) -> Result<()> {
 pub fn collection() -> Result<Vec<SavedMusic>> {
     collection_with(read_library)
 }
+pub fn edit_queue(entry: &str, edit: &QueueEdit) -> Result<()> {
+    edit_queue_with(entry, edit, run_tool)
+}
 pub fn upcoming() -> Result<Vec<SavedMusic>> {
     upcoming_with(run_tool)
 }
@@ -175,11 +178,18 @@ fn confirmed(mut changed: impl FnMut() -> Result<bool>) -> Result<()> {
 }
 
 fn queued(json: &str) -> Result<Vec<(String, String)>> {
+    Ok(playing_and_queued(json)?.1)
+}
+type Place = (String, String);
+/// The link and the place of the current song and of those that follow.
+fn playing_and_queued(json: &str) -> Result<(Place, Vec<Place>)> {
     #[derive(Deserialize)]
     struct Queue {
+        #[serde(default)]
+        currently_playing: Option<Entry>,
         next_tracks: Vec<Entry>,
     }
-    #[derive(Deserialize)]
+    #[derive(Default, Deserialize)]
     struct Entry {
         uri: String,
         #[serde(default)]
@@ -187,11 +197,11 @@ fn queued(json: &str) -> Result<Vec<(String, String)>> {
     }
     let queue: Queue =
         serde_json::from_str(json).map_err(|_| err("Spotify çalma sırası okunamadı."))?;
-    Ok(queue
-        .next_tracks
-        .into_iter()
-        .map(|entry| (entry.uri, entry.uid))
-        .collect())
+    let place = |entry: Entry| (entry.uri, entry.uid);
+    Ok((
+        place(queue.currently_playing.unwrap_or_default()),
+        queue.next_tracks.into_iter().map(place).collect(),
+    ))
 }
 
 /// The songs after the current one, in Spotify's order.
@@ -207,6 +217,8 @@ fn upcoming_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMus
         name: String,
         #[serde(default)]
         artist: String,
+        #[serde(default)]
+        uid: String,
     }
     let queue: Queue = serde_json::from_str(&run(&["queue", "list", "--format", "json"])?)
         .map_err(|_| err("Spotify çalma sırası okunamadı."))?;
@@ -218,12 +230,23 @@ fn upcoming_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMus
             detail: String::new(),
             url: track_uri(&song.uri).ok()?,
             cover: None,
+            entry: song.uid,
         }
         .checked_song()
     });
     let mut songs: Vec<_> = songs.take(50).collect();
     if songs.is_empty() {
         return Ok(songs);
+    }
+    // Places with the same name cannot be told apart, so they cannot be changed either.
+    for index in 0..songs.len() {
+        let entry = songs[index].entry.clone();
+        if songs.iter().filter(|song| song.entry == entry).count() > 1 {
+            songs
+                .iter_mut()
+                .filter(|song| song.entry == entry)
+                .for_each(|song| song.entry.clear());
+        }
     }
     #[derive(Default, Deserialize)]
     struct Details {
@@ -264,6 +287,65 @@ fn queue_with(uri: &str, mut run: impl FnMut(&[&str]) -> Result<String>) -> Resu
     let before = queued(&run(&LIST)?)?;
     run(&["queue", "add", &uri])?;
     confirmed(|| Ok(queued(&run(&LIST)?)? != before))
+}
+
+/// Spotify numbers the songs it returns after the current one, and has no command to skip to one.
+fn edit_queue_with(
+    entry: &str,
+    edit: &QueueEdit,
+    mut run: impl FnMut(&[&str]) -> Result<String>,
+) -> Result<()> {
+    if local_target(&run(&["devices", "list", "--format", "json"])?)?.is_some() {
+        return Err(err("Sırayı değiştirmek için önce bu Mac’te bir şarkı çal."));
+    }
+    const LIST: [&str; 4] = ["queue", "list", "--format", "json"];
+    let (current, songs) = playing_and_queued(&run(&LIST)?)?;
+    let changed = || err("Sıra değişti; tekrar deneyin");
+    let position = |entry: &str| {
+        let mut found = songs
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, uid))| uid == entry);
+        // A name that several places share says nothing.
+        let first = found.next().map(|(index, _)| index);
+        first.filter(|_| found.next().is_none())
+    };
+    let from = position(entry).ok_or_else(changed)?;
+    let mut expected: Vec<_> = songs.iter().map(|(uri, _)| uri.clone()).collect();
+    let song = expected.remove(from);
+    let to = match edit {
+        QueueEdit::Remove => None,
+        QueueEdit::Play => Some(0),
+        QueueEdit::Move { after: None } => Some(0),
+        // It may have started meanwhile.
+        QueueEdit::Move { after: Some(after) } if current.1 == *after => Some(0),
+        QueueEdit::Move { after: Some(after) } => {
+            let after = position(after).ok_or_else(changed)?;
+            Some(if from < after { after } else { after + 1 })
+        }
+    };
+    if let Some(to) = to {
+        expected.insert(to, song.clone());
+    }
+    if to != Some(from) {
+        let from = from.to_string();
+        match to {
+            Some(to) => run(&["queue", "move", &from, &to.to_string()])?,
+            None => run(&["queue", "remove", &from])?,
+        };
+        // Spotify may add songs at the end meanwhile, and rename places it moves.
+        confirmed(|| {
+            let now = queued(&run(&LIST)?)?;
+            Ok((to.is_some() || now.iter().all(|(_, uid)| uid != entry))
+                && now.len() >= expected.len()
+                && now.iter().zip(&expected).all(|((uri, _), e)| uri == e))
+        })?;
+    }
+    if *edit == QueueEdit::Play {
+        run(&["next"])?;
+        confirmed(|| Ok(playing_and_queued(&run(&LIST)?)?.0 .0 == song))?;
+    }
+    Ok(())
 }
 
 fn liked_with(uri: &str, run: &mut impl FnMut(&[&str]) -> Result<String>) -> Result<bool> {
@@ -448,6 +530,7 @@ fn collection_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedM
                 detail: String::new(),
                 url: uri,
                 cover,
+                entry: String::new(),
             }
             .checked()
         })
@@ -620,8 +703,91 @@ mod tests {
             assert_eq!(songs, [("Next", "Band", URI), ("Later", "Band", other)]);
             assert_eq!(found[0].cover.is_some(), details.is_some());
             assert_eq!(found[1].cover, None);
+            // Both places have the same name here.
+            assert!(found.iter().all(|song| song.entry.is_empty()));
         }
+        let named = list.replacen(r#""uid":"u""#, r#""uid":"now""#, 1);
+        let named = named.replacen(r#""uid":"u""#, r#""uid":"q1""#, 1);
+        let found = upcoming_with(|args| match args[0] {
+            "queue" => Ok(named.clone()),
+            _ => Err(err("offline")),
+        });
+        let entries: Vec<_> = found.unwrap().into_iter().map(|s| s.entry).collect();
+        assert_eq!(entries, ["q1", "u"]);
         assert!(upcoming_with(|_| Ok("{}".into())).is_err());
+    }
+    /// Spotify's queue as `a b c`, with the current song first.
+    fn edited(queue: &str, entry: &str, edit: QueueEdit, obeys: bool) -> (Result<()>, String) {
+        let mut songs: Vec<String> = queue.split(' ').map(str::to_owned).collect();
+        let result = edit_queue_with(entry, &edit, |args| {
+            let place = |index: usize| args[index].parse::<usize>().unwrap() + 1;
+            match args {
+                ["devices", ..] => return Ok(devices("local")),
+                ["queue", "list", ..] => {
+                    let song = |uid: &String| serde_json::json!({"uri": format!("spotify:track:{uid}"), "uid": uid});
+                    return Ok(serde_json::json!({"currently_playing": song(&songs[0]),
+                        "next_tracks": songs[1..].iter().map(song).collect::<Vec<_>>()})
+                    .to_string());
+                }
+                _ if !obeys => {}
+                ["queue", "move", ..] => {
+                    let song = songs.remove(place(2));
+                    songs.insert(place(3), song);
+                }
+                ["queue", "remove", _] => drop(songs.remove(place(2))),
+                ["next"] => drop(songs.remove(0)),
+                _ => panic!("unexpected {args:?}"),
+            }
+            Ok("OK".into())
+        });
+        (result, songs.join(" "))
+    }
+    #[test]
+    fn queue_changes_are_confirmed_by_reading_the_queue_back() {
+        let after = |entry: &str| QueueEdit::Move {
+            after: Some(entry.into()),
+        };
+        for (entry, edit, expected) in [
+            ("a", after("c"), "now b c a d"),
+            ("d", after("a"), "now a d b c"),
+            ("c", QueueEdit::Move { after: None }, "now c a b d"),
+            // It was above the song when the user let go, and has started since.
+            ("c", after("now"), "now c a b d"),
+            ("b", after("a"), "now a b c d"),
+            ("b", QueueEdit::Remove, "now a c d"),
+            ("d", QueueEdit::Remove, "now a b c"),
+            // The songs in between are kept.
+            ("c", QueueEdit::Play, "c a b d"),
+            ("a", QueueEdit::Play, "a b c d"),
+        ] {
+            let (result, queue) = edited("now a b c d", entry, edit, true);
+            result.unwrap();
+            assert_eq!(queue, expected);
+        }
+        for (queue, entry, edit) in [
+            ("now a b", "b", QueueEdit::Remove),
+            ("now a b", "b", QueueEdit::Play),
+            ("now a b", "a", QueueEdit::Play),
+            ("now a b", "a", after("b")),
+        ] {
+            assert!(edited(queue, entry, edit, false).0.is_err());
+        }
+        for (queue, entry, edit) in [
+            ("now a b", "gone", QueueEdit::Remove),
+            ("now a b", "now", QueueEdit::Play),
+            ("now a b", "a", after("gone")),
+            // Two places that cannot be told apart.
+            ("now a b a", "a", QueueEdit::Remove),
+        ] {
+            let (result, unchanged) = edited(queue, entry, edit, true);
+            assert!(result.is_err());
+            assert_eq!(unchanged, queue);
+        }
+        assert!(edit_queue_with("a", &QueueEdit::Play, |args| {
+            assert_eq!(args[0], "devices");
+            Ok(devices("remote"))
+        })
+        .is_err());
     }
     #[test]
     fn the_queue_never_changes_on_another_device_or_for_a_list() {

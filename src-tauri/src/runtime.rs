@@ -94,6 +94,7 @@ enum Command {
     SaveTo(SaveRequest, oneshot::Sender<Result<()>>),
     Collection(oneshot::Sender<Result<Vec<SavedMusic>>>),
     Upcoming(String, oneshot::Sender<Result<Vec<SavedMusic>>>),
+    EditQueue(QueueEditRequest, oneshot::Sender<Result<()>>),
     Lyrics(String, String, oneshot::Sender<Result<Lyrics>>),
     Keep(oneshot::Sender<Result<Kept>>),
     UndoKeep(oneshot::Sender<Result<()>>),
@@ -277,6 +278,15 @@ impl Service {
         let (tx, rx) = oneshot::channel();
         self.tx
             .try_send(Command::Upcoming(player, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// Reorder, remove or skip to one of the songs that follow.
+    pub async fn edit_queue(&self, request: QueueEditRequest) -> Result<()> {
+        let request = request.checked()?;
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::EditQueue(request, tx))
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
@@ -897,6 +907,41 @@ fn worker(
                     .and_then(|()| adapter.upcoming(&player));
                 let _ = reply.send(result);
             }
+            Ok(Command::EditQueue(request, reply)) => {
+                let plays = request.edit == QueueEdit::Play;
+                let result = require_selected(adapter.as_mut(), &settings, &request.player_id)
+                    .and_then(|()| {
+                        adapter.edit_queue(&request.player_id, &request.entry, &request.edit)
+                    });
+                if plays && result.is_ok() {
+                    // Like a skip: the rule and its playlist stay in effect.
+                    controller.transport_requested();
+                    status.error = None;
+                    refresh_command_player(
+                        adapter.as_mut(),
+                        &settings,
+                        &mut status,
+                        &mut players,
+                        &artwork,
+                    );
+                    if let Some(player) = &mut status.player {
+                        likes.fill(player);
+                    }
+                    status.manual_override = controller.is_manually_paused();
+                    status.keep = keep_state(&settings, &status, &controller, chosen.as_ref());
+                    publish_snapshot(
+                        &settings,
+                        &status,
+                        &players,
+                        adapter.permissions(),
+                        &shared,
+                        &emit,
+                    );
+                    refresh = true;
+                    next_poll = Instant::now();
+                }
+                let _ = reply.send(result);
+            }
             Ok(Command::Lyrics(player, track, reply)) => {
                 let result = require_selected(adapter.as_mut(), &settings, &player)
                     .and_then(|()| adapter.lyrics(&player, &track));
@@ -1365,10 +1410,19 @@ mod tests {
                 detail: String::new(),
                 url: LIST.into(),
                 cover: None,
+                entry: String::new(),
             }])
         }
         fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
             self.collection(player)
+        }
+        fn edit_queue(&mut self, _: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
+            let mut input = self.0.lock().unwrap();
+            if *edit == QueueEdit::Play {
+                input.player.as_mut().unwrap().track_id = entry.into();
+            }
+            input.calls.push(format!("edit:{entry}:{edit:?}"));
+            Ok(())
         }
         fn lyrics(&mut self, _: &str, track: &str) -> Result<Lyrics> {
             Ok(Lyrics {
@@ -1891,6 +1945,43 @@ mod tests {
         assert!(service.upcoming("other".into()).await.is_err());
         assert!(service.lyrics("other".into(), SONG.into()).await.is_err());
         assert!(harness.input.lock().unwrap().calls.is_empty());
+        harness.service.stop().await;
+    }
+
+    #[tokio::test]
+    async fn queue_changes_reach_only_the_player_on_screen() {
+        let harness = keep_harness(true);
+        let request = |player: &str, entry: &str, edit| QueueEditRequest {
+            player_id: player.into(),
+            entry: entry.into(),
+            edit,
+        };
+        let service = &harness.service;
+        let spotify = "com.spotify.client";
+        let after = |entry: &str| QueueEdit::Move {
+            after: Some(entry.into()),
+        };
+        for refused in [
+            request("other", "a", QueueEdit::Remove),
+            request(spotify, "", QueueEdit::Remove),
+            request(spotify, "a", after("a")),
+            request(spotify, "a", after("")),
+        ] {
+            assert!(service.edit_queue(refused).await.is_err());
+        }
+        assert!(harness.input.lock().unwrap().calls.is_empty());
+        for edit in [after("b"), QueueEdit::Remove] {
+            let edit = request(spotify, "a", edit);
+            service.edit_queue(edit).await.unwrap();
+        }
+        let jump = request(spotify, "a", QueueEdit::Play);
+        service.edit_queue(jump).await.unwrap();
+        // The new song is on screen before the notch hears that the jump is done.
+        let shown = service.get().unwrap().status.player.unwrap();
+        assert_eq!(shown.track_id, "a");
+        let calls = harness.input.lock().unwrap().calls.clone();
+        assert_eq!(calls.len(), 3);
+        assert!(calls.iter().all(|call| call.starts_with("edit:a:")));
         harness.service.stop().await;
     }
 

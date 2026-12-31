@@ -6,6 +6,7 @@ const source = readFileSync(
   new URL("./music-page.js", import.meta.url),
   "utf8",
 );
+const place = (item) => item.playlistPanelVideoRenderer?.navigationEndpoint?.watchEndpoint.index;
 function fixture({
   queue = ["aaaaaaaaaaa"],
   signedIn = true,
@@ -32,6 +33,8 @@ function fixture({
     repeat: "NONE",
     shuffle: false,
     queued: true,
+    jumps: true,
+    changes: [],
     requests: [],
     innertube: async (url, body) => {
       page.requests.push({ url, body });
@@ -47,10 +50,38 @@ function fixture({
     click: () => page.clicks.push(name),
     ...extra,
   });
+  // The page's own changes to its queue.
+  const reduce = (type, payload) => {
+    if (type === "MOVE_ITEM") {
+      page.items = [...page.items];
+      page.items.splice(payload.toIndex, 0, ...page.items.splice(payload.fromIndex, 1));
+    } else if (type === "SHIFT_AUTOPLAY_ITEMS") {
+      page.items = [...page.items, ...payload];
+      page.queue.automixItems = page.queue.automixItems.filter((item) => !payload.includes(item));
+    } else if (type === "SET_IS_RAAR_ENABLED") page.queue.isRaarEnabled = payload;
+  };
+  const queueElement = {
+    removeItem: (entry) => {
+      const others = (item) => String(place(item)) !== entry;
+      page.items = page.items.filter(others);
+      page.queue.automixItems = page.queue.automixItems.filter(others);
+    },
+    selectQueueItem: (item) => {
+      if (!page.jumps) return;
+      page.queue.selectedItemIndex = page.items.indexOf(item);
+      state.id = state.responseId = item.playlistPanelVideoRenderer.videoId;
+      document.dispatchEvent({ type: "loadstart", target: element });
+    },
+  };
   const store = {
     getState: () => ({ queue: { items: page.items, nextQueueItemId: 7, repeatMode: page.repeat, shuffleEnabled: page.shuffle, ...page.queue } }),
     dispatch: ({ type, payload }) => {
       page.dispatched = { type, ...payload };
+      if (type !== "ADD_ITEMS") {
+        page.changes.push(type);
+        if (page.queued) reduce(type, payload);
+        return;
+      }
       if (page.queued)
         page.items = [
           ...page.items.slice(0, payload.index),
@@ -158,7 +189,7 @@ function fixture({
           : selector === "ytmusic-app"
             ? { networkManager: { fetch: page.innertube } }
             : selector === "ytmusic-player-queue"
-              ? { queue: { store: { store } } }
+              ? { queue: { ...queueElement, store: { store } } }
               : (elements.find(([part]) => selector.includes(part))?.[1] ??
                 null),
     querySelectorAll: () => [element],
@@ -703,5 +734,98 @@ describe("reading the YouTube Music library", () => {
     const { finish, page } = fixture({ signedIn: false });
     expect((await finish("collection")).error).toContain("oturum");
     expect(page.requests).toEqual([]);
+  });
+});
+
+describe("changing what comes next", () => {
+  const item = (index, id = `song${index}`.padEnd(11, "0")) => ({
+    playlistPanelVideoRenderer: {
+      videoId: id,
+      title: { runs: [{ text: `Song ${index}` }] },
+      shortBylineText: { runs: [{ text: "Band" }] },
+      navigationEndpoint: { watchEndpoint: { videoId: id, index } },
+    },
+  });
+  // Two played or playing songs, two queued ones and three suggestions.
+  function queue() {
+    const result = fixture();
+    result.page.items = [item(0), item(1), item(2), item(3)];
+    result.page.queue = { selectedItemIndex: 1, autoplay: true, isRaarEnabled: true, automixItems: [item(4), item(5), item(6)] };
+    const order = async () =>
+      (await result.finish("upcoming", { entries: true })).upcoming.map((song) => song.entry).join("");
+    return { ...result, order };
+  }
+
+  it("names each place only for a desktop version that asks", async () => {
+    const { finish, order } = queue();
+    expect(await order()).toBe("23456");
+    expect((await finish("upcoming")).upcoming[0]).not.toHaveProperty("entry");
+  });
+
+  it.each([
+    ["a queued song down", "2", "3", "32456", 0],
+    ["a queued song to the front", "3", undefined, "32456", 0],
+    ["a suggestion right after the current song", "6", undefined, "62345", 1],
+    ["a suggestion between queued songs", "5", "2", "25346", 1],
+    ["a queued song among the suggestions", "2", "5", "34526", 2],
+    ["a suggestion down among the suggestions", "4", "6", "23564", 3],
+    ["a suggestion up among the suggestions", "6", "4", "23465", 2],
+    ["a song after one that has just started", "3", "1", "32456", 0],
+    ["a song after one that has finished", "3", "0", "32456", 0],
+  ])("moves %s", async (_, entry, after, expected, promoted) => {
+    const { finish, order, page, state } = queue();
+    expect(await finish("queueMove", { entry, after })).toMatchObject({ ok: true });
+    expect(await order()).toBe(expected);
+    expect(page.items).toHaveLength(4 + promoted);
+    // The page would otherwise be free to replace what the user arranged.
+    expect(page.queue.isRaarEnabled).toBe(false);
+    expect([page.queue.selectedItemIndex, state.paused, page.clicks]).toEqual([1, true, []]);
+  });
+
+  it("tells two places of the same song apart", async () => {
+    const { finish, order, page } = queue();
+    page.items = [item(0), item(1), item(2, "same0000000"), item(3, "same0000000")];
+    await finish("queueRemove", { entry: "3" });
+    expect(await order()).toBe("2456");
+    await finish("queueRemove", { entry: "5" });
+    expect(await order()).toBe("246");
+  });
+
+  it("refuses songs that are no longer ahead, and changes nothing", async () => {
+    for (const [action, extra] of [
+      ["queueMove", { entry: "1" }],
+      ["queueMove", { entry: "9" }],
+      ["queueMove", { entry: "6", after: "9" }],
+      ["queueMove", { entry: "2", after: "2" }],
+      ["queueMove", {}],
+      ["queueRemove", { entry: "0" }],
+      ["queuePlay", { entry: "1" }],
+    ]) {
+      const { finish, order, page } = queue();
+      expect((await finish(action, extra)).error).toBeTruthy();
+      expect(await order()).toBe("23456");
+      expect(page.changes).toEqual([]);
+    }
+    const ignored = queue();
+    ignored.page.queued = false;
+    expect((await ignored.finish("queueMove", { entry: "3" })).error).toContain("sayfayı yenileyin");
+  });
+
+  it("jumps to a song or a suggestion, starts it and keeps the others", async () => {
+    const queued = queue();
+    expect((await queued.finish("queuePlay", { entry: "3" })).ok).toBe(true);
+    expect([queued.state.id, queued.state.paused]).toEqual(["song3000000", false]);
+    expect(await queued.order()).toBe("456");
+    const suggested = queue();
+    expect((await suggested.finish("queuePlay", { entry: "5" })).ok).toBe(true);
+    expect(suggested.state.id).toBe("song5000000");
+    expect(await suggested.order()).toBe("46");
+  });
+
+  it("does not jump during an ad", async () => {
+    const { finish, order, state } = queue();
+    state.ad = true;
+    expect((await finish("queuePlay", { entry: "3" })).error).toContain("Reklam");
+    expect(await order()).toBe("23456");
   });
 });

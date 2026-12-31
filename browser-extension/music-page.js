@@ -260,26 +260,36 @@
       if (item && !found.has(item.url)) found.set(item.url, item);
     return [...found.values()].slice(0, 200);
   }
-  // What plays after the current song. The page keeps its automatic suggestions apart and
-  // moves each one into the queue when it starts.
-  function upcoming() {
+  const song = (item) =>
+    item?.playlistPanelVideoRenderer ||
+    item?.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer;
+  // The page's own ID of a place in the queue. The same song can have several.
+  function entryId(item) {
+    const id = song(item)?.navigationEndpoint?.watchEndpoint?.index;
+    return Number.isInteger(id) ? String(id) : "";
+  }
+  // The page keeps its automatic suggestions apart and moves each one into the queue when
+  // it starts.
+  function queueState() {
     const queue = queueStore()?.getState().queue;
     if (!queue?.items.length)
       throw new Error("Sıradakileri görmek için YouTube Music’te önce bir şarkı çalın");
-    const song = (item) =>
-      item?.playlistPanelVideoRenderer ||
-      item?.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer;
-    const current = Number.isInteger(queue.selectedItemIndex)
-      ? queue.selectedItemIndex
-      : queue.items.findIndex((item) => song(item)?.selected);
-    return [
-      ...queue.items.slice(current + 1),
-      ...((queue.autoplay !== false && queue.automixItems) || []),
-    ]
-      .map(song)
-      .filter((row) => /^[A-Za-z0-9_-]{11}$/.test(row?.videoId || "") && text(row.title))
+    return {
+      items: queue.items,
+      suggestions: (queue.autoplay !== false && queue.automixItems) || [],
+      current: Number.isInteger(queue.selectedItemIndex)
+        ? queue.selectedItemIndex
+        : queue.items.findIndex((item) => song(item)?.selected),
+    };
+  }
+  // What plays after the current song. Older desktop versions refuse the entry IDs.
+  function upcoming(entries) {
+    const { items, suggestions, current } = queueState();
+    return [...items.slice(current + 1), ...suggestions]
+      .map((item) => ({ row: song(item), entry: entryId(item) }))
+      .filter(({ row }) => /^[A-Za-z0-9_-]{11}$/.test(row?.videoId || "") && text(row.title))
       .slice(0, 50)
-      .map((row) => {
+      .map(({ row, entry }) => {
         const cover = smallCover(row.thumbnail?.thumbnails);
         return {
           kind: "track",
@@ -287,8 +297,94 @@
           artist: text(row.shortBylineText).slice(0, 120),
           url: `https://music.youtube.com/watch?v=${row.videoId}`,
           ...(cover ? { cover } : {}),
+          ...(entries && entry ? { entry } : {}),
         };
       });
+  }
+  const indexOf = (items, entry) => items.findIndex((item) => entryId(item) === entry);
+  // A place after the current song, among the suggestions or before them.
+  function findUpcoming(entry) {
+    const { items, suggestions, current } = queueState();
+    const index = entry ? indexOf(items, entry) : -1;
+    const suggestion = entry && index < 0 ? indexOf(suggestions, entry) : -1;
+    if (index <= current && suggestion < 0)
+      throw new Error("Sıra değişti; tekrar deneyin");
+    return { index, suggestion };
+  }
+  const unchanged = () =>
+    new Error("YouTube Music sırayı değiştirmedi; sayfayı yenileyin");
+  // Like the page: suggestions join the end of the queue, which then stays as the user left it.
+  function promote(items) {
+    if (items.length)
+      queueStore().dispatch({ type: "SHIFT_AUTOPLAY_ITEMS", payload: items });
+  }
+  function keepOrder() {
+    const store = queueStore();
+    // Otherwise the page may replace what follows when the user skips a song.
+    if (store.getState().queue.isRaarEnabled === true)
+      store.dispatch({ type: "SET_IS_RAAR_ENABLED", payload: false });
+  }
+  // Places a song after another one, or right after the current one.
+  function moveInQueue(entry, after) {
+    if (entry === after) throw new Error("Geçersiz medya komutu");
+    const { suggestion } = findUpcoming(entry);
+    const { items: before, suggestions } = queueState();
+    // Everything above the new place has to be in the queue as well, in the order shown.
+    const above = after ? indexOf(suggestions, after) : -1;
+    if (after && above < 0 && indexOf(before, after) < 0)
+      throw new Error("Sıra değişti; tekrar deneyin");
+    promote([
+      ...suggestions.slice(0, above + 1).filter((item) => entryId(item) !== entry),
+      ...suggestions.slice(suggestion, suggestion < 0 ? 0 : suggestion + 1),
+    ]);
+    const { items, current } = queueState();
+    const from = indexOf(items, entry);
+    const anchor = after ? indexOf(items, after) : current;
+    if (from <= current || anchor < 0) throw unchanged();
+    // The song it goes after may have started or finished meanwhile.
+    const place = Math.max(anchor, current) + 1;
+    const to = from < place ? place - 1 : place;
+    if (from !== to)
+      queueStore().dispatch({
+        type: "MOVE_ITEM",
+        payload: { fromIndex: from, toIndex: to },
+      });
+    if (indexOf(queueState().items, entry) !== to) throw unchanged();
+    keepOrder();
+  }
+  function removeFromQueue(entry) {
+    findUpcoming(entry);
+    const queue = document.querySelector("ytmusic-player-queue").queue;
+    if (typeof queue.removeItem !== "function") throw unchanged();
+    queue.removeItem(entry);
+    const { items, suggestions } = queueState();
+    if (indexOf(items, entry) >= 0 || indexOf(suggestions, entry) >= 0) throw unchanged();
+    keepOrder();
+  }
+  // The page's own jump. The songs in between stay where they are.
+  async function playFromQueue(entry) {
+    if (snapshot().ad) throw new Error("Reklam bitince tekrar deneyin");
+    const { index, suggestion } = findUpcoming(entry);
+    const queue = document.querySelector("ytmusic-player-queue").queue;
+    if (typeof queue.selectQueueItem !== "function") throw unchanged();
+    if (index < 0) promote([queueState().suggestions[suggestion]]);
+    const { items } = queueState();
+    const place = indexOf(items, entry);
+    if (place < 0) throw unchanged();
+    const epoch = loadEpoch;
+    playbackError = null;
+    queue.selectQueueItem(items[place]);
+    const failed = new Error("YouTube Music bu şarkıya geçmedi; tekrar deneyin");
+    for (let i = 0; i < 100; i++) {
+      await wait(50);
+      const state = snapshot();
+      if (queueState().current !== place || loadEpoch === epoch || state.ready < 1) continue;
+      if (state.playing) return;
+      if (playbackError === "NotAllowedError") break;
+      // A paused player may load the song without starting it.
+      if (i % 10 === 9) control({ action: "play" });
+    }
+    throw failed;
   }
   // What the page shows under "Lyrics". It needs no account.
   async function lyrics(videoId) {
@@ -622,7 +718,10 @@
         }),
         save: () => saveTo(songToSave(request.trackId), request.playlist),
         collection: async () => ({ collection: await collection() }),
-        upcoming: async () => ({ upcoming: upcoming() }),
+        upcoming: async () => ({ upcoming: upcoming(request.entries === true) }),
+        queuePlay: () => playFromQueue(request.entry),
+        queueMove: async () => moveInQueue(request.entry, request.after),
+        queueRemove: async () => removeFromQueue(request.entry),
         lyrics: async () => ({ lyrics: await lyrics(request.trackId) }),
       };
       if (Object.hasOwn(slow, request.action)) {

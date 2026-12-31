@@ -684,6 +684,9 @@ impl Platform for WithSpotify {
     fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
         self.native.upcoming(player)
     }
+    fn edit_queue(&mut self, player: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
+        self.native.edit_queue(player, entry, edit)
+    }
     fn lyrics(&mut self, player: &str, track_id: &str) -> Result<Lyrics> {
         self.native.lyrics(player, track_id)
     }

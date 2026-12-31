@@ -524,6 +524,10 @@ pub struct SavedMusic {
     pub url: String,
     #[serde(default, skip_serializing)]
     pub cover: Option<String>,
+    /// The player's own name for a place in its queue; empty when it cannot be changed.
+    /// The same song can have several.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub entry: String,
 }
 impl SavedMusic {
     /// A playlist or album of the library.
@@ -548,6 +552,7 @@ impl SavedMusic {
         }
         .checked()
         .ok()?;
+        let entry = Some(self.entry).filter(|entry| valid_entry(entry));
         (kinds.contains(&item.kind) && !item.title.is_empty()).then_some(Self {
             kind: item.kind,
             title: item.title,
@@ -555,7 +560,46 @@ impl SavedMusic {
             detail,
             url: item.url,
             cover,
+            entry: entry.unwrap_or_default(),
         })
+    }
+}
+fn valid_entry(entry: &str) -> bool {
+    (1..=128).contains(&entry.len()) && entry.bytes().all(|b| b.is_ascii_graphic())
+}
+/// Changes one song after the current one, on the player the user is looking at.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QueueEditRequest {
+    pub player_id: String,
+    /// `SavedMusic::entry` from the list the user saw.
+    pub entry: String,
+    pub edit: QueueEdit,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum QueueEdit {
+    /// Skip to it. The songs in between stay in the queue.
+    Play,
+    /// Place it after another entry, or right after the current song.
+    Move {
+        #[serde(default)]
+        after: Option<String>,
+    },
+    Remove,
+}
+impl QueueEditRequest {
+    pub fn checked(self) -> Result<Self> {
+        let after = match &self.edit {
+            QueueEdit::Move { after } => after.as_deref(),
+            _ => None,
+        };
+        if !valid_entry(&self.entry)
+            || after.is_some_and(|after| !valid_entry(after) || after == self.entry)
+        {
+            return Err(err("Geçersiz medya komutu"));
+        }
+        Ok(self)
     }
 }
 /// Empty text means that the service has none for the song.
