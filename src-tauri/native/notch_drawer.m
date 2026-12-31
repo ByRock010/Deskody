@@ -1,6 +1,6 @@
 #import <QuartzCore/QuartzCore.h>
 #import "notch_drawer.h"
-#import "notch_search.h"
+#import "notch_shared.h"
 
 static const CGFloat dnDrawerMargin = 24, dnDrawerTop = 9, dnDrawerBottom = 12;
 static const CGFloat dnSongHeight = 36, dnWordsHeight = 184;
@@ -8,12 +8,11 @@ static const CGFloat dnSongHeight = 36, dnWordsHeight = 184;
 static const CGFloat dnRowInset = 8;
 
 static NSString *dnDrawerText(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
-static NSColor *dnDrawerWhite(CGFloat alpha) { return [NSColor colorWithWhite:1 alpha:alpha]; }
 static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NSFontWeight weight, CGFloat alpha) {
     NSTextField *label = [NSTextField labelWithString:@""];
     label.frame = frame;
     label.font = [NSFont systemFontOfSize:size weight:weight];
-    label.textColor = dnDrawerWhite(alpha);
+    label.textColor = dnInk(alpha);
     label.lineBreakMode = NSLineBreakByTruncatingTail;
     [parent addSubview:label];
     return label;
@@ -76,8 +75,7 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     _cover.wantsLayer = YES;
     _cover.layer.cornerRadius = 5;
     _cover.layer.masksToBounds = YES;
-    _cover.layer.backgroundColor = dnDrawerWhite(.08).CGColor;
-    _cover.contentTintColor = dnDrawerWhite(.4);
+    _cover.contentTintColor = dnInk(.4);
     _cover.image = [NSImage imageWithSystemSymbolName:@"music.note" accessibilityDescription:nil];
     [self addSubview:_cover];
     CGFloat text = dnRowInset + 38;
@@ -103,7 +101,7 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     _handle = [[NSImageView alloc] initWithFrame:NSMakeRect(right - 28, (height - 14) / 2, 14, 14)];
     _handle.image = [NSImage imageWithSystemSymbolName:@"line.3.horizontal" accessibilityDescription:nil]
         ?: [NSImage imageWithSystemSymbolName:@"line.horizontal.3" accessibilityDescription:nil];
-    _handle.contentTintColor = dnDrawerWhite(.5);
+    _handle.contentTintColor = dnInk(.5);
     [self addSubview:_handle];
     _remove = [self buttonAt:right - 60 symbol:@"xmark" action:@selector(removePressed:) help:@"Sıradan çıkar"];
     _next = [self buttonAt:right - 87 symbol:@"text.line.first.and.arrowtriangle.forward" action:@selector(nextPressed:) help:@"Hemen sonra çal"];
@@ -116,7 +114,7 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     button.title = @"";
     button.imagePosition = NSImageOnly;
     button.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
-    button.contentTintColor = dnDrawerWhite(.75);
+    button.contentTintColor = dnInk(.75);
     button.target = self;
     button.action = action;
     button.toolTip = [self.drawer text:help];
@@ -146,7 +144,9 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
 }
 - (void)updateControls {
     BOOL shown = [self editable] && (self.pointed || self.lifted);
-    self.layer.backgroundColor = (self.lifted ? [NSColor colorWithWhite:.2 alpha:1] : dnDrawerWhite(shown ? .11 : 0)).CGColor;
+    // A lifted song covers the ones below it.
+    self.layer.backgroundColor = dnLayerInk(self, self.lifted ? dnLiftedInk() : dnInk(shown ? .11 : 0));
+    self.cover.layer.backgroundColor = dnLayerInk(self, dnInk(.08));
     self.playShade.hidden = !shown || self.lifted;
     self.handle.hidden = !shown;
     self.remove.hidden = !shown || self.lifted;
@@ -159,6 +159,8 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
         label.frame = frame;
     }
 }
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; if (self.window) [self updateControls]; }
+- (void)viewDidChangeEffectiveAppearance { [super viewDidChangeEffectiveAppearance]; [self updateControls]; }
 // What the menu and VoiceOver offer: name and action.
 - (NSArray<NSArray<NSString *> *> *)choices {
     NSMutableArray *choices = [NSMutableArray new];
@@ -242,7 +244,6 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     _covers = [NSCache new];
     _covers.countLimit = 100;
     _line = [CALayer layer];
-    _line.backgroundColor = dnDrawerWhite(.1).CGColor;
     [self.layer addSublayer:_line];
     _messageLabel = dnDrawerLabel(self, NSZeroRect, 11, NSFontWeightRegular, .55);
     _messageLabel.lineBreakMode = NSLineBreakByWordWrapping;
@@ -283,6 +284,7 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
 - (void)layoutContents {
     CGFloat width = [self width];
     [CATransaction begin]; [CATransaction setDisableActions:YES];
+    self.line.backgroundColor = dnLayerInk(self, dnInk(.1));
     self.line.frame = CGRectMake(dnDrawerMargin, 0, width, .5);
     [CATransaction commit];
     self.messageLabel.hidden = !self.message.length;
@@ -294,6 +296,8 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     [super setFrameSize:size];
     [self layoutContents];
 }
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; if (self.window) [self layoutContents]; }
+- (void)viewDidChangeEffectiveAppearance { [super viewDidChangeEffectiveAppearance]; [self layoutContents]; }
 - (void)changed {
     [self layoutContents];
     if (self.onResize) self.onResize();
@@ -309,7 +313,7 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
 }
 - (void)showMessage:(NSString *)message error:(BOOL)error {
     [self clear];
-    self.messageLabel.textColor = error ? [NSColor colorWithRed:1 green:.66 blue:.55 alpha:1] : dnDrawerWhite(.55);
+    self.messageLabel.textColor = error ? dnErrorInk() : dnInk(.55);
     self.messageLabel.stringValue = self.messageLabel.toolTip = message;
     [self changed];
 }
@@ -320,7 +324,10 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     self.song = song;
     self.hidden = NO;
     // The earlier queue stays until the new one arrives. Words belong to one song only.
-    if (turned || ![kind isEqual:@"upcoming"]) [self showMessage:[self text:@"Yükleniyor…"] error:NO];
+    if (turned || ![kind isEqual:@"upcoming"]) {
+        _loading = YES;
+        [self showMessage:[self text:@"Yükleniyor…"] error:NO];
+    }
     [self reload];
 }
 - (void)reload {
@@ -333,6 +340,7 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     [self cancelDrag];
     self.request++;
     self.kind = self.song = nil;
+    _loading = NO;
     if (self.onResize) self.onResize();
     if (!animated) { [self leave]; return; }
     __weak DeskodyNotchDrawer *weakSelf = self;
@@ -351,6 +359,7 @@ static NSTextField *dnDrawerLabel(NSView *parent, NSRect frame, CGFloat size, NS
     if (artwork.length) { [self receiveCover:artwork urls:payload[@"urls"]]; return; }
     // A change on its way is followed by a new reading.
     if (self.editing && [self.kind isEqual:@"upcoming"]) return;
+    _loading = NO;
     NSString *error = dnDrawerText(payload[@"error"]);
     if (error.length) { [self showMessage:error error:YES]; return; }
     if ([self.kind isEqual:@"lyrics"]) {

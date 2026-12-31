@@ -359,13 +359,13 @@ Varsayılan yol işletim sisteminin uygulama ayar dizinidir (`dev.musicoptimizer
 Ayarlar geçici dosya + fsync + atomik değiştirme ile kaydedilir. Bozuk veya bilinmeyen sürümlü ayarlar otomatik olarak silinmez; otomasyon kapalı başlar ve hata görünür. Kullanıcı kaydettiğinde dosya yenilenir. En fazla 100 kural kabul edilir. Notch aramasından çalınan müzikler ve favoriler, ayarların yanındaki `music-library.json` dosyasında saklanır: başlık, sanatçı, tür ve bağlantı; kapak saklanmaz. Bu dosya hiçbir yere gönderilmez. Son 40 etkinlik yalnızca bellektedir; aktif pencere başlığı ve temizlenmiş URL diske yazılmaz. Şarkı arama sonuçları, medya kontrolleri veya kompakt notch görünürken Deskody, izin verilen Spotify/YouTube kapak CDN’lerinden görsel isteyebilir. İndirmeler boyut ve süreyle sınırlıdır, yönlendirme izlemez ve yalnızca bellekte önbelleğe alınır. Görsel sağlayıcı normal ağ metadatasını görebilir; kurallar ve aktif uygulama/tarayıcı bağlamı bu isteklere eklenmez. İsteğe bağlı Spotify Web API ayrıca kimliği doğrulanmış istekler yapar.
 
 
-### macOS sistem menüsü (0.1.9)
+### macOS menü çubuğu paneli
 
-Deskody’nin macOS hızlı kontrolleri artık doğrudan `NSStatusItem` → `NSMenu` içinde sunulur. Menü arka planını, cam/saydamlık görünümünü, açık/koyu temayı, gölgeyi, simgenin seçili halini ve tam ekranda menü çubuğu davranışını macOS çizer ve yönetir. Yeşil uygulama teması bu menüde kullanılmaz. macOS 26 kendi güncel menü görünümünü, eski sürümler kendi yerel menü stilini kullanır.
+Menü çubuğundaki simgeye tıklayınca sistemin menü görünümünde, açık veya koyu, yerel bir panel açılır. Çentikteki özellikler burada da vardır; çentik kapalıyken veya başka bir ekrandayken de çalışır: beğenme, listeye kaydetme, tekrar ve karıştırma düğmeleriyle oynatıcı, önerilen şarkılar, sıradakiler, sözler, arama ve kitaplık. Sıradakiler, sözler, arama ve kitaplık kuralların yerini alır; aynı düğme kuralları geri getirir.
 
-Akış ve kural anahtarları gerçek `NSSwitch`; simgeler SF Symbols, metinler sistem yazı tipi ve semantik sistem renkleridir. Kontroller menüyü kapatmadan çalışır. Oynat/duraklat, gerektiğinde otomasyona dönüş, hata gösterimi, ana uygulamayı açma, yenileme ve çıkış korunur. Kurallar uzunsa yerel kaydırma alanında listelenir. Menü açıkken başka uygulamaya/masaüstüne geçiş yaptırılmaz; ana pencere yalnızca açıkça seçildiğinde açılır. macOS’ta hızlı kontroller için webview oluşturulmaz; Windows/Linux React paneli devam eder.
+Akış ve kural anahtarları, öndeki uygulamaya müzik sabitleme, otomasyona dönüş, hata gösterimi, ana uygulamayı açma, yenileme ve çıkış da buradadır. Kurallar uzunsa kendi alanında kayar. Panel başka uygulamaya veya masaüstüne geçiş yaptırmaz; Escape veya dışarı tıklama kapatır, ok tuşları ve Return alttaki satırları seçer. macOS’ta hızlı kontroller için webview oluşturulmaz; Windows/Linux React paneli devam eder.
 
-Yerel entegrasyon testi: `python3 scripts/test-native-menu.py`. Test kendi normal ve tam ekran pencerelerini kullanır, kullanıcı ayarlarına veya müziğine dokunmaz. [Apple’ın menü içinde özel görünümler belgesi](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/MenuList/Articles/ViewsInMenuItems.html) ve SDK `NSMenuItem.view` davranışı temel alınmıştır. 0.1.8’deki NSPanel barındırıcısı macOS üretim yolunda artık kullanılmaz.
+Yerel entegrasyon testi: `python3 scripts/test-native-menu.py`. Test kendi normal ve tam ekran pencerelerini kullanır, kullanıcı ayarlarına veya müziğine dokunmaz.
 
 ### macOS tam ekran ve Spaces desteği (0.1.8, önceki uygulama)
 

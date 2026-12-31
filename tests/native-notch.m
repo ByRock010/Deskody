@@ -1,5 +1,6 @@
 #import "native-notch-audio.m"
 #define DeskodyNotchAudio FixtureNotchAudio
+#import "../src-tauri/native/notch_shared.m"
 #import "../src-tauri/native/notch.m"
 #import "../src-tauri/native/notch_search.m"
 #import "../src-tauri/native/notch_rules.m"

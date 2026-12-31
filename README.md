@@ -85,13 +85,13 @@ Portable programs outside standard locations and some Windows Store applications
 
 ## Quick controls
 
-On macOS, Deskody uses a native **NSStatusItem → NSMenu**. macOS supplies the background, glass/transparency, light/dark appearance, shadow, status icon highlight and fullscreen menu bar behavior. Controls use `NSSwitch`, SF Symbols, system fonts and semantic colors. The main app's green theme is not applied to this menu. macOS 26 uses its current native menu appearance; earlier versions use theirs.
+On macOS, a click on the menu-bar icon opens a native panel in the system's menu style, light or dark. It has what the [notch](#deskody-notch-macos) offers, also when the notch is turned off or on another display: the player with like, save, repeat and shuffle, suggested songs, up next, lyrics, search and your library. Up next, lyrics, search and the library take the place of the rules; the same button brings the rules back.
 
-Toggle automation or individual rules, play/pause, return to automation after manually pausing, inspect errors, refresh or quit without opening the main window. Turning automation off leaves current music playing. Rule changes made while it is off are saved for later. Long rule lists scroll inside the menu. **Open Deskody** opens the main app explicitly.
+Toggle automation or individual rules, pin the current music to the application in front, return to automation after manually pausing, inspect errors, refresh or quit without opening the main window. Turning automation off leaves current music playing. Rule changes made while it is off are saved for later. Long rule lists scroll inside the panel. **Open Deskody** opens the main app explicitly. Escape or a click elsewhere closes the panel; the arrow keys and Return choose its entries.
 
 Pausing in Deskody also blocks a play rule that is still waiting for the current work context to settle. The pause survives brief app switches and media interruptions. Choose **Resume automation** to hand control back immediately, or switch to a different work context and let it settle.
 
-The macOS menu works in other Spaces and over fullscreen applications without activating Deskody. If the menu bar is hidden, move the pointer to the top of the screen. No webview is created for macOS quick controls. Windows and Linux use the React quick panel; Linux opens it from the tray menu's **Quick controls** item because tray click events are unavailable there. See [Tauri tray behavior](https://v2.tauri.app/learn/system-tray/).
+The macOS panel works in other Spaces and over fullscreen applications without activating Deskody. If the menu bar is hidden, move the pointer to the top of the screen. No webview is created for macOS quick controls. Windows and Linux use the React quick panel; Linux opens it from the tray menu's **Quick controls** item because tray click events are unavailable there. See [Tauri tray behavior](https://v2.tauri.app/learn/system-tray/).
 
 The main window opens on first installation. With saved settings, later launches start in the menu bar. Reopening the app from Finder brings up the main window. Quick changes synchronize with the main window while preserving unrelated unsaved edits; opening Deskody does not replace the last external work context.
 
@@ -343,7 +343,7 @@ src-tauri/src/
   spotify.rs                 OAuth/PKCE, credential storage, Spotify Web API
   spotify_desktop.rs         macOS Spotify CLI playback and device selection
   desktop.rs                 Tauri commands, tray and window lifecycle
-src-tauri/native/menu.m       Native macOS menu
+src-tauri/native/menu.m       macOS menu-bar panel
 src-tauri/native/macos.m      Cocoa/AX/CoreAudio FFI
 browser-extension/           Extension sources
 scripts/package-extension.mjs Chromium and Firefox packaging

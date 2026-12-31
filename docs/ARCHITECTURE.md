@@ -2,7 +2,7 @@
 
 ## macOS notch
 
-Yerel `NSStatusItem → NSMenu` yanında, hover ile açılan bağımsız bir nonactivating
+Menü çubuğundaki panelin yanında, hover ile açılan bağımsız bir nonactivating
 `NSPanel` bulunur. AppKit ana thread'i ekran geometrisi, mouse hit testing ve Core
 Animation animasyonlarını yönetir; medya ve ayar işlemleri mevcut Rust `Service`
 kuyruğundan geçer. Panel key/main pencere olamaz ve uygulamayı aktive etmez.
@@ -161,7 +161,7 @@ Deskody ön plandayken son dış uygulamanın bağlamı korunur; rekabet eden se
 
 ## AppKit panel barındırıcısı (0.1.8)
 
-Bu yol 0.1.9’da aşağıdaki NSMenu entegrasyonuyla değiştirilmiştir; önceki sürümün gerekçesi ve testleri için burada tutulur.
+Bu yol 0.1.9’da NSMenu ile, daha sonra aşağıdaki panelle değiştirilmiştir; önceki sürümün gerekçesi ve testleri için burada tutulur.
 
 Kök neden: Tao 0.35.3 `set_focus`, `makeKeyAndOrderFront` sonrasında `activateIgnoringOtherApps:YES` çağırır. Tauri’nin normal NSWindow’ını aktive etmek başka uygulamanın tam ekran Space’inden Deskody’nin masaüstüne geçişe yol açabilir. `visibleOnAllWorkspaces` tam ekran uyumluluğunu tek başına sağlamaz.
 
@@ -173,15 +173,21 @@ Konumlandırma `NSEvent.mouseLocation` ve `NSScreen.visibleFrame` kullanarak App
 
 Panel görünürken yerel mouse/ESC ve global **yalnızca mouse** izleyicileri kurulur. Global klavye izleme/Accessibility izni istenmez. Dış tıklama, key kaybı, uygulama/Space/ekran değişimi ve uyku paneli gizler. İzleyiciler her gizlemede kaldırılır. 250 ms koruma dış tıklamayla kapanmanın ardından tray mouse-up ile yeniden açılmayı önler. Eşleştirme/medya/kural motoru protokolü değişmez.
 
-## Yerel status menüsü (0.1.9)
+## Menü çubuğu paneli
 
-`native/menu.m`, Tauri tray nesnesinin `with_inner_tray_icon` / `ns_status_item` erişimiyle alınan gerçek NSStatusItem’a NSMenu bağlar. Tauri sürümü bu iç API kullanımı nedeniyle `~2.12` aralığına sabitlenir. Sol tıklama AppKit’in normal menü açma yolunu kullanır; uygulama aktivasyonu, ayrı popup pencere, menü çubuğunu taklit eden çizim veya global kullanıcı ayarı değişikliği yoktur. NSMenu’nün kendi arka planı ve sistem appearance’ı korunur. Custom NSMenuItem.view yalnızca semantik sistem renkli AppKit etiket/anahtar/düğme/kaydırma kontrolleri içerir; arka plan boyamaz. SF Symbols ve NSSwitch doğrudan AppKit’tendir. Global olay izleyicisi ve yeni gizlilik izni gerekmez.
+Çentiğin özellikleri menü çubuğunda da bulunsun diye 0.1.9’daki `NSMenu` yerini `native/status_panel.m` içindeki kendi panelimize bıraktı: yazı alanı, sürükleme ve bağlam menüsü NSMenu’nün izleme döngüsünde güvenilir çalışmaz. Karar ve elenen yol: [tasarım notu](superpowers/specs/2026-12-31-menu-player-design.md).
 
-Menü komutları native callback üzerinden `Service::quick_change` ve `Service::media` çağırır. Kural kimliği ve anahtar durumu kuyruğa alınır; tam eski Settings kopyası yazılmaz. Worker commit snapshot’ını JSON olarak `deskody_menu_snapshot` üzerinden thread-safe Foundation deposuna yayınlar. Action sonucu `deskody_menu_result` ile iletilir. Menüde async hata olursa anahtar commit edilmiş değere döner; işlem sürerken diğer değiştirici kontroller devre dışıdır, aç/çıkış erişilebilir kalır.
+`DeskodyStatusPanel`, Tauri tray nesnesinin `with_inner_tray_icon` / `ns_status_item` erişimiyle alınan gerçek NSStatusItem’ın altına bir nonactivating `NSPanel` açar. Tauri sürümü bu iç API kullanımı nedeniyle `~2.12` aralığına sabitlenir. Tray kütüphanesi düğmenin üstüne kendi görünümünü koyduğu için panel de tıklamayı onun üstündeki bir görünümle alır; VoiceOver düğmenin kendi action’ını kullanır. Arka plan sistemin menü malzemesidir (`NSVisualEffectMaterialMenu`); açık/koyu görünüm sistemden gelir. Panel klavyeyi uygulamayı öne getirmeden alır, tüm Space’lerde ve tam ekran uygulamaların üstünde açılır. AppKit, panel klavyeyi tuttuğu sürece `NSApp.active` için YES döndürür; öndeki uygulama ve menü çubuğu değişmez.
 
-AppKit menüleri iç içe `NSEventTrackingRunLoopMode` çalıştırdığı için durum güncellemeleri normal Tauri event loop’una bağımlı değildir. Menü açıkken 120 ms NSTimer yalnızca en son native snapshot/sonucu uygular; menü kapanınca timer kaldırılır. UI AppKit ana thread’inde güncellenir. Yapı menü açılmadan önce kurulur; açık menüde kural anahtarları yeniden oluşturulmaz. Kural listesi maksimum 240 pt yükseklikte kayar. NSMenuItem.view boyutu yalnızca gerçekten değiştiğinde güncellenir; aksi halde menü güncelleme/yeniden yerleştirme döngüsü oluşabilir.
+Escape, dışarı tıklama, başka uygulama, Space veya ekran değişimi ve uyku paneli kapatır; sürükleme veya açık bir bağlam menüsü bunu bitene kadar erteler. Dışarı tıklama yalnızca fare izlenerek anlaşılır ve ek izin gerektirmez. İzleyiciler ve 120 ms’lik zamanlayıcı yalnızca panel açıkken vardır. Menü çubuğu doluysa simgenin yeri yoktur; panel o zaman ekranın sağ üst köşesinde açılır. Alçak ekranda içerik kayar.
 
-`tray-panel` config’i `create:false` olur: Windows/Linux setup onu elle oluşturur; macOS yalnızca ana webview ve yerel menüyü tutar. UI ana pencere IPC/event sözleşmesi ve tarayıcı eklentisi değişmez. Kapanışta native menü iptal edilir, timer kaldırılır ve NSStatusItem önceki menüsüne döndürülür.
+`native/menu.m` içeriği kurar: başlık, akış kontrolü, oynatıcı, öneriler, sıradakiler ve sözler, kurallar, uygulamanın kendi satırları. Sıradakiler, sözler, arama, kitaplık ve liste seçimi kuralların yerini alır; aynı anda biri açıktır. Bunlar çentiğin görünümleridir (`notch_search.m`, `notch_drawer.m`, `notch_suggestions.m`); renkleri `notch_shared.m` içindeki `dnInk` ile görünüme uyar, çentik hep koyudur.
+
+Sayfa değişirken panel yeni yüksekliğine 0,24 saniyede geçer, içerikler birbirinin içinde solar. Tek bir zamanlayıcı pencereyi, alttaki satırları ve saydamlığı aynı adımda ilerletir; böylece satırlar panelin alt kenarından ayrılmaz. İçerik yoldayken panel eski yüksekliğinde bekler, yoksa “Yükleniyor…” için küçülüp yeniden büyürdü. Reduce Motion açıkken yükseklik animasyonsuz değişir.
+
+Komutlar native callback üzerinden `Service` kuyruğuna gider; tam eski Settings kopyası yazılmaz. Worker commit snapshot’ını `deskody_menu_snapshot`, sonucu `deskody_menu_result` ile yayınlar. Hata olursa anahtar commit edilmiş değere döner; işlem sürerken aç/çıkış erişilebilir kalır. Sorular (arama, sıradakiler, öneriler…) kuyruğu beklemez; panel ve çentik kendi sorularını numaralar, `desktop.rs` içindeki `Surface` yanıtı yalnızca sorana gönderir. Kapak indirmeleri de ayrıdır: biri diğerininkini iptal etmez.
+
+`tray-panel` config’i `create:false` olur: Windows/Linux setup onu elle oluşturur; macOS yalnızca ana webview ve yerel paneli tutar. UI ana pencere IPC/event sözleşmesi ve tarayıcı eklentisi değişmez. Kapanışta panel kapatılır, izleyiciler ve timer kaldırılır.
 
 ## Language preferences (0.1.12)
 

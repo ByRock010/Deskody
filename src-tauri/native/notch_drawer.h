@@ -18,6 +18,8 @@
 // Nil while closed.
 @property(readonly, copy) NSString *kind;
 @property(readonly) CGFloat desiredHeight;
+// Only says that the content is on its way.
+@property(readonly) BOOL loading;
 @property(readonly, strong) NSArray<NSView *> *rows;
 @property(readonly, strong) NSTextField *words;
 @property(readonly) NSString *message;

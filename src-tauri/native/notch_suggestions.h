@@ -20,6 +20,10 @@
 @property(copy) void (^onRelease)(void);
 // The player can add music after its current track.
 @property BOOL canQueue;
+// Five by default.
+@property NSUInteger maximum;
+// This player's first answer has arrived, with songs or without.
+@property(readonly) BOOL answered;
 // While inactive the view is transparent to the mouse, also during a fade.
 @property(nonatomic) BOOL active;
 // Others are on their way because the user asked.
@@ -33,7 +37,7 @@
 - (void)offerFor:(NSString *)player inUse:(BOOL)inUse;
 // Replaces the covers with other suggestions, also while they are on screen.
 - (void)refresh;
-// How much of the free room the covers take: three to five of them, fewer if there are no more.
+// How much of the free room the covers take: three to `maximum` of them, fewer if there are no more.
 - (CGFloat)widthIn:(CGFloat)room;
 // The notch opens: shows the newest suggestions from the first one.
 - (void)begin;

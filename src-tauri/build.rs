@@ -3,6 +3,8 @@ fn main() {
         cc::Build::new()
             .file("native/macos.m")
             .file("native/menu.m")
+            .file("native/status_panel.m")
+            .file("native/notch_shared.m")
             .file("native/notch.m")
             .file("native/notch_audio.m")
             .file("native/notch_search.m")
@@ -27,6 +29,10 @@ fn main() {
         println!("cargo:rerun-if-changed=native/macos.m");
         println!("cargo:rerun-if-changed=native/menu.m");
         println!("cargo:rerun-if-changed=native/menu.h");
+        println!("cargo:rerun-if-changed=native/status_panel.m");
+        println!("cargo:rerun-if-changed=native/status_panel.h");
+        println!("cargo:rerun-if-changed=native/notch_shared.m");
+        println!("cargo:rerun-if-changed=native/notch_shared.h");
         println!("cargo:rerun-if-changed=native/notch.m");
         println!("cargo:rerun-if-changed=native/notch.h");
         println!("cargo:rerun-if-changed=native/notch_audio.m");

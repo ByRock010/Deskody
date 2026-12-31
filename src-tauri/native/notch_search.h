@@ -1,10 +1,5 @@
 #pragma once
-#import <Cocoa/Cocoa.h>
-
-// Decodes a bounded artwork data URI off the main thread. Implemented in notch.m.
-CGImageRef dnCoverImage(NSString *artwork) CF_RETURNS_RETAINED;
-// The same cover for a row. Wide video thumbnails show their center instead of black bars.
-NSImage *dnSquareCover(NSString *artwork);
+#import "notch_shared.h"
 
 // Search field, result kinds and results. Without a query it lists the music the user
 // picked before and their favourites. It also lets the user choose the playlist a song is
@@ -37,6 +32,8 @@ NSImage *dnSquareCover(NSString *artwork);
 // The library is shown, not the search.
 @property(readonly) BOOL browsing;
 @property(readonly) CGFloat desiredHeight;
+// Nothing to show yet, but on its way.
+@property(readonly) BOOL loading;
 @property(readonly, strong) NSTextField *field;
 @property(readonly, strong) NSArray<NSButton *> *rows;
 @property(readonly, strong) NSArray<NSButton *> *kinds;

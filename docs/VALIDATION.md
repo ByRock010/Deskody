@@ -1,3 +1,19 @@
+# The notch's features in the menu bar — 2026-12-31
+
+- Rust (138), Vitest (84), Playwright (53), Clippy for macOS and the Windows GNU target and rustfmt
+  passed, as did the off-screen part of the notch suite (213 checks), whose views are now shared. The
+  part that moves the pointer was not run.
+- The menu test was rewritten for the panel. Off screen it covers every page, dragging, saving, errors
+  and layout in both appearances. On screen it opened the panel through the status item, on the desktop
+  and over another process's fullscreen window: the other application kept the front and the menu bar.
+- Turning a page was abrupt in the installed build and is now animated. The test follows it frame by frame:
+  one move without a bounce, the entries at the lower edge, quick clicks and closing half-way. On the real
+  screen a step took about 0.1 ms, the first turn's steps 1 ms.
+- It uses fixtures. The panel had not been opened by the test in the running application, nor on a second
+  display, when this was written.
+
+---
+
 # Deskody 0.1.24 packages — 2026-12-31
 
 - Built the universal DMG, the update package and the Bridge 0.1.21 ZIP. The DMG and the update package

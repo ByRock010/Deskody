@@ -25,18 +25,6 @@ static NSString *dnFolded(NSString *text) {
     return [[text stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch locale:nil]
         stringByReplacingOccurrencesOfString:@"ı" withString:@"i"];
 }
-NSImage *dnSquareCover(NSString *artwork) {
-    CGImageRef decoded = dnCoverImage(artwork);
-    if (!decoded) return nil;
-    CGFloat width = CGImageGetWidth(decoded), height = CGImageGetHeight(decoded), side = MIN(width, height);
-    CGImageRef square = CGImageCreateWithImageInRect(decoded, CGRectMake((width - side) / 2, (height - side) / 2, side, side));
-    CGImageRelease(decoded);
-    if (!square) return nil;
-    NSImage *image = [[NSImage alloc] initWithCGImage:square size:NSZeroSize];
-    CGImageRelease(square);
-    return image;
-}
-static NSColor *dnWhite(CGFloat alpha) { return [NSColor colorWithWhite:1 alpha:alpha]; }
 static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NSColor *color) {
     NSTextField *label = [NSTextField labelWithString:@""];
     label.frame = frame;
@@ -103,17 +91,16 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     _cover.wantsLayer = YES;
     _cover.layer.cornerRadius = 5;
     _cover.layer.masksToBounds = YES;
-    _cover.layer.backgroundColor = dnWhite(.08).CGColor;
-    _cover.contentTintColor = dnWhite(.4);
+    _cover.contentTintColor = dnInk(.4);
     // YouTube Music's list of liked songs has no cover of its own.
     _cover.image = [NSImage imageWithSystemSymbolName:[_url hasSuffix:@"/playlist?list=LM"] ? @"heart.fill" : dnKindNamed(track[@"kind"])[3]
         accessibilityDescription:nil];
     [self addSubview:_cover];
     // NSButton is flipped: the title comes first.
     NSTextField *titleLabel = dnSearchLabel(self, NSMakeRect(text, detail.length ? 2 : 9, width, 17),
-        [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium], NSColor.whiteColor);
+        [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium], dnInk(1));
     titleLabel.stringValue = title;
-    NSTextField *detailLabel = dnSearchLabel(self, NSMakeRect(text, 19, width, 14), [NSFont systemFontOfSize:10.5], dnWhite(.5));
+    NSTextField *detailLabel = dnSearchLabel(self, NSMakeRect(text, 19, width, 14), [NSFont systemFontOfSize:10.5], dnInk(.5));
     detailLabel.stringValue = detail;
     _labels = @[titleLabel, detailLabel];
     _playShade = [[NSView alloc] initWithFrame:_cover.frame];
@@ -127,7 +114,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     [_playShade addSubview:play];
     [self addSubview:_playShade];
     _mark = [[NSImageView alloc] initWithFrame:NSMakeRect(frame.size.width - 27, (height - 14) / 2, 14, 14)];
-    _mark.contentTintColor = dnWhite(.85);
+    _mark.contentTintColor = dnInk(.85);
     _mark.hidden = YES;
     [self addSubview:_mark];
     NSMutableArray *accessories = [NSMutableArray new];
@@ -136,7 +123,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         button.bordered = NO;
         button.title = @"";
         button.imagePosition = NSImageOnly;
-        button.contentTintColor = dnWhite(.75);
+        button.contentTintColor = dnInk(.75);
         button.hidden = YES;
         [self addSubview:button];
         [accessories addObject:button];
@@ -163,10 +150,16 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 - (void)mouseExited:(NSEvent *)event { self.pointed = NO; }
 - (void)setChosen:(BOOL)chosen {
     _chosen = chosen;
-    self.layer.backgroundColor = dnWhite(chosen ? .11 : 0).CGColor;
+    [self applyInk];
     [self setAccessibilitySelected:chosen];
     [self updateAccessories];
 }
+- (void)applyInk {
+    self.cover.layer.backgroundColor = dnLayerInk(self, dnInk(.08));
+    self.layer.backgroundColor = dnLayerInk(self, dnInk(self.chosen ? .11 : 0));
+}
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; if (self.window) [self applyInk]; }
+- (void)viewDidChangeEffectiveAppearance { [super viewDidChangeEffectiveAppearance]; [self applyInk]; }
 - (void)setPointed:(BOOL)pointed { _pointed = pointed; [self updateAccessories]; }
 - (void)setFavorite:(BOOL)favorite { _favorite = favorite; [self updateAccessories]; }
 - (void)setQueueable:(BOOL)queueable { _queueable = queueable; [self updateAccessories]; }
@@ -184,7 +177,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.queue.image = [NSImage imageWithSystemSymbolName:self.queued ? @"checkmark" : @"text.badge.plus" accessibilityDescription:nil];
     self.star.hidden = !self.chosen && !self.favorite;
     self.queue.hidden = !self.queueable;
-    self.queue.contentTintColor = dnWhite(self.chosen || self.queued ? .75 : .4);
+    self.queue.contentTintColor = dnInk(self.chosen || self.queued ? .75 : .4);
     CGFloat right = !self.star.hidden ? 65 : self.queueable ? 38 : 12;
     for (NSTextField *label in self.labels) {
         NSRect frame = label.frame;
@@ -239,11 +232,10 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     _fieldBackground = [[DeskodyNotchResults alloc] initWithFrame:NSZeroRect];
     _fieldBackground.wantsLayer = YES;
     _fieldBackground.layer.cornerRadius = 10;
-    _fieldBackground.layer.backgroundColor = dnWhite(.09).CGColor;
     [self addSubview:_fieldBackground];
     _icon = [[NSImageView alloc] initWithFrame:NSMakeRect(9, 8, 14, 14)];
     _icon.image = [NSImage imageWithSystemSymbolName:@"magnifyingglass" accessibilityDescription:nil];
-    _icon.contentTintColor = dnWhite(.5);
+    _icon.contentTintColor = dnInk(.5);
     [_fieldBackground addSubview:_icon];
     _spinner = [[NSProgressIndicator alloc] initWithFrame:_icon.frame];
     _spinner.style = NSProgressIndicatorStyleSpinning;
@@ -256,7 +248,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     _field.drawsBackground = NO;
     _field.focusRingType = NSFocusRingTypeNone;
     _field.font = [NSFont systemFontOfSize:13];
-    _field.textColor = NSColor.whiteColor;
+    _field.textColor = dnInk(1);
     _field.cell.scrollable = YES;
     _field.cell.wraps = NO;
     _field.delegate = self;
@@ -296,7 +288,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     }
     _lists = lists;
 
-    _messageLabel = dnSearchLabel(self, NSZeroRect, [NSFont systemFontOfSize:11], dnWhite(.55));
+    _messageLabel = dnSearchLabel(self, NSZeroRect, [NSFont systemFontOfSize:11], dnInk(.55));
     _messageLabel.lineBreakMode = NSLineBreakByWordWrapping;
     _messageLabel.maximumNumberOfLines = 2;
     _messageLabel.cell.truncatesLastVisibleLine = YES;
@@ -310,9 +302,16 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     [self addSubview:_scroll];
     return self;
 }
+- (void)applyInk {
+    self.fieldBackground.layer.backgroundColor = dnLayerInk(self, dnInk(.09));
+    if (self.source) [self updateKinds];
+}
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; if (self.window) [self applyInk]; }
+- (void)viewDidChangeEffectiveAppearance { [super viewDidChangeEffectiveAppearance]; [self applyInk]; }
 - (NSView *)hitTest:(NSPoint)point { return self.active ? [super hitTest:point] : nil; }
 - (NSString *)text:(NSString *)key { return self.translate ? self.translate(key) : key; }
 - (NSString *)message { return self.messageLabel.stringValue; }
+- (BOOL)loading { return self.active && self.pending && !self.rows.count && !self.message.length; }
 - (NSArray *)itemsIn:(NSString *)list {
     id items = self.library[list];
     return [items isKindOfClass:NSArray.class] ? items : @[];
@@ -349,10 +348,17 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     self.fieldBackground.frame = NSMakeRect(dnMargin, dnFieldTop, width, dnFieldHeight);
     self.field.frame = NSMakeRect(29, 7, MAX(0, width - 38), 17);
     CGFloat y = dnFieldTop + dnFieldHeight, x = dnMargin;
+    // The kinds move closer together where the longest titles would not fit.
+    CGFloat titles = 0, padding = 18;
+    NSUInteger offered = 0;
     for (NSButton *button in self.kinds) {
         button.hidden = ![self offersKind:button.identifier];
+        if (!button.hidden) { titles += ceil(button.attributedTitle.size.width) + 2; offered++; }
+    }
+    if (offered) padding = MAX(8, MIN(padding, floor((width + 2 - titles) / offered)));
+    for (NSButton *button in self.kinds) {
         if (button.hidden) continue;
-        CGFloat size = ceil(button.attributedTitle.size.width) + 18;
+        CGFloat size = ceil(button.attributedTitle.size.width) + padding;
         button.frame = NSMakeRect(x, y + 7, size, dnKindsHeight - 7);
         x += size + 2;
     }
@@ -386,9 +392,9 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
 - (void)titleSwitch:(NSButton *)button title:(NSString *)title on:(BOOL)on {
     button.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
         NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName:dnWhite(on ? 1 : .5),
+        NSForegroundColorAttributeName:dnInk(on ? 1 : .5),
     }];
-    button.layer.backgroundColor = dnWhite(on ? .14 : 0).CGColor;
+    button.layer.backgroundColor = dnLayerInk(self, dnInk(on ? .14 : 0));
     [button setAccessibilityLabel:title];
     if (button != self.clear) [button setAccessibilityValue:on ? @1 : @0];
 }
@@ -404,7 +410,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     NSString *placeholder = [[self text:self.song ? @"“{}” için liste seç…" : self.browsing ? @"{} kitaplığında bul…" : @"{} içinde ara…"]
         stringByReplacingOccurrencesOfString:@"{}" withString:self.song ?: self.source ?: @""];
     self.field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:placeholder attributes:@{
-        NSFontAttributeName:self.field.font, NSForegroundColorAttributeName:dnWhite(.4),
+        NSFontAttributeName:self.field.font, NSForegroundColorAttributeName:dnInk(.4),
     }];
     [self.field setAccessibilityLabel:placeholder];
 }
@@ -465,7 +471,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         [items addObject:item];
     }
     [self showTracks:items];
-    self.messageLabel.textColor = dnWhite(.55);
+    self.messageLabel.textColor = dnInk(.55);
     self.messageLabel.stringValue = self.rows.count || !self.collection ? @""
         : self.collection.count ? [self text:@"Kitaplığında bu adla bir şey yok."]
         : [[self text:@"{} kitaplığında liste veya albüm yok."] stringByReplacingOccurrencesOfString:@"{}" withString:self.source ?: @""];
@@ -526,7 +532,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
         [self selectRow:(NSInteger)i scroll:NO];
         break;
     }
-    self.messageLabel.textColor = dnWhite(.55);
+    self.messageLabel.textColor = dnInk(.55);
     self.messageLabel.stringValue = self.rows.count || !self.playlists ? @""
         : self.playlists.count ? [self text:@"Bu adla bir listen yok."]
         : [[self text:@"{} hesabında şarkı ekleyebileceğin bir liste yok."] stringByReplacingOccurrencesOfString:@"{}" withString:self.source ?: @""];
@@ -690,7 +696,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     NSArray *tracks = [payload[@"tracks"] isKindOfClass:NSArray.class] ? payload[@"tracks"] : @[];
     [self showTracks:error.length ? @[] : tracks];
     if (error.length) { [self showError:error]; self.failed = YES; return; }
-    self.messageLabel.textColor = dnWhite(.55);
+    self.messageLabel.textColor = dnInk(.55);
     self.messageLabel.stringValue = self.rows.count ? @""
         : [self text:@"Sonuç bulunamadı. Farklı bir ad dene."];
     [self changed];
@@ -715,7 +721,7 @@ static NSTextField *dnSearchLabel(NSView *parent, NSRect frame, NSFont *font, NS
     });
 }
 - (void)showError:(NSString *)error {
-    self.messageLabel.textColor = [NSColor colorWithRed:1 green:.66 blue:.55 alpha:1];
+    self.messageLabel.textColor = dnErrorInk();
     self.messageLabel.stringValue = error;
     self.messageLabel.toolTip = error;
     [self changed];

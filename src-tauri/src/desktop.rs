@@ -53,6 +53,10 @@ mod mac_menu {
         pub fn deskody_menu_destroy();
         fn deskody_menu_snapshot(json: *const c_char);
         fn deskody_menu_result(error: *const c_char);
+        fn deskody_menu_search(json: *const c_char);
+        fn deskody_menu_kept(message: *const c_char);
+        fn deskody_menu_drawer(json: *const c_char);
+        fn deskody_menu_suggestions(json: *const c_char);
         pub fn deskody_notch_create(
             callback: unsafe extern "C" fn(*const c_char, *const c_char, bool),
         ) -> bool;
@@ -143,13 +147,18 @@ mod mac_menu {
         Ok(())
     }
     /// Saves the rule and shows what it does, with a way back.
-    async fn keep_here(service: &Service) -> crate::model::Result<()> {
+    async fn keep_here(from: Surface, service: &Service) -> crate::model::Result<()> {
         let kept = service.keep_here().await?;
         let message = format!("{} açılınca çalacak: {}", kept.app, kept.music);
         let language = service.get()?.settings.language;
         let message = crate::i18n::text(language, &message).replace('\0', "");
         if let Ok(message) = CString::new(message) {
-            unsafe { deskody_notch_kept(message.as_ptr()) };
+            let kept = if from == Surface::Menu {
+                deskody_menu_kept
+            } else {
+                deskody_notch_kept
+            };
+            unsafe { kept(message.as_ptr()) };
         }
         Ok(())
     }
@@ -159,19 +168,51 @@ mod mac_menu {
         kind: crate::search::Kind,
         query: String,
     }
-    fn send_search(payload: serde_json::Value) {
-        if let Ok(json) = CString::new(payload.to_string()) {
-            unsafe { deskody_notch_search(json.as_ptr()) };
-        }
+    /// Which of the two asked. Both count their own questions, so an answer must never
+    /// reach the other one.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Surface {
+        Menu,
+        Notch,
     }
-    fn send_drawer(payload: serde_json::Value) {
-        if let Ok(json) = CString::new(payload.to_string()) {
-            unsafe { deskody_notch_drawer(json.as_ptr()) };
+    impl Surface {
+        fn send(
+            self,
+            payload: serde_json::Value,
+            menu: unsafe extern "C" fn(*const c_char),
+            notch: unsafe extern "C" fn(*const c_char),
+        ) {
+            if let Ok(json) = CString::new(payload.to_string()) {
+                let send = if self == Self::Menu { menu } else { notch };
+                unsafe { send(json.as_ptr()) };
+            }
         }
-    }
-    fn send_suggestions(payload: serde_json::Value) {
-        if let Ok(json) = CString::new(payload.to_string()) {
-            unsafe { deskody_notch_suggestions(json.as_ptr()) };
+        fn search(self, payload: serde_json::Value) {
+            self.send(payload, deskody_menu_search, deskody_notch_search);
+        }
+        fn drawer(self, payload: serde_json::Value) {
+            self.send(payload, deskody_menu_drawer, deskody_notch_drawer);
+        }
+        fn suggestions(self, payload: serde_json::Value) {
+            self.send(payload, deskody_menu_suggestions, deskody_notch_suggestions);
+        }
+        fn list_covers(self) -> &'static AtomicU64 {
+            static MENU: AtomicU64 = AtomicU64::new(0);
+            if self == Self::Menu {
+                &MENU
+            } else {
+                &LIST_COVERS
+            }
+        }
+        /// Suggestions stay beside any list.
+        fn suggested_covers(self) -> &'static AtomicU64 {
+            static MENU: AtomicU64 = AtomicU64::new(0);
+            static NOTCH: AtomicU64 = AtomicU64::new(0);
+            if self == Self::Menu {
+                &MENU
+            } else {
+                &NOTCH
+            }
         }
     }
     fn failure(service: &Service, request: u64, error: &str) -> serde_json::Value {
@@ -182,7 +223,7 @@ mod mac_menu {
         serde_json::json!({ "request": request, "error": crate::i18n::text(language, error) })
     }
     /// Outside the command queue, like the main window's search. Never starts playback.
-    async fn search(app: &tauri::AppHandle, payload: &str) {
+    async fn search(from: Surface, app: &tauri::AppHandle, payload: &str) {
         let Ok(NotchSearch {
             request,
             kind,
@@ -192,13 +233,20 @@ mod mac_menu {
             return;
         };
         let service = app.state::<Service>();
-        let result = search_catalogue(&service, None, kind, query, move |cover| {
-            send_search(serde_json::json!({
-                "request": request, "urls": cover.urls, "artwork": cover.artwork,
-            }));
-        })
+        let result = search_catalogue(
+            &service,
+            from.list_covers(),
+            None,
+            kind,
+            query,
+            move |cover| {
+                from.search(serde_json::json!({
+                    "request": request, "urls": cover.urls, "artwork": cover.artwork,
+                }));
+            },
+        )
         .await;
-        send_search(match result {
+        from.search(match result {
             Ok(tracks) => serde_json::json!({ "request": request, "tracks": tracks }),
             Err(error) => failure(&service, request, &error),
         });
@@ -214,12 +262,12 @@ mod mac_menu {
         more: bool,
     }
     /// Answers through the search view, which shows the playlists.
-    async fn playlists(service: &Service, payload: &str) {
+    async fn playlists(from: Surface, service: &Service, payload: &str) {
         let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
             return;
         };
         let request = asked.request;
-        send_search(
+        from.search(
             match service.playlists(asked.player_id, asked.track_id).await {
                 Ok(playlists) => serde_json::json!({ "request": request, "playlists": playlists }),
                 Err(error) => failure(service, request, &error.to_string()),
@@ -227,7 +275,7 @@ mod mac_menu {
         );
     }
     /// The user's library at their music service. Text first, then each cover.
-    async fn collection(service: &Service, payload: &str) {
+    async fn collection(from: Surface, service: &Service, payload: &str) {
         #[derive(serde::Deserialize)]
         struct Asked {
             request: u64,
@@ -235,66 +283,71 @@ mod mac_menu {
         let Ok(Asked { request }) = serde_json::from_str(payload) else {
             return;
         };
-        let generation = next_covers(&LIST_COVERS);
+        let generation = next_covers(from.list_covers());
         match service.collection().await {
             Ok(items) => {
-                send_search(serde_json::json!({ "request": request, "collection": items }));
+                from.search(serde_json::json!({ "request": request, "collection": items }));
                 let covers = items.into_iter().map(|item| (item.url, item.cover));
-                send_covers(&LIST_COVERS, generation, covers.take(100), move |cover| {
-                    send_search(serde_json::json!({
-                        "request": request, "urls": cover.urls, "artwork": cover.artwork,
-                    }));
-                });
+                send_covers(
+                    from.list_covers(),
+                    generation,
+                    covers.take(100),
+                    move |cover| {
+                        from.search(serde_json::json!({
+                            "request": request, "urls": cover.urls, "artwork": cover.artwork,
+                        }));
+                    },
+                );
             }
-            Err(error) => send_search(failure(service, request, &error.to_string())),
+            Err(error) => from.search(failure(service, request, &error.to_string())),
         }
     }
     /// The songs that follow. Text first, then each cover.
-    async fn upcoming(service: &Service, payload: &str) {
+    async fn upcoming(from: Surface, service: &Service, payload: &str) {
         let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
             return;
         };
         let request = asked.request;
-        let generation = next_covers(&LIST_COVERS);
+        let generation = next_covers(from.list_covers());
         match service.upcoming(asked.player_id).await {
             Ok(songs) => {
-                send_drawer(serde_json::json!({ "request": request, "upcoming": songs }));
+                from.drawer(serde_json::json!({ "request": request, "upcoming": songs }));
                 let covers = songs.into_iter().map(|song| (song.url, song.cover));
-                send_covers(&LIST_COVERS, generation, covers, move |cover| {
-                    send_drawer(serde_json::json!({
+                send_covers(from.list_covers(), generation, covers, move |cover| {
+                    from.drawer(serde_json::json!({
                         "request": request, "urls": cover.urls, "artwork": cover.artwork,
                     }));
                 });
             }
-            Err(error) => send_drawer(failure(service, request, &error.to_string())),
+            Err(error) => from.drawer(failure(service, request, &error.to_string())),
         }
     }
     /// Text first, then each cover. The notch shows an error only when the user asked.
-    async fn suggestions(service: &Service, payload: &str) {
+    async fn suggestions(from: Surface, service: &Service, payload: &str) {
         let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
             return;
         };
         let request = asked.request;
-        let generation = next_covers(&SUGGESTED_COVERS);
+        let generation = next_covers(from.suggested_covers());
         match service.suggestions(asked.player_id, asked.more).await {
             Ok(songs) => {
-                send_suggestions(serde_json::json!({ "request": request, "songs": songs }));
+                from.suggestions(serde_json::json!({ "request": request, "songs": songs }));
                 let covers = songs.into_iter().map(|song| (song.url, song.cover));
-                send_covers(&SUGGESTED_COVERS, generation, covers, move |cover| {
-                    send_suggestions(serde_json::json!({
+                send_covers(from.suggested_covers(), generation, covers, move |cover| {
+                    from.suggestions(serde_json::json!({
                         "request": request, "urls": cover.urls, "artwork": cover.artwork,
                     }));
                 });
             }
-            Err(error) => send_suggestions(failure(service, request, &error.to_string())),
+            Err(error) => from.suggestions(failure(service, request, &error.to_string())),
         }
     }
-    async fn lyrics(service: &Service, payload: &str) {
+    async fn lyrics(from: Surface, service: &Service, payload: &str) {
         let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
             return;
         };
         let request = asked.request;
-        send_drawer(
+        from.drawer(
             match service.lyrics(asked.player_id, asked.track_id).await {
                 Ok(lyrics) => serde_json::json!({ "request": request, "lyrics": lyrics }),
                 Err(error) => failure(service, request, &error.to_string()),
@@ -303,7 +356,7 @@ mod mac_menu {
     }
     pub unsafe extern "C" fn action(action: *const c_char, rule: *const c_char, enabled: bool) {
         unsafe {
-            native_action(action, rule, enabled, false);
+            native_action(action, rule, enabled, Surface::Menu);
         }
     }
     pub unsafe extern "C" fn notch_action(
@@ -312,14 +365,14 @@ mod mac_menu {
         enabled: bool,
     ) {
         unsafe {
-            native_action(action, rule, enabled, true);
+            native_action(action, rule, enabled, Surface::Notch);
         }
     }
     unsafe fn native_action(
         action: *const c_char,
         rule: *const c_char,
         enabled: bool,
-        from_notch: bool,
+        from: Surface,
     ) {
         if action.is_null() || rule.is_null() {
             return;
@@ -360,28 +413,28 @@ mod mac_menu {
         }
         tauri::async_runtime::spawn(async move {
             if action == "search" {
-                search(&app, &rule).await;
+                search(from, &app, &rule).await;
                 return;
             }
             let service = app.state::<Service>();
             if action == "playlists" {
-                playlists(&service, &rule).await;
+                playlists(from, &service, &rule).await;
                 return;
             }
             if action == "upcoming" {
-                upcoming(&service, &rule).await;
+                upcoming(from, &service, &rule).await;
                 return;
             }
             if action == "suggestions" {
-                suggestions(&service, &rule).await;
+                suggestions(from, &service, &rule).await;
                 return;
             }
             if action == "lyrics" {
-                lyrics(&service, &rule).await;
+                lyrics(from, &service, &rule).await;
                 return;
             }
             if action == "collection" {
-                collection(&service, &rule).await;
+                collection(from, &service, &rule).await;
                 return;
             }
             if action == "quit" {
@@ -429,7 +482,7 @@ mod mac_menu {
                     Ok(request) => service.save_to_playlist(request).await,
                     Err(_) => Err(crate::model::err("Geçersiz medya komutu")),
                 },
-                "keep" => keep_here(&service).await,
+                "keep" => keep_here(from, &service).await,
                 "undoKeep" => service.undo_keep().await,
                 "favorite" => item(&rule).and_then(|item| {
                     app.state::<crate::library::Library>()
@@ -451,7 +504,7 @@ mod mac_menu {
             });
             unsafe {
                 let message = error.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
-                if from_notch {
+                if from == Surface::Notch {
                     deskody_notch_result(message);
                 } else {
                     deskody_menu_result(message);
@@ -604,15 +657,23 @@ async fn search_tracks(
     query: String,
     service: State<'_, Service>,
 ) -> Result<Vec<crate::search::Track>, String> {
-    search_catalogue(&service, Some(source), kind, query, move |cover| {
-        let _ = covers.send(cover);
-    })
+    search_catalogue(
+        &service,
+        &LIST_COVERS,
+        Some(source),
+        kind,
+        query,
+        move |cover| {
+            let _ = covers.send(cover);
+        },
+    )
     .await
 }
 
-/// Shared by the main window and the notch. Without a source, use the committed player's.
+/// Shared by the main window, the menu and the notch. Without a source, use the committed player's.
 async fn search_catalogue(
     service: &Service,
+    list: &'static AtomicU64,
     source: Option<crate::search::Source>,
     kind: crate::search::Kind,
     query: String,
@@ -626,7 +687,7 @@ async fn search_catalogue(
     let source = source
         .or_else(|| crate::search::source(&settings))
         .ok_or("Arama için önce müzik kaynağını Ayarlar’da kaydet.")?;
-    let generation = next_covers(&LIST_COVERS);
+    let generation = next_covers(list);
     let tracks = tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
         crate::search::search(&settings, source, kind, &query)
@@ -637,15 +698,12 @@ async fn search_catalogue(
 
     // Return text immediately.
     let images = tracks.iter().map(|t| (t.url.clone(), t.cover.clone()));
-    send_covers(&LIST_COVERS, generation, images, covers);
+    send_covers(list, generation, images, covers);
     Ok(tracks)
 }
 
 /// The list on screen. Covers of an earlier one are no longer downloaded.
 static LIST_COVERS: AtomicU64 = AtomicU64::new(0);
-/// The notch's suggestions, which stay beside any list.
-#[cfg(target_os = "macos")]
-static SUGGESTED_COVERS: AtomicU64 = AtomicU64::new(0);
 fn next_covers(latest: &AtomicU64) -> u64 {
     latest.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }

@@ -46,7 +46,8 @@ If documentation conflicts with code, investigate and correct it rather than cop
 | macOS notch | [src-tauri/native/notch.m](src-tauri/native/notch.m), [notch.h](src-tauri/native/notch.h): hover NSPanel, geometry, animations, mouse hit testing; [notch_audio.m](src-tauri/native/notch_audio.m): optional process tap and seven-band meter; [notch_search.m](src-tauri/native/notch_search.m): search field and results; [notch_rules.m](src-tauri/native/notch_rules.m): flow control and rule switches; [notch_drawer.m](src-tauri/native/notch_drawer.m): up next and lyrics below the player; [docs/NOTCH.md](docs/NOTCH.md) |
 | In-app updates (macOS) | [src-tauri/src/updates.rs](src-tauri/src/updates.rs): state, updater plugin, restart; [src/UpdateBanner.tsx](src/UpdateBanner.tsx); settings in `plugins.updater` of `tauri.conf.json` |
 | Start at login (macOS 13+) | [src-tauri/src/login.rs](src-tauri/src/login.rs), `mo_login_start` in `macos.m`; [src/LoginStartRow.tsx](src/LoginStartRow.tsx): switch in settings and the introduction |
-| Native macOS menu | [src-tauri/native/menu.m](src-tauri/native/menu.m), [src-tauri/native/menu.h](src-tauri/native/menu.h); [rules.h](src-tauri/native/rules.h): rule order and names shared with the notch |
+| macOS menu-bar panel | [src-tauri/native/menu.m](src-tauri/native/menu.m), [menu.h](src-tauri/native/menu.h): content, commands and state; [status_panel.m](src-tauri/native/status_panel.m): window, status item, opening and closing |
+| Shared by both native surfaces | [notch_shared.m](src-tauri/native/notch_shared.m): colours, covers, keyboard panel; the search, drawer and suggestion views of the notch; [rules.h](src-tauri/native/rules.h): rule order and names |
 | Runtime coordination | [src-tauri/src/runtime.rs](src-tauri/src/runtime.rs): `Service`, serial command queue, snapshots, cancellation, quick changes |
 | Shared Rust contracts | [src-tauri/src/model.rs](src-tauri/src/model.rs): `Settings`, `Rule`, `Matcher`, `Action`, `Status`, `Language` |
 | Rule decisions | [src-tauri/src/engine.rs](src-tauri/src/engine.rs): pure evaluation, priorities, `Gate` debounce |
@@ -65,13 +66,13 @@ If documentation conflicts with code, investigate and correct it rather than cop
 | CI | [.github/workflows/build.yml](.github/workflows/build.yml): native macOS/Windows/Linux checks and installer artifacts; does not publish releases |
 
 `src-tauri/native/panel.m` and its test helper describe an earlier macOS NSPanel approach.
-The current production macOS quick controls use **NSStatusItem → NSMenu**, not that panel or a React webview.
+The current production macOS quick controls use **NSStatusItem → `DeskodyStatusPanel`**, not that panel, an NSMenu or a React webview.
 
 ## Data flow and contracts to preserve
 
 `React → bridge.ts invoke → desktop.rs → Service command queue → runtime worker → engine/media → Platform or browser bridge`.
 The worker publishes `Snapshot { settings, status, permissions, players }` through `deskody://status`.
-The native macOS menu invokes the same service and receives a private JSON snapshot with translations.
+The native macOS panel invokes the same service and receives a private JSON snapshot with translations.
 
 - Keep Rust serde contracts, TypeScript types, IPC callers and fixtures aligned. Register new commands in `desktop.rs`; do not grant broad shell/filesystem capabilities to the frontend.
 - `search_tracks` and the notch's `search` action are a read-only exception to the command queue. Both use `search_catalogue` and offer the same kinds (`search::Kind`): `all` by default, or songs, videos, albums or playlists. Spotify has no videos. Keep the service's own ranking in `all` and omit results without a playback target (artists, profiles, podcasts). The notch uses the committed player's source. Check the requested source against committed settings, run bounded searches off the worker, discard stale UI results and never start playback. macOS uses the running Spotify CLI, Web API mode uses the existing OAuth connection, and YouTube Music uses its unofficial public catalogue without browser cookies; albums play through their `OLAK5uy_` playlist. Stream validated search covers separately via the per-request `covers` IPC channel, keyed by track URL. Keep them out of settings and the playback artwork queue. Only the validated `playlist` target drives playback. Optional `Action::Play.trackLabel` is display data cleared on manual link edits.
@@ -88,7 +89,7 @@ The native macOS menu invokes the same service and receives a private JSON snaps
 ## Behavior that must not regress
 
 - Automatic music changes and quick controls must not activate Spotify, YouTube Music or Deskody, or move the user to another Space. Only an explicit open-main action should bring up the main window.
-- macOS quick controls use system appearance, SF Symbols and native switches, including fullscreen Spaces. Changing React tray styles alone does not change this menu. Tauri's `~2.12` constraint relates to its native tray access; review that integration before upgrading.
+- macOS quick controls use system appearance, SF Symbols and native switches, including fullscreen Spaces. Changing React tray styles alone does not change this panel. Tauri's `~2.12` constraint relates to its native tray access; review that integration before upgrading.
 - `Player` timeline fields are exact seconds with Unix `sampledAt`; optional `displayDuration` is a provider total-time label only (bounded to three seconds from actual duration), never a seek bound. Prefer it for total labels, otherwise round up; elapsed labels round down and seek limits retain fractional duration; `TransportRequest` includes player ID and seek track ID. Revalidate against fresh selected-player metadata before execution. Normalize invalid/live duration; respect capability flags. Skip/seek must preserve rule ownership, paused seeking and focus. See [docs/MEDIA-CONTROLS.md](docs/MEDIA-CONTROLS.md).
 - `observe_media`/native `observe` grant a short visible-controls polling lease; do not reset the gate or restart playlists. Artwork network I/O runs off the automation worker and AppKit thread; accept only bounded raster images from allowlisted CDNs, never arbitrary page URLs.
 - Control only the selected player. Never substitute an ambiguous global play/pause toggle for an autonomous pause. Disabling automation leaves current music playing.
@@ -108,7 +109,11 @@ The native macOS menu invokes the same service and receives a private JSON snaps
 - Repeat and shuffle are `TransportAction`s with an explicit target state. Offer only what the player reports: the Spotify app cannot tell one-song repeat from off, so `can_repeat_one` stays false there.
 - `Service::collection` reads the library (playlists and albums) of the selected player for the notch. It is read-only, is never stored and shares the search view, the cover downloads (`send_covers`) and the item checks (`SavedMusic::checked`). `library.rs` is something else: recent and favourite music.
 - The notch's ten-second skips use the ordinary seek with its track ID. Presses during a running seek move the shown position and end in one more seek.
-- A notch page (rules, library, search) closes with the header button that opened it; keep two buttons on each side of the camera. The rules page sends the menu's `enabled` and `rule` quick changes. It never takes the keyboard and closes when the pointer leaves. Switches move at once; ones flipped during a running command follow it one by one, and an error returns them all to the committed settings.
+- The menu-bar panel offers what the notch does, through the same views. A change to one of those views has to work on both: use `dnInk` and `dnLayerInk` instead of fixed white (the panel can be light), and take widths from the view's bounds. Live audio bars and the compact form belong to the notch.
+- Both surfaces number their own questions. Answers and results go only to the one that asked (`Surface` in `desktop.rs`), and each has its own cover downloads.
+- The panel must never activate Deskody. It takes the keyboard while open and closes on Escape, a click elsewhere, another application or another Space, but not during a drag or an open context menu (`holding`). Its view on the status button has to stay above the tray library's own, which would open the fallback menu.
+- Pages of the menu-bar panel turn with one animation (`step` in `menu.m`). Place what lies in or below a page through `layoutContent`, never by itself, and keep the height while a page is `loading`.
+- A notch page (rules, library, search) closes with the header button that opened it; keep two buttons on each side of the camera. The rules page sends the panel's `enabled` and `rule` quick changes. It never takes the keyboard and closes when the pointer leaves. Switches move at once; ones flipped during a running command follow it one by one, and an error returns them all to the committed settings.
 - `keep.rs` writes ordinary rules through the normal validated save. Never let the pin override a pause rule or a more specific rule. Undo only while the saved settings are still the ones it wrote.
 - `music-library.json` holds only kind, title, artist and link; no queries, covers or context. An unreadable file is set aside as `music-library.broken.json`, not overwritten.
 - Bind manual pause to the current or pending work rule, including an unmatched context. Keep it through transient context changes, media interruptions and reevaluation of the same rule. A different settled work rule or explicit resume releases it. Restore player volume on transition error/cancellation; never manipulate system master volume as a fade fallback.
@@ -157,12 +162,12 @@ Use `CARGO_NET_OFFLINE=true` only when dependencies are already cached. If brows
 | UI/rule editor/application picker | `npm run check`; `tests/app.spec.ts` |
 | First-installation introduction | `tests/onboarding.spec.ts` (writes screenshots to `test-results/`), `src/firstRule.test.ts`; Rust config tests |
 | Localization/persistence | `src/i18n.test.ts`, `tests/language.spec.ts`; Rust config/runtime tests |
-| macOS notch | `python3 scripts/test-native-notch.py` (`--drawer` alone needs neither the pointer nor the screen); native menu test; settings persistence/runtime tests; `tests/language.spec.ts` |
-| Quick controls/IPC | `tests/tray.spec.ts`; Rust runtime tests; on macOS `python3 scripts/test-native-menu.py` |
+| macOS notch | `python3 scripts/test-native-notch.py` (`--drawer` alone needs neither the pointer nor the screen); menu-bar panel test; settings persistence/runtime tests; `tests/language.spec.ts` |
+| Quick controls/IPC | `tests/tray.spec.ts`; Rust runtime tests; on macOS `python3 scripts/test-native-menu.py` (`--content` alone shows only a status icon) |
 | Rules/fades/URL validation | `npm run test:rust`; shared corpora in `tests/fixtures/`; frontend validation tests |
-| Media controls | `src/MediaControls.test.ts`, `tests/tray.spec.ts`, `tests/extension.spec.ts`; Rust transport/artwork tests; native menu tests |
+| Media controls | `src/MediaControls.test.ts`, `tests/tray.spec.ts`, `tests/extension.spec.ts`; Rust transport/artwork tests; menu-bar panel test |
 | Start at login, pause on lock | `tests/login.spec.ts`; Rust `login`, `engine` and `runtime` tests. Registering a build changes the user's login items: ask first. |
-| In-app updates | `tests/update.spec.ts`; Rust `updates` tests; native menu test. Before a release that changes them, update a test build with its own identifier, key and local server. |
+| In-app updates | `tests/update.spec.ts`; Rust `updates` tests; menu-bar panel test. Before a release that changes them, update a test build with its own identifier, key and local server. |
 | Browser extension/YTM | `npm run extension:build`; `tests/extension.spec.ts`; real account/PWA acceptance when applicable |
 | Music search | Rust search/config tests, `tests/app.spec.ts`; the notch suite for its search. Optional read-only live checks via `npm run test:rust -- search::tests::live_ -- --ignored` need network access and a signed-in running Spotify on macOS. |
 | Notch queue, up next, lyrics, likes, playlists, library, skips, lists and pin | Rust tests (`library`, `keep`, `runtime`, `spotify_desktop`), `browser-extension/music-page.test.js`, the notch suite. The notch suite needs an unlocked screen: a locked Mac gives no window the keyboard. Do not run queue, library or playlist-changing commands against someone's real account without asking. |
@@ -170,7 +175,7 @@ Use `CARGO_NET_OFFLINE=true` only when dependencies are already cached. If brows
 | OS adapters/build config | Full desktop Clippy/build for affected OS; cross-checks are useful but do not prove runtime behavior. A macOS build does not compile `platform/windows.rs` or `platform/linux.rs`: after changing `Player` or `Platform`, run Clippy with `--target` for both (see [docs/WINDOWS-BUILD.md](docs/WINDOWS-BUILD.md) for the Windows environment). |
 
 Playwright starts Vite automatically. A focused run is `npm run test:e2e -- tests/language.spec.ts`.
-Native menu/notch tests need a logged-in macOS GUI session and briefly create fullscreen fixtures; run them sequentially.
+Native panel/notch tests need a logged-in macOS GUI session and briefly create fullscreen fixtures; run them sequentially.
 The Spotify test's optional `--live` mode changes real playback; use it only within the user's authorized scope and report its limits.
 For documentation-only changes, check referenced paths/commands and `git diff --check`; do not rebuild or reinstall the app unnecessarily.
 

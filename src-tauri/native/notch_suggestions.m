@@ -1,5 +1,5 @@
 #import <QuartzCore/QuartzCore.h>
-#import "notch_search.h"
+#import "notch_shared.h"
 #import "notch_suggestions.h"
 
 static const CGFloat dnSuggestedSize = 36, dnSuggestedStep = 42;
@@ -32,9 +32,8 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
     self.wantsLayer = YES;
     self.layer.cornerRadius = 7;
     self.layer.masksToBounds = YES;
-    self.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:.08].CGColor;
     _image = [[NSImageView alloc] initWithFrame:self.bounds];
-    _image.contentTintColor = [NSColor colorWithWhite:1 alpha:.4];
+    _image.contentTintColor = dnInk(.4);
     _image.image = [NSImage imageWithSystemSymbolName:@"music.note" accessibilityDescription:nil];
     [self addSubview:_image];
     _shade = [[NSView alloc] initWithFrame:self.bounds];
@@ -60,6 +59,9 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
     self.toolTip = self.accessibilityLabel;
     return self;
 }
+- (void)applyInk { self.layer.backgroundColor = dnLayerInk(self, dnInk(.08)); }
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; if (self.window) [self applyInk]; }
+- (void)viewDidChangeEffectiveAppearance { [super viewDidChangeEffectiveAppearance]; [self applyInk]; }
 - (void)updateShade {
     self.shade.hidden = !self.pointed && !self.starting;
     self.symbol.hidden = self.starting;
@@ -114,6 +116,7 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
 - (instancetype)initWithFrame:(NSRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     _covers = @[];
+    _maximum = 5;
     _images = [NSCache new];
     _images.countLimit = 60;
     _scroll = [[NSScrollView alloc] initWithFrame:self.bounds];
@@ -155,7 +158,7 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
         self.player = player;
         self.waiting = nil;
         self.askedAt = self.readAt = 0;
-        _refreshing = NO;
+        _refreshing = _answered = NO;
         [self showSongs:@[]];
     }
     NSTimeInterval age = [player hasPrefix:@"browser:"] ? dnSuggestedPageAge : dnSuggestedAge;
@@ -178,6 +181,7 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
     if (artwork.length) { [self receiveCover:artwork urls:payload[@"urls"]]; return; }
     BOOL wanted = self.refreshing;
     _refreshing = NO;
+    _answered = YES;
     if (![payload[@"songs"] isKindOfClass:NSArray.class]) {
         if (!wanted) return;
         [self changed];
@@ -224,7 +228,7 @@ static NSString *dnSuggestedText(id value) { return [value isKindOfClass:NSStrin
 - (CGFloat)widthIn:(CGFloat)room {
     if (self.hidden || !self.covers.count) return 0;
     CGFloat gap = dnSuggestedStep - dnSuggestedSize;
-    NSUInteger fitting = (NSUInteger)MAX(3, MIN(5, floor((room + gap) / dnSuggestedStep)));
+    NSUInteger fitting = (NSUInteger)MAX(3, MIN(self.maximum, floor((room + gap) / dnSuggestedStep)));
     return MIN(fitting, self.covers.count) * dnSuggestedStep - gap;
 }
 

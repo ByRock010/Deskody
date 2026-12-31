@@ -1,7 +1,7 @@
 # Media controls
 
 Deskody exposes artwork, track/artist, duration/position, previous/next and seeking in
-both the main window and quick controls. macOS continues to use its native NSMenu;
+both the main window and quick controls. macOS uses its native menu-bar panel;
 Windows/Linux use the shared React `MediaControls` component.
 
 ## Contract and execution
@@ -44,7 +44,7 @@ mechanism. Transport does not clear playlist ownership or reset the rule gate.
 
 Visible controls renew an `observe_media` lease every 2.5 seconds. It expires after
 six seconds; during the lease, media polling is at most one second apart. Main/tray
-webviews are checked for visibility by the backend. Native menu tracking renews the
+webviews are checked for visibility by the backend. The open menu-bar panel renews the
 same lease. Merely opening controls does not restart automation or playlists. The macOS notch
 adds a slower compact observation lease; see [NOTCH.md](NOTCH.md).
 

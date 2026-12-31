@@ -4,6 +4,7 @@
 #import <dlfcn.h>
 #import "notch.h"
 #import "notch_audio.h"
+#import "notch_shared.h"
 #import "notch_search.h"
 #import "notch_rules.h"
 #import "notch_drawer.h"
@@ -82,25 +83,6 @@ static CGFloat dnBarHeight(CGFloat level) { return 1.5 + 15 * level; }
 static NSColor *dnDefaultBarColor(void) { return [NSColor colorWithSRGBRed:.9 green:.9 blue:.9 alpha:1]; }
 static const NSTimeInterval dnArtworkFade = .26;
 static const NSTimeInterval dnArtworkGrace = 5;
-CGImageRef dnCoverImage(NSString *artwork) {
-    if (artwork.length >= 1500000 || !([artwork hasPrefix:@"data:image/png;base64,"]
-        || [artwork hasPrefix:@"data:image/jpeg;base64,"] || [artwork hasPrefix:@"data:image/webp;base64,"])) return NULL;
-    NSUInteger start = NSMaxRange([artwork rangeOfString:@","]);
-    NSData *data = [[NSData alloc] initWithBase64EncodedString:[artwork substringFromIndex:start] options:0];
-    if (!data.length) return NULL;
-    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
-    if (!source) return NULL;
-    NSDictionary *options = @{
-        (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
-        (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @160,
-        (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES,
-        (__bridge NSString *)kCGImageSourceShouldCacheImmediately: @YES,
-    };
-    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
-    CFRelease(source);
-    return thumbnail;
-}
-
 static NSColor *dnCoverTint(CGImageRef thumbnail) {
     enum { SampleSize = 24, HueCount = 12 };
     uint8_t pixels[SampleSize * SampleSize * 4] = {0};
@@ -178,29 +160,6 @@ static CGPathRef dnPath(CGRect r) {
     return p;
 }
 
-@interface DeskodyNotchPanel : NSPanel
-// Only while the user types a search. The panel never activates the application.
-@property BOOL acceptsKeyboard;
-@end
-@implementation DeskodyNotchPanel
-- (BOOL)canBecomeKeyWindow { return self.acceptsKeyboard; }
-- (BOOL)canBecomeMainWindow { return NO; }
-- (BOOL)performKeyEquivalent:(NSEvent *)event {
-    NSEventModifierFlags flags = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift
-        | NSEventModifierFlagOption | NSEventModifierFlagControl);
-    if (!self.acceptsKeyboard || !(flags & NSEventModifierFlagCommand)) return [super performKeyEquivalent:event];
-    NSString *key = event.charactersIgnoringModifiers.lowercaseString;
-    if (flags == NSEventModifierFlagCommand) {
-        NSString *action = @{@"x":@"cut:", @"c":@"copy:", @"v":@"paste:", @"a":@"selectAll:", @"z":@"undo:"}[key];
-        if (action) return [NSApp sendAction:NSSelectorFromString(action) to:nil from:self];
-    }
-    // The app in front still looks active. Its Quit or Close must not reach Deskody's menu.
-    if ([@[@"q", @"w", @"h", @"m", @"n", @","] containsObject:key]) return YES;
-    return [super performKeyEquivalent:event];
-}
-// This overlay intentionally meets the physical top edge, including the menu-bar area.
-- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen { return frameRect; }
-@end
 @interface DeskodyNotchView : NSView
 @end
 @implementation DeskodyNotchView

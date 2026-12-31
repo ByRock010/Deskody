@@ -1,7 +1,8 @@
 # Deskody Notch
 
 macOS native hover media controls, implemented in `src-tauri/native/notch.m` and
-`notch.h`. The regular NSStatusItem → NSMenu remains available. Windows/Linux do
+`notch.h`. The menu-bar panel offers the same features
+through the same views (`menu.m`). Windows/Linux do
 not create a notch window; their existing quick panel is unchanged.
 
 ## Interaction and visual design
@@ -298,14 +299,14 @@ input only while the pointer lies in the visible shape; elsewhere it passes clic
 through. The decorative compact NSView always returns nil from `hitTest:`: this
 allows crossfading above controls without intercepting their clicks. It is hidden
 when the collapsed indicator preference is off. All local monitors return events intact.
-The native menu provides the alternative keyboard-accessible route to media controls.
+The menu-bar panel provides the alternative keyboard-accessible route to media controls.
 
 ## Runtime ownership
 
 The host receives coalesced snapshot delivery on the AppKit main thread. Its callback
-uses the same `Service` serial queue as the main UI and native menu. Results return
+uses the same `Service` serial queue as the main UI and the menu-bar panel. Results return
 only to the originating native surface, preventing a notch completion from clearing
-an unrelated menu operation's busy state. Controls keep their look while a command is on
+an unrelated panel operation's busy state. Controls keep their look while a command is on
 its way; a second command is ignored, and a seek follows once the first one ends. Only what
 the player cannot do is dimmed. Seek captures player/track identity and
 uses existing fresh validation. Notch clicks never introduce native global toggles,
