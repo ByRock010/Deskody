@@ -61,6 +61,10 @@ pub trait Platform: Send {
     fn upcoming(&mut self, _player: &str) -> Result<Vec<SavedMusic>> {
         Err(err("Bu oynatıcının sırası okunamıyor"))
     }
+    /// Songs the service suggests to the user. Changes nothing.
+    fn suggestions(&mut self, _player: &str) -> Result<Vec<SavedMusic>> {
+        Err(err("Bu oynatıcının önerileri okunamıyor"))
+    }
     /// Changes one of the songs `upcoming` returned. Only a jump may touch playback.
     fn edit_queue(&mut self, _player: &str, _entry: &str, _edit: &QueueEdit) -> Result<()> {
         Err(err("Bu oynatıcının sırası değiştirilemiyor"))

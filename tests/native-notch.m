@@ -4,6 +4,7 @@
 #import "../src-tauri/native/notch_search.m"
 #import "../src-tauri/native/notch_rules.m"
 #import "../src-tauri/native/notch_drawer.m"
+#import "../src-tauri/native/notch_suggestions.m"
 #undef DeskodyNotchAudio
 #import <ApplicationServices/ApplicationServices.h>
 static void check(BOOL ok, NSString *message) {
@@ -1075,11 +1076,14 @@ static void checkOverlayMembership(NSString *message) {
     }
 }
 @end
-static NSMutableArray<NSDictionary *> *asked, *edited;
+static NSMutableArray<NSDictionary *> *asked, *edited, *suggested, *picked;
 static void drawerAction(const char *name, const char *payload, bool enabled) {
     (void)enabled;
     NSString *kind = [NSString stringWithUTF8String:name];
     if ([kind isEqual:@"queueEdit"]) [edited addObject:object(payload)];
+    if ([kind isEqual:@"suggestions"]) [suggested addObject:object(payload)];
+    if ([kind isEqual:@"playTarget"]) [picked addObject:object(payload)];
+    if ([kind isEqual:@"queue"]) [picked addObject:@{@"queue":[NSString stringWithUTF8String:payload]}];
     if (![@[@"upcoming", @"lyrics"] containsObject:kind]) return;
     NSMutableDictionary *question = [object(payload) mutableCopy];
     question[@"kind"] = kind;
@@ -1217,6 +1221,140 @@ static void testQueue(void) {
     [notchHost.upcoming performClick:nil];
 }
 // Lays the notch out without ever showing it, so that this can run while the Mac is in use.
+static void answerSuggestions(NSDictionary *payload) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    deskody_notch_suggestions([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+    settle(.15);
+}
+static NSArray *suggestedSongs(NSString *name, NSUInteger count) {
+    NSMutableArray *songs = [NSMutableArray new];
+    for (NSUInteger i = 1; i <= count; i++) [songs addObject:@{@"kind":@"track", @"title":[NSString stringWithFormat:@"%@ %lu", name, (unsigned long)i],
+        @"artist":@"Low Tide", @"detail":@"", @"url":[NSString stringWithFormat:@"https://music.youtube.com/watch?v=%@%05lu", [name substringToIndex:6], (unsigned long)i]}];
+    return songs;
+}
+// The middle of a cover in the window.
+static NSPoint onCover(NSUInteger index) {
+    NSView *cover = notchHost.suggestions.covers[index];
+    return [cover convertPoint:NSMakePoint(NSMidX(cover.bounds), NSMidY(cover.bounds)) toView:nil];
+}
+static BOOL titleClearsCovers(void) {
+    return NSMaxX(notchHost.titleLabel.frame) < NSMinX(notchHost.suggestions.frame) && NSMaxX(notchHost.suggestions.frame) == 416
+        && NSWidth(notchHost.titleLabel.frame) == NSWidth(notchHost.artistLabel.frame) && NSWidth(notchHost.titleLabel.frame) == NSWidth(notchHost.sourceLabel.frame);
+}
+static void testSuggestions(void) {
+    suggested = [NSMutableArray new]; picked = [NSMutableArray new];
+    DeskodyNotchSuggestions *view = notchHost.suggestions;
+    NSMutableDictionary *player = fixture[@"status"][@"player"];
+    [notchHost.drawer closeAnimated:NO];
+    [notchHost setExpanded:NO animated:NO];
+    [notchHost applySnapshot:fixture];
+    CGFloat height = notchHost.openedRect.size.height;
+    check(!suggested.count && view.hidden && NSWidth(notchHost.titleLabel.frame) == 315, @"without suggestions the title keeps the whole row");
+    fixture[@"hasSuggestions"] = @YES;
+    [notchHost applySnapshot:fixture];
+    check(!suggested.count, @"a hidden notch asks for no suggestions");
+    [notchHost setExpanded:YES animated:NO];
+    [notchHost applySnapshot:fixture];
+    check(suggested.count == 1 && [suggested[0][@"playerId"] isEqual:player[@"id"]], @"suggestions are asked for the player on screen, once");
+    NSArray *songs = suggestedSongs(@"Harbour", 12);
+    answerSuggestions(@{@"request":@([suggested[0][@"request"] unsignedIntegerValue] + 1), @"songs":songs});
+    check(!view.covers.count, @"an answer to another question is ignored");
+    answerSuggestions(@{@"request":suggested[0][@"request"], @"songs":songs});
+    answerSuggestions(@{@"request":suggested[0][@"request"], @"urls":@[songs[0][@"url"], songs[2][@"url"]], @"artwork":coverFixture()});
+    check(view.covers.count == 12 && NSWidth(view.frame) == 4 * 42 - 6 && titleClearsCovers(), @"covers fill the room beside the title");
+    check(notchHost.openedRect.size.height == height, @"suggestions do not change the size of the notch");
+    check(((DeskodyNotchSuggestion *)view.covers[0]).image.image.size.width > 0
+        && ((DeskodyNotchSuggestion *)view.covers[0]).image.image != ((DeskodyNotchSuggestion *)view.covers[1]).image.image, @"covers arrive after the songs");
+    check(reaches(view.covers[0]) && reaches(view.covers[3]), @"every visible cover receives clicks");
+    capture(@"/tmp/deskody-notch-suggestions.png");
+
+    [view pointAt:onCover(1)];
+    check([notchHost.titleLabel.stringValue isEqual:@"Harbour 2"] && [notchHost.artistLabel.stringValue isEqual:@"Low Tide"]
+        && [notchHost.sourceLabel.stringValue isEqual:@"SUGGESTED SONG"], @"the song under the pointer is named in place of the current one");
+    [notchHost applySnapshot:fixture];
+    check([notchHost.titleLabel.stringValue isEqual:@"Harbour 2"] && NSWidth(view.frame) == 4 * 42 - 6, @"a new snapshot keeps that name and the covers in place");
+    capture(@"/tmp/deskody-notch-suggestions-hover.png");
+    [view pointAt:NSMakePoint(-1, -1)];
+    check([notchHost.titleLabel.stringValue isEqual:player[@"track"]], @"the current song returns when the pointer leaves");
+
+    NSString *track = player[@"track"];
+    player[@"track"] = @"A song with a very long name that never ends anywhere";
+    [notchHost applySnapshot:fixture];
+    check(NSWidth(view.frame) == 3 * 42 - 6 && titleClearsCovers(), @"a long title leaves three covers");
+    capture(@"/tmp/deskody-notch-suggestions-long.png");
+    player[@"track"] = @"Oh"; NSString *source = player[@"name"]; player[@"name"] = @"Spotify";
+    [notchHost applySnapshot:fixture];
+    check(NSWidth(view.frame) == 5 * 42 - 6 && titleClearsCovers(), @"a short one leaves five");
+    player[@"track"] = track; player[@"name"] = source;
+    [notchHost applySnapshot:fixture];
+
+    [view scrollTo:4 * 42 - 15 animated:NO];
+    [view settle]; settle(.3);
+    check(fabs(view.scroll.contentView.bounds.origin.x - 4 * 42) < 1, @"scrolling ends on whole covers");
+    [view pointAt:onCover(4)];
+    check([notchHost.titleLabel.stringValue isEqual:@"Harbour 5"], @"further songs are reached by scrolling");
+    [view pointAt:NSMakePoint(-1, -1)];
+
+    DeskodyNotchSuggestion *cover = (DeskodyNotchSuggestion *)view.covers[4];
+    [cover playPressed:nil];
+    check(picked.count == 1 && [picked[0] isEqual:(@{@"kind":@"track", @"title":@"Harbour 5", @"artist":@"Low Tide", @"url":songs[4][@"url"]})], @"a click plays the song like a search result");
+    check(cover.starting && !cover.shade.hidden, @"its cover shows progress until it starts");
+    [(DeskodyNotchSuggestion *)view.covers[5] playPressed:nil];
+    check(picked.count == 1, @"another click waits for the first");
+    finishEdit("Could not start");
+    check(!cover.starting && [notchHost.errorLabel.stringValue isEqual:@"Could not start"], @"a failure is explained");
+    NSMenu *menu = [cover menuForEvent:[NSEvent new]];
+    check(menu.numberOfItems == 2 && cover.accessibilityCustomActions.count == 1, @"the menu and VoiceOver also offer the queue");
+    [view menuWillOpen:menu];
+    [notchHost updatePointer:NSMakePoint(-5000, -5000)];
+    check(view.holding && !notchHost.closeTimer, @"an open menu keeps the notch open");
+    [view menuDidClose:menu];
+    [cover queuePressed:nil];
+    check([picked.lastObject[@"queue"] isEqual:songs[4][@"url"]], @"a song joins the queue");
+    finishEdit(NULL);
+    check([notchHost.errorLabel.stringValue isEqual:@"Added to queue"], @"the notch confirms it");
+    [notchHost showNotice:nil];
+    player[@"canQueue"] = @NO;
+    [notchHost applySnapshot:fixture];
+    check([cover menuForEvent:[NSEvent new]].numberOfItems == 1 && !cover.accessibilityCustomActions.count, @"a player without a queue only plays");
+    player[@"canQueue"] = @YES;
+
+    [notchHost flowPressed:nil];
+    check(!view.active && ![view hitTest:NSMakePoint(NSMidX(view.frame), NSMidY(view.frame))], @"covers take no clicks under another page");
+    [notchHost flowPressed:nil];
+
+    // Half an hour later.
+    view.readAt -= 1801; view.askedAt -= 1801;
+    [notchHost applySnapshot:fixture];
+    check(suggested.count == 1, @"suggestions are not renewed while the notch is open");
+    [view offerFor:player[@"id"] inUse:NO];
+    check(suggested.count == 2, @"they are renewed while it is closed");
+    [view offerFor:player[@"id"] inUse:YES];
+    answerSuggestions(@{@"request":suggested[1][@"request"], @"songs":suggestedSongs(@"Meadow", 2)});
+    check(view.covers.count == 12, @"new ones do not replace those on screen");
+    [notchHost setExpanded:NO animated:NO];
+    [notchHost setExpanded:YES animated:NO];
+    check(view.covers.count == 2 && NSWidth(view.frame) == 2 * 42 - 6 && titleClearsCovers(), @"they are shown when the notch opens again");
+
+    fixture[@"hasSuggestions"] = @NO;
+    [notchHost applySnapshot:fixture];
+    check(view.hidden && NSWidth(notchHost.titleLabel.frame) == 315, @"a player without suggestions leaves the row to the title");
+    fixture[@"hasSuggestions"] = @YES;
+    [notchHost applySnapshot:fixture];
+    check(view.covers.count == 2 && suggested.count == 2, @"a player that was gone for a moment keeps its suggestions");
+    NSString *identifier = player[@"id"];
+    player[@"id"] = @"com.spotify.client";
+    [notchHost applySnapshot:fixture];
+    check(!view.covers.count && suggested.count == 3, @"another player never shows the last one's suggestions");
+    answerSuggestions(@{@"request":suggested[2][@"request"], @"failed":@YES});
+    [notchHost applySnapshot:fixture];
+    check(!notchHost.errorLabel.stringValue.length && suggested.count == 3, @"a failure is silent and not repeated at once");
+    view.askedAt -= 121;
+    [notchHost applySnapshot:fixture];
+    check(suggested.count == 4, @"it is tried again later");
+    player[@"id"] = identifier; fixture[@"hasSuggestions"] = @NO;
+    [notchHost applySnapshot:fixture];
+}
 static void testDrawer(void) {
     asked = [NSMutableArray new];
     fixture = [NSJSONSerialization JSONObjectWithData:[NSJSONSerialization dataWithJSONObject:@{
@@ -1340,6 +1478,7 @@ static void testDrawer(void) {
     [notchHost setExpanded:YES animated:NO];
     check(asked.count == before + 1 && drawer.hidden && notchHost.openedRect.size.height == closed, @"the notch opens with the player alone again");
     testQueue();
+    testSuggestions();
     deskody_notch_destroy();
 }
 int main(int argc, const char **argv) { @autoreleasepool {

@@ -94,6 +94,7 @@ enum Command {
     SaveTo(SaveRequest, oneshot::Sender<Result<()>>),
     Collection(oneshot::Sender<Result<Vec<SavedMusic>>>),
     Upcoming(String, oneshot::Sender<Result<Vec<SavedMusic>>>),
+    Suggestions(String, oneshot::Sender<Result<Vec<SavedMusic>>>),
     EditQueue(QueueEditRequest, oneshot::Sender<Result<()>>),
     Lyrics(String, String, oneshot::Sender<Result<Lyrics>>),
     Keep(oneshot::Sender<Result<Kept>>),
@@ -278,6 +279,14 @@ impl Service {
         let (tx, rx) = oneshot::channel();
         self.tx
             .try_send(Command::Upcoming(player, tx))
+            .map_err(|_| err("İşlem kuyruğu dolu"))?;
+        rx.await.map_err(|_| err("Medya işlemi kapandı"))?
+    }
+    /// Songs the selected player's service suggests to the user.
+    pub async fn suggestions(&self, player: String) -> Result<Vec<SavedMusic>> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .try_send(Command::Suggestions(player, tx))
             .map_err(|_| err("İşlem kuyruğu dolu"))?;
         rx.await.map_err(|_| err("Medya işlemi kapandı"))?
     }
@@ -907,6 +916,11 @@ fn worker(
                     .and_then(|()| adapter.upcoming(&player));
                 let _ = reply.send(result);
             }
+            Ok(Command::Suggestions(player, reply)) => {
+                let result = require_selected(adapter.as_mut(), &settings, &player)
+                    .and_then(|()| adapter.suggestions(&player));
+                let _ = reply.send(result);
+            }
             Ok(Command::EditQueue(request, reply)) => {
                 let plays = request.edit == QueueEdit::Play;
                 let result = require_selected(adapter.as_mut(), &settings, &request.player_id)
@@ -1414,6 +1428,9 @@ mod tests {
             }])
         }
         fn upcoming(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+            self.collection(player)
+        }
+        fn suggestions(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
             self.collection(player)
         }
         fn edit_queue(&mut self, _: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
@@ -1933,12 +1950,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_queue_and_lyrics_are_read_from_the_player_on_screen_only() {
+    async fn the_queue_suggestions_and_lyrics_are_read_from_the_player_on_screen_only() {
         let harness = keep_harness(true);
         let service = &harness.service;
         let player = "com.spotify.client".to_string();
         let songs = service.upcoming(player.clone()).await.unwrap();
         assert_eq!(songs[0].title, player);
+        let songs = service.suggestions(player.clone()).await.unwrap();
+        assert_eq!(songs[0].title, player);
+        assert!(service.suggestions("other".into()).await.is_err());
         // The song on screen, even when the next one has started meanwhile.
         let lyrics = service.lyrics(player, "shown".into()).await.unwrap();
         assert_eq!(lyrics.text, "shown");

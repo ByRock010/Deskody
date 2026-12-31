@@ -7,6 +7,7 @@
 #import "notch_search.h"
 #import "notch_rules.h"
 #import "notch_drawer.h"
+#import "notch_suggestions.h"
 
 // An app-owned Space keeps the overlay out of the desktop swipe's sliding
 // surfaces. Resolve the WindowServer SPI at runtime so AppKit remains the fallback.
@@ -359,6 +360,9 @@ static CGPathRef dnPath(CGRect r) {
 @property BOOL showingRules;
 // Below the player: what comes next, or the lyrics. Each button opens and closes its own.
 @property(strong) DeskodyNotchDrawer *drawer;
+@property(strong) DeskodyNotchSuggestions *suggestions;
+// A suggested song is on its way to the queue.
+@property BOOL queueing;
 @property(strong) NSButton *upcoming;
 @property(strong) NSButton *lyrics;
 // Switches the service has not confirmed yet ({rule ID: on}; flow control has an empty ID),
@@ -545,6 +549,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.upcoming = [self drawerButton];
     self.lyrics = [self drawerButton];
     [self createDrawer];
+    [self createSuggestions];
     self.flow = dnButton(clipped, NSMakeRect(28, 4, 30, 24), @"waveform.circle", self, @selector(flowPressed:));
     self.browse = dnButton(clipped, NSMakeRect(60, 4, 30, 24), @"books.vertical", self, @selector(browsePressed:));
     self.collapse = dnButton(clipped, NSMakeRect(406, 4, 30, 24), @"chevron.up", self, @selector(collapsePressed:));
@@ -631,6 +636,53 @@ static NSString *dnJSON(NSDictionary *value) {
         return YES;
     };
     self.drawer.onRelease = ^{ [weakSelf updatePointer:NSEvent.mouseLocation]; };
+}
+- (void)createSuggestions {
+    self.suggestions = [[DeskodyNotchSuggestions alloc] initWithFrame:NSMakeRect(0, 18, 0, 36)];
+    [self.body addSubview:self.suggestions];
+    __weak DeskodyNotchHost *weakSelf = self;
+    self.suggestions.translate = ^NSString *(NSString *key) { return dnL(weakSelf.snapshot, key); };
+    self.suggestions.onRequest = ^(NSUInteger request) {
+        weakSelf.callback("suggestions", dnJSON(@{@"request":@(request), @"playerId":dnText([weakSelf player][@"id"])}).UTF8String, false);
+    };
+    self.suggestions.onChange = ^{ [weakSelf syncTitle]; };
+    self.suggestions.onPlay = ^BOOL (NSDictionary *song) {
+        DeskodyNotchHost *host = weakSelf;
+        if (!host || host.busy) return NO;
+        [host send:@"playTarget" payload:dnJSON(song) enabled:NO];
+        return YES;
+    };
+    self.suggestions.onQueue = ^(NSDictionary *song) {
+        DeskodyNotchHost *host = weakSelf;
+        if (!host || host.busy) return;
+        host.queueing = YES;
+        [host send:@"queue" payload:song[@"url"] enabled:NO];
+    };
+    self.suggestions.onRelease = ^{ [weakSelf updatePointer:NSEvent.mouseLocation]; };
+}
+// The current song, or the suggestion under the pointer in its place. The covers take the room
+// that the current song's name leaves, and never move while another name is shown.
+- (void)syncTitle {
+    NSDictionary *player = [self player], *pointed = self.suggestions.pointed;
+    NSString *title = dnText(player[@"track"]).length ? player[@"track"] : dnL(self.snapshot, @"Müziğin, bir dokunuş uzağında.");
+    NSString *artist = dnText(player[@"artist"]).length ? player[@"artist"] : dnL(self.snapshot, @"Spotify veya YouTube Music’i aç");
+    NSString *source = [dnL(self.snapshot, dnText(player[@"name"])) uppercaseString];
+    self.titleLabel.stringValue = title; self.artistLabel.stringValue = artist; self.sourceLabel.stringValue = source;
+    CGFloat text = 0, left = NSMinX(self.titleLabel.frame), right = 416;
+    for (NSTextField *label in @[self.titleLabel, self.artistLabel, self.sourceLabel]) text = MAX(text, ceil(label.cell.cellSize.width));
+    CGFloat covers = [self.suggestions widthIn:right - left - text - 14];
+    [self.suggestions setFrame:NSMakeRect(right - covers, 18, covers, 36)];
+    for (NSTextField *label in @[self.titleLabel, self.artistLabel, self.sourceLabel]) {
+        NSRect frame = label.frame;
+        frame.size.width = covers ? right - covers - 14 - left : 315;
+        label.frame = frame;
+    }
+    if (pointed) {
+        self.titleLabel.stringValue = pointed[@"title"]; self.artistLabel.stringValue = pointed[@"artist"];
+        self.sourceLabel.stringValue = dnL(self.snapshot, @"ÖNERİLEN ŞARKI");
+    }
+    self.titleLabel.toolTip = self.titleLabel.stringValue; self.artistLabel.toolTip = self.artistLabel.stringValue;
+    self.miniCover.toolTip = title;
 }
 - (void)drawerPressed:(NSButton *)button {
     NSString *kind = button == self.lyrics ? @"lyrics" : @"upcoming";
@@ -1038,7 +1090,7 @@ static NSString *dnJSON(NSDictionary *value) {
     self.lastPointer = point;
     NSPoint local = [self localPoint:point];
     BOOL sameScreen = [self containsPointerOnScreen:point];
-    if (self.seek.dragging || (self.expanded && self.drawer.holding)) return;
+    if (self.seek.dragging || (self.expanded && (self.drawer.holding || self.suggestions.holding))) return;
     if (self.expanded) {
         // Typing keeps the search open; Escape, a click elsewhere or lost focus closes it.
         BOOL retained = self.searching || (sameScreen && NSPointInRect(local, NSInsetRect(self.openedRect, -10, -8)));
@@ -1081,7 +1133,7 @@ static NSString *dnJSON(NSDictionary *value) {
     if (!expanded) { [self.drawer cancelDrag]; [self releaseSearch]; self.showingRules = self.rulesView.active = NO; }
     BOOL changed = self.expanded != expanded;
     // The notch always opens with the player alone. Until then the drawer fades with it.
-    if (changed && expanded) [self.drawer closeAnimated:NO];
+    if (changed && expanded) { [self.drawer closeAnimated:NO]; [self.suggestions begin]; }
     self.expanded = expanded;
     CGRect target = expanded ? self.openedRect : self.closedRect;
     CAShapeLayer *shapePresentation = (CAShapeLayer *)self.shape.presentationLayer;
@@ -1258,10 +1310,12 @@ static NSString *dnJSON(NSDictionary *value) {
 - (void)syncMedia {
     NSDictionary *player = [self player], *status = self.snapshot[@"status"] ?: @{};
     BOOL playing = [player[@"playing"] isEqual:@YES];
-    self.titleLabel.stringValue = dnText(player[@"track"]).length ? player[@"track"] : dnL(self.snapshot, @"Müziğin, bir dokunuş uzağında.");
-    self.artistLabel.stringValue = dnText(player[@"artist"]).length ? player[@"artist"] : dnL(self.snapshot, @"Spotify veya YouTube Music’i aç");
-    self.sourceLabel.stringValue = [dnL(self.snapshot, dnText(player[@"name"])) uppercaseString];
-    self.titleLabel.toolTip = self.titleLabel.stringValue; self.artistLabel.toolTip = self.artistLabel.stringValue;
+    // Only for a notch that is shown.
+    BOOL suggests = (self.enabled || self.expanded) && [self.snapshot[@"hasSuggestions"] isEqual:@YES];
+    self.suggestions.active = [self controlsReady];
+    self.suggestions.canQueue = [player[@"canQueue"] isEqual:@YES];
+    [self.suggestions offerFor:suggests ? dnText(player[@"id"]) : nil inUse:self.expanded];
+    [self syncTitle];
     self.play.image = [dnSymbol(playing ? @"pause.fill" : @"play.fill") imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:24 weight:NSFontWeightSemibold]];
     [self.play setAccessibilityLabel:dnL(self.snapshot, playing ? @"Müziği duraklat" :
         ([status[@"mediaInterrupted"] boolValue] ? @"Bu sefer devam et" : @"Müziği çal"))];
@@ -1363,7 +1417,6 @@ static NSString *dnJSON(NSDictionary *value) {
     [self updateOpenedHeightAnimated:NO];
     [self updateArtwork:dnText(player[@"artwork"])];
     [self.cover setAccessibilityLabel:dnL(self.snapshot, @"Albüm kapağı")];
-    self.miniCover.toolTip = self.titleLabel.stringValue;
     BOOL animate = playing && self.showNowPlaying && !self.expanded && !self.reducedMotion && self.enabled
         && !self.suspended && self.globalMonitor && [self panelIsOnScreen];
     BOOL live = [self.snapshot[@"settings"][@"notchLiveAudio"] isEqual:@YES];
@@ -1673,6 +1726,11 @@ static NSString *dnJSON(NSDictionary *value) {
     self.busy = self.choosing = self.searchCommand = NO;
     if (error) self.pendingSeek = nil;
     if (self.editing) { self.editing = NO; [self.drawer finishEdit:!error]; }
+    [self.suggestions finishPlay];
+    if (self.queueing) {
+        self.queueing = NO;
+        if (!error) { [self.drawer reload]; [self showNotice:dnL(self.snapshot, @"Sıraya eklendi")]; }
+    }
     if (chose && self.searching) {
         self.searchView.busy = NO;
         if (error) { [self.searchView showError:error]; return; }
@@ -1757,6 +1815,14 @@ void deskody_notch_drawer(const char *json) {
         id payload = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
         if (![payload isKindOfClass:NSDictionary.class]) return;
         dispatch_async(dispatch_get_main_queue(), ^{ [notchHost.drawer receive:payload]; });
+    }
+}
+void deskody_notch_suggestions(const char *json) {
+    if (!json) return;
+    @autoreleasepool {
+        id payload = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
+        if (![payload isKindOfClass:NSDictionary.class]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ [notchHost.suggestions receive:payload]; });
     }
 }
 void deskody_notch_kept(const char *message) {

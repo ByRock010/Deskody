@@ -386,6 +386,46 @@
     }
     throw failed;
   }
+  // The first songs on the home page: "Quick picks" for a signed-in user. Mixes and playlists
+  // may come before them, and the page loads its shelves a few at a time.
+  async function suggestions() {
+    const unreadable = new Error("YouTube Music önerileri okunamadı; sayfayı yenileyin");
+    if (!client()) throw unreadable;
+    let body = { browseId: "FEmusic_home" };
+    for (let page = 0; page < 5; page++) {
+      let response;
+      try {
+        response = await client().fetch("/browse", body);
+      } catch {
+        throw unreadable;
+      }
+      for (const shelf of pick(response, "musicCarouselShelfRenderer")) {
+        const songs = pick(shelf.contents, "musicResponsiveListItemRenderer")
+          .map(suggestedSong)
+          .filter(Boolean);
+        if (songs.length) return songs.slice(0, 20);
+      }
+      const continuation = pick(response, "nextContinuationData")[0]?.continuation;
+      if (!continuation) break;
+      body = { continuation };
+    }
+    return [];
+  }
+  function suggestedSong(row) {
+    const column = (index) =>
+      text(row.flexColumns?.[index]?.musicResponsiveListItemFlexColumnRenderer?.text);
+    const id = row.playlistItemData?.videoId || pick(row.overlay, "videoId")[0];
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id || "") || !column(0)) return null;
+    const cover = smallCover(pick(row.thumbnail, "thumbnails")[0]);
+    return {
+      kind: "track",
+      title: column(0).slice(0, 120),
+      // Some rows add the number of plays or the album.
+      artist: column(1).split("•")[0].trim().slice(0, 120),
+      url: `https://music.youtube.com/watch?v=${id}`,
+      ...(cover ? { cover } : {}),
+    };
+  }
   // What the page shows under "Lyrics". It needs no account.
   async function lyrics(videoId) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || ""))
@@ -722,6 +762,7 @@
         queuePlay: () => playFromQueue(request.entry),
         queueMove: async () => moveInQueue(request.entry, request.after),
         queueRemove: async () => removeFromQueue(request.entry),
+        suggestions: async () => ({ suggestions: await suggestions() }),
         lyrics: async () => ({ lyrics: await lyrics(request.trackId) }),
       };
       if (Object.hasOwn(slow, request.action)) {

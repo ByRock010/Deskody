@@ -2,6 +2,7 @@ use crate::{
     model::Settings,
     runtime::{QuickChange, Service, Snapshot},
 };
+use std::sync::atomic::AtomicU64;
 #[cfg(not(target_os = "macos"))]
 use std::time::{Duration, Instant};
 #[cfg(not(target_os = "macos"))]
@@ -62,6 +63,7 @@ mod mac_menu {
         fn deskody_notch_search(json: *const c_char);
         fn deskody_notch_kept(message: *const c_char);
         fn deskody_notch_drawer(json: *const c_char);
+        fn deskody_notch_suggestions(json: *const c_char);
         pub fn mo_observe_activation(changed: unsafe extern "C" fn());
     }
     pub unsafe extern "C" fn application_activated() {
@@ -87,6 +89,10 @@ mod mac_menu {
             .into();
         let player = snapshot.status.player.as_ref();
         payload["hasUpcoming"] = player.is_some_and(|p| p.has_upcoming()).into();
+        // A suggestion plays like a search result, so it needs the same source.
+        payload["hasSuggestions"] = (payload["searchSource"].is_string()
+            && player.is_some_and(|p| p.has_suggestions()))
+        .into();
         payload["hasLyrics"] = player.is_some_and(|p| p.has_lyrics()).into();
         if let Some(library) = APP
             .get()
@@ -163,6 +169,11 @@ mod mac_menu {
             unsafe { deskody_notch_drawer(json.as_ptr()) };
         }
     }
+    fn send_suggestions(payload: serde_json::Value) {
+        if let Ok(json) = CString::new(payload.to_string()) {
+            unsafe { deskody_notch_suggestions(json.as_ptr()) };
+        }
+    }
     fn failure(service: &Service, request: u64, error: &str) -> serde_json::Value {
         let language = service
             .get()
@@ -197,6 +208,7 @@ mod mac_menu {
     struct NotchMusic {
         request: u64,
         player_id: String,
+        #[serde(default)]
         track_id: String,
     }
     /// Answers through the search view, which shows the playlists.
@@ -221,12 +233,12 @@ mod mac_menu {
         let Ok(Asked { request }) = serde_json::from_str(payload) else {
             return;
         };
-        let generation = next_covers();
+        let generation = next_covers(&LIST_COVERS);
         match service.collection().await {
             Ok(items) => {
                 send_search(serde_json::json!({ "request": request, "collection": items }));
                 let covers = items.into_iter().map(|item| (item.url, item.cover));
-                send_covers(generation, covers.take(100), move |cover| {
+                send_covers(&LIST_COVERS, generation, covers.take(100), move |cover| {
                     send_search(serde_json::json!({
                         "request": request, "urls": cover.urls, "artwork": cover.artwork,
                     }));
@@ -241,18 +253,38 @@ mod mac_menu {
             return;
         };
         let request = asked.request;
-        let generation = next_covers();
+        let generation = next_covers(&LIST_COVERS);
         match service.upcoming(asked.player_id).await {
             Ok(songs) => {
                 send_drawer(serde_json::json!({ "request": request, "upcoming": songs }));
                 let covers = songs.into_iter().map(|song| (song.url, song.cover));
-                send_covers(generation, covers, move |cover| {
+                send_covers(&LIST_COVERS, generation, covers, move |cover| {
                     send_drawer(serde_json::json!({
                         "request": request, "urls": cover.urls, "artwork": cover.artwork,
                     }));
                 });
             }
             Err(error) => send_drawer(failure(service, request, &error.to_string())),
+        }
+    }
+    /// Text first, then each cover. The notch keeps what it has when this fails.
+    async fn suggestions(service: &Service, payload: &str) {
+        let Ok(asked) = serde_json::from_str::<NotchMusic>(payload) else {
+            return;
+        };
+        let request = asked.request;
+        let generation = next_covers(&SUGGESTED_COVERS);
+        match service.suggestions(asked.player_id).await {
+            Ok(songs) => {
+                send_suggestions(serde_json::json!({ "request": request, "songs": songs }));
+                let covers = songs.into_iter().map(|song| (song.url, song.cover));
+                send_covers(&SUGGESTED_COVERS, generation, covers, move |cover| {
+                    send_suggestions(serde_json::json!({
+                        "request": request, "urls": cover.urls, "artwork": cover.artwork,
+                    }));
+                });
+            }
+            Err(_) => send_suggestions(serde_json::json!({ "request": request, "failed": true })),
         }
     }
     async fn lyrics(service: &Service, payload: &str) {
@@ -336,6 +368,10 @@ mod mac_menu {
             }
             if action == "upcoming" {
                 upcoming(&service, &rule).await;
+                return;
+            }
+            if action == "suggestions" {
+                suggestions(&service, &rule).await;
                 return;
             }
             if action == "lyrics" {
@@ -588,7 +624,7 @@ async fn search_catalogue(
     let source = source
         .or_else(|| crate::search::source(&settings))
         .ok_or("Arama için önce müzik kaynağını Ayarlar’da kaydet.")?;
-    let generation = next_covers();
+    let generation = next_covers(&LIST_COVERS);
     let tracks = tauri::async_runtime::spawn_blocking(move || {
         let _permit = permit;
         crate::search::search(&settings, source, kind, &query)
@@ -599,23 +635,27 @@ async fn search_catalogue(
 
     // Return text immediately.
     let images = tracks.iter().map(|t| (t.url.clone(), t.cover.clone()));
-    send_covers(generation, images, covers);
+    send_covers(&LIST_COVERS, generation, images, covers);
     Ok(tracks)
 }
 
 /// The list on screen. Covers of an earlier one are no longer downloaded.
-static LATEST_COVERS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-fn next_covers() -> u64 {
-    LATEST_COVERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+static LIST_COVERS: AtomicU64 = AtomicU64::new(0);
+/// The notch's suggestions, which stay beside any list.
+#[cfg(target_os = "macos")]
+static SUGGESTED_COVERS: AtomicU64 = AtomicU64::new(0);
+fn next_covers(latest: &AtomicU64) -> u64 {
+    latest.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 /// Downloads the covers of a list in the background, from the top down.
 fn send_covers(
+    latest: &'static AtomicU64,
     generation: u64,
     images: impl Iterator<Item = (String, Option<String>)>,
     covers: impl Fn(SearchCover) + Clone + Send + 'static,
 ) {
     static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    let latest = || LATEST_COVERS.load(std::sync::atomic::Ordering::Relaxed);
+    let latest = || latest.load(std::sync::atomic::Ordering::Relaxed);
     // Albums shared by several results need one download.
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     for (url, image) in images {

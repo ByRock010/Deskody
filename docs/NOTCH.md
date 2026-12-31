@@ -43,6 +43,8 @@ not create a notch window; their existing quick panel is unchanged.
   the player offers neither its queue nor lyrics, and 38 more for an error,
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
+- Covers of suggested songs fill the room right of the title: three to five, by the length of the
+  title; the panel does not grow. See **Suggested songs**.
 - The magnifying glass beside the collapse button opens music search. See below.
 - The books beside flow control show the user's library. They are hidden unless the
   snapshot sets `hasCollection`. See **Library**.
@@ -171,6 +173,14 @@ stored. The view keeps the last library while Deskody runs, shows it at once and
 Nothing is written to disk. The button is hidden with the Spotify Web API, which has no library
 scope. Code calls this feature *collection*, because `library` already names the recent and
 favourite lists. Artists, profiles and podcasts are left out: they have no link Deskody can play.
+
+**Suggested songs.** `hasSuggestions` offers them. The host sends `suggestions` (`request`,
+`playerId`); `desktop.rs` answers through `deskody_notch_suggestions` with up to twenty songs, then
+their covers. It asks for a new player at once and otherwise only while collapsed, when the last
+answer is over half an hour old; a failure is retried after two minutes and never shown. What
+arrives while covers are on screen waits for the next opening. Pointing at a cover shows its title
+and artist in the labels of the current song. A click sends `playTarget`, the context menu and
+VoiceOver also `queue`. Nothing is saved. `native/notch_suggestions.m` draws the covers.
 
 **Always play this here.** `Status.keep` holds the music the pin would use: the result chosen
 in the search if it is still in effect, otherwise the current track. It is absent when there is

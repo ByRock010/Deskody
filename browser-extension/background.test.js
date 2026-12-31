@@ -114,7 +114,9 @@ it("asks for a new proof before every report", async () => {
 
 it.each([
   ["playlists", []],
+  ["collection", []],
   ["upcoming", [{ title: "Next" }]],
+  ["suggestions", [{ title: "Suggested" }]],
   ["lyrics", { text: "Words", source: "" }],
 ])("hands over the answer to %s with its acknowledgement", async (action, value) => {
   const bodies = [];

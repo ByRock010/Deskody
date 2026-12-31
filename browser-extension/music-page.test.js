@@ -829,3 +829,65 @@ describe("changing what comes next", () => {
     expect(await order()).toBe("23456");
   });
 });
+
+describe("suggestions from the home page", () => {
+  const runs = (...texts) => ({ runs: texts.map((text) => ({ text })) });
+  const column = (...texts) => ({ musicResponsiveListItemFlexColumnRenderer: { text: runs(...texts) } });
+  const row = (videoId, title, artist, extra) => ({
+    musicResponsiveListItemRenderer: {
+      playlistItemData: { videoId }, flexColumns: [column(title), column(...artist)], ...extra,
+    },
+  });
+  const shelf = (...contents) => ({ musicCarouselShelfRenderer: { contents } });
+  const list = { musicTwoRowItemRenderer: { title: runs("Party"), navigationEndpoint: { browseEndpoint: { browseId: "VLRDparty" } } } };
+  const next = (continuation) => [{ nextContinuationData: { continuation } }];
+  const home = (contents, continuations) => ({
+    contents: { singleColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { content: { sectionListRenderer: { contents, continuations } } } }] } },
+  });
+  const more = (contents, continuations) => ({ continuationContents: { sectionListContinuation: { contents, continuations } } });
+  const watch = (id) => `https://music.youtube.com/watch?v=${id}`;
+
+  it("takes the first shelf of songs, also when lists come before it", async () => {
+    const { finish, page } = fixture();
+    const pages = {
+      FEmusic_home: home([shelf(list)], next("two")),
+      two: more([
+        shelf(
+          row("aaaaaaaaaaa", "First", ["Band", " & ", "Guest", " • ", "12M plays"], {
+            thumbnail: { musicThumbnailRenderer: { thumbnail: { thumbnails: [
+              { url: "https://lh3.googleusercontent.com/large", width: 544 },
+              { url: "https://lh3.googleusercontent.com/small", width: 60 },
+            ] } } },
+          }),
+          row(undefined, "Second", ["Duo"], { overlay: { watchEndpoint: { videoId: "bbbbbbbbbbb" } } }),
+          row("bad id", "Broken", ["Band"]),
+          row("ccccccccccc", "", ["Band"]),
+        ),
+        shelf(row("ddddddddddd", "Another shelf", ["Band"])),
+      ], next("three")),
+    };
+    page.answer = (body) => pages[body.browseId || body.continuation];
+    expect((await finish("suggestions")).suggestions).toEqual([
+      { kind: "track", title: "First", artist: "Band & Guest", url: watch("aaaaaaaaaaa"), cover: "https://lh3.googleusercontent.com/small" },
+      { kind: "track", title: "Second", artist: "Duo", url: watch("bbbbbbbbbbb") },
+    ]);
+    expect(page.requests.map(({ url, body }) => [url, body])).toEqual([
+      ["/browse", { browseId: "FEmusic_home" }], ["/browse", { continuation: "two" }],
+    ]);
+    // Reading never changes the queue or playback.
+    expect([page.dispatched, page.clicks]).toEqual([undefined, []]);
+  });
+  it("works while signed out, and gives up after a few pages without songs", async () => {
+    const { finish, page } = fixture({ signedIn: false });
+    page.answer = (body) => (body.browseId ? home([shelf(list)], next("again")) : more([shelf(list)], next("again")));
+    expect((await finish("suggestions")).suggestions).toEqual([]);
+    expect(page.requests).toHaveLength(5);
+  });
+  it("bounds the list and reports a page it cannot read", async () => {
+    const { finish, page } = fixture();
+    page.answer = () => home([shelf(...Array.from({ length: 40 }, (_, i) => row(`song${String(i).padStart(7, "0")}`, "Song", ["Band"])))]);
+    expect((await finish("suggestions")).suggestions).toHaveLength(20);
+    page.answer = () => { throw new Error("offline"); };
+    expect((await finish("suggestions")).error).toContain("önerileri okunamadı");
+  });
+});

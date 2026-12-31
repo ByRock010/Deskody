@@ -158,6 +158,11 @@ pub fn edit_queue(entry: &str, edit: &QueueEdit) -> Result<()> {
 pub fn upcoming() -> Result<Vec<SavedMusic>> {
     upcoming_with(run_tool)
 }
+pub fn suggestions() -> Result<Vec<SavedMusic>> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let half_hours = now.map_or(0, |now| now.as_secs() / 1800);
+    suggestions_with(half_hours as usize, read_library)
+}
 /// Whole playlists do not fit the output limit of the other commands.
 fn read_library(args: &[&str]) -> Result<String> {
     process::run_up_to(8 << 20, &cli_path()?, args, Duration::from_secs(6))
@@ -235,9 +240,6 @@ fn upcoming_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMus
         .checked_song()
     });
     let mut songs: Vec<_> = songs.take(50).collect();
-    if songs.is_empty() {
-        return Ok(songs);
-    }
     // Places with the same name cannot be told apart, so they cannot be changed either.
     for index in 0..songs.len() {
         let entry = songs[index].entry.clone();
@@ -248,6 +250,11 @@ fn upcoming_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMus
                 .for_each(|song| song.entry.clear());
         }
     }
+    add_covers(&mut songs, run);
+    Ok(songs)
+}
+/// The names are enough to choose from; covers are extra.
+fn add_covers(songs: &mut [SavedMusic], run: impl Fn(&[&str]) -> Result<String>) {
     #[derive(Default, Deserialize)]
     struct Details {
         entities: Vec<Entity>,
@@ -258,10 +265,12 @@ fn upcoming_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMus
         #[serde(default)]
         image_url: Option<String>,
     }
+    if songs.is_empty() {
+        return;
+    }
     let mut command = vec!["lookup"];
     command.extend(songs.iter().map(|song| song.url.as_str()));
     command.extend(["--format", "json"]);
-    // The names are enough; covers are extra.
     let details: Details = run(&command)
         .ok()
         .and_then(|json| serde_json::from_str(&json).ok())
@@ -272,9 +281,83 @@ fn upcoming_with(run: impl Fn(&[&str]) -> Result<String>) -> Result<Vec<SavedMus
         .filter_map(|e| Some((e.uri, e.image_url?)))
         .filter(|(_, cover)| crate::artwork::allowed_url(cover))
         .collect();
-    for song in &mut songs {
+    for song in songs {
         song.cover = covers.get(&song.url).cloned();
     }
+}
+
+/// Songs from the user's own Daily Mixes, each in turn. The tool has no command for Spotify's
+/// home page, but its search finds the mixes made for the signed-in user. Another `round`
+/// begins further down in each mix.
+fn suggestions_with(
+    round: usize,
+    run: impl Fn(&[&str]) -> Result<String> + Sync,
+) -> Result<Vec<SavedMusic>> {
+    #[derive(Deserialize)]
+    struct Found {
+        playlists: Vec<Item>,
+    }
+    let unreadable = || err("Spotify önerileri okunamadı.");
+    let found: Found = serde_json::from_str(&run(&[
+        "search",
+        "Daily Mix",
+        "--type",
+        "playlist",
+        "--limit",
+        "20",
+        "--format",
+        "json",
+    ])?)
+    .map_err(|_| unreadable())?;
+    // Anyone can name a playlist like this; only Spotify's own have such an ID.
+    let mut mixes: Vec<_> = found
+        .playlists
+        .into_iter()
+        .filter(|item| {
+            item.name.starts_with("Daily Mix ")
+                && item.uri.starts_with("spotify:playlist:37i9dQZF1E")
+        })
+        .collect();
+    mixes.sort_by(|a, b| a.name.cmp(&b.name));
+    mixes.truncate(6);
+    let uris: Vec<_> = mixes.iter().map(|mix| mix.uri.as_str()).collect();
+    let contents = Content::read_all(&uris, &run);
+    if !contents.is_empty() && contents.iter().all(Result::is_err) {
+        return Err(unreadable());
+    }
+    let mixes: Vec<_> = contents
+        .into_iter()
+        .flatten()
+        .map(|mix| mix.tracks)
+        .collect();
+    let longest = mixes.iter().map(Vec::len).max().unwrap_or(0);
+    let mut songs: Vec<SavedMusic> = Vec::new();
+    for turn in 0..longest {
+        for mix in mixes.iter().filter(|mix| turn < mix.len()) {
+            let track = &mix[(round % mix.len() * 4 + turn) % mix.len()];
+            let Ok(url) = track_uri(&track.uri) else {
+                continue;
+            };
+            let song = SavedMusic {
+                kind: crate::search::Kind::Track,
+                title: track.name.clone(),
+                artist: track.artists.join(", "),
+                detail: String::new(),
+                url,
+                cover: None,
+                entry: String::new(),
+            };
+            songs.extend(
+                song.checked_song()
+                    .filter(|song| songs.iter().all(|other| other.url != song.url)),
+            );
+        }
+        if songs.len() >= 20 {
+            break;
+        }
+    }
+    songs.truncate(20);
+    add_covers(&mut songs, run);
     Ok(songs)
 }
 
@@ -383,11 +466,39 @@ struct Item {
     uri: String,
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    artists: Vec<String>,
 }
 impl Content {
     fn read(uri: &str, run: impl Fn(&[&str]) -> Result<String>) -> Result<Self> {
         serde_json::from_str(&run(&["playlist", "get", uri, "--format", "json"])?)
             .map_err(|_| err("Spotify listeleri okunamadı."))
+    }
+    /// Each playlist is a separate command. The tool leaves some without an answer when three or
+    /// more run at once; two are safe.
+    fn read_all(
+        uris: &[&str],
+        run: impl Fn(&[&str]) -> Result<String> + Sync,
+    ) -> Vec<Result<Self>> {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let read = || {
+            let mut found = Vec::new();
+            loop {
+                let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(uri) = uris.get(index) else {
+                    return found;
+                };
+                found.push((index, Self::read(uri, &run)));
+            }
+        };
+        let mut found = std::thread::scope(|scope| {
+            let other = scope.spawn(read);
+            let mut found = read();
+            found.extend(other.join().unwrap_or_default());
+            found
+        });
+        found.sort_by_key(|(index, _)| *index);
+        found.into_iter().map(|(_, content)| content).collect()
     }
     fn holds(&self, track: &str) -> bool {
         self.tracks.iter().any(|item| item.uri == track)
@@ -413,32 +524,15 @@ fn playlists_with(
         .into_iter()
         .filter(|item| !item.name.is_empty() && item.uri.starts_with("spotify:playlist:"))
         .collect();
-    // Only the playlist itself says whose it is, and each one is a separate command.
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let found = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..candidates.len().min(8) {
-            scope.spawn(|| loop {
-                let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some(item) = candidates.get(index) else {
-                    break;
-                };
-                let content = Content::read(&item.uri, &run);
-                if let Ok(mut found) = found.lock() {
-                    found.push((index, content));
-                }
-            });
-        }
-    });
-    let mut found = found
-        .into_inner()
-        .map_err(|_| err("Spotify listeleri okunamadı."))?;
-    if !found.is_empty() && found.iter().all(|(_, content)| content.is_err()) {
+    // Only the playlist itself says whose it is.
+    let uris: Vec<_> = candidates.iter().map(|item| item.uri.as_str()).collect();
+    let found = Content::read_all(&uris, run);
+    if !found.is_empty() && found.iter().all(Result::is_err) {
         return Err(err("Spotify listeleri okunamadı."));
     }
-    found.sort_by_key(|(index, _)| *index);
     Ok(found
         .into_iter()
+        .enumerate()
         .filter_map(|(index, content)| {
             let content = content.ok()?;
             (content.is_owned || content.collaborative).then(|| Playlist {
@@ -715,6 +809,81 @@ mod tests {
         let entries: Vec<_> = found.unwrap().into_iter().map(|s| s.entry).collect();
         assert_eq!(entries, ["q1", "u"]);
         assert!(upcoming_with(|_| Ok("{}".into())).is_err());
+    }
+    #[test]
+    fn suggestions_take_turns_between_the_users_own_mixes() {
+        let id = |mix: usize, song: usize| format!("spotify:track:{mix}{song:021}");
+        let mix = |number: usize| format!("spotify:playlist:37i9dQZF1E3{number:011}");
+        let read = |round: usize, broken: Option<usize>| {
+            suggestions_with(round, |args| match args[0] {
+                "search" => Ok(serde_json::json!({"playlists": [
+                    {"uri": mix(2), "name": "Daily Mix 2"},
+                    {"uri": "spotify:playlist:1ksLmGktmOr1ksLmGktmOr", "name": "Daily Mix 1"},
+                    {"uri": mix(1), "name": "Daily Mix 1"},
+                    {"uri": mix(3), "name": "This Is Someone"},
+                ]})
+                .to_string()),
+                "playlist" => {
+                    assert_eq!(args[1], "get");
+                    let number = if args[2] == mix(1) { 1 } else { 2 };
+                    assert_eq!(args[2], mix(number));
+                    if broken.is_some_and(|broken| broken == number || broken == 0) {
+                        return Err(err("offline"));
+                    }
+                    let tracks: Vec<_> = (0..if number == 1 { 30 } else { 3 })
+                        .map(|song| {
+                            serde_json::json!({"uri": id(number, song),
+                            "name": format!("{number}-{song}"), "artists": ["Band", "Guest"]})
+                        })
+                        .collect();
+                    Ok(serde_json::json!({"name": "", "tracks": tracks}).to_string())
+                }
+                "lookup" => Ok(serde_json::json!({"entities": [
+                    {"uri": id(1, 0), "image_url": "https://i.scdn.co/image/a"}]})
+                .to_string()),
+                _ => panic!("only reads: {args:?}"),
+            })
+        };
+        let titles = |songs: &[SavedMusic]| -> Vec<String> {
+            songs
+                .iter()
+                .take(8)
+                .map(|song| song.title.clone())
+                .collect()
+        };
+        let songs = read(0, None).unwrap();
+        assert_eq!(songs.len(), 20);
+        assert_eq!(
+            titles(&songs),
+            ["1-0", "2-0", "1-1", "2-1", "1-2", "2-2", "1-3", "1-4"]
+        );
+        assert_eq!(songs[0].artist, "Band, Guest");
+        assert!(songs[0].cover.is_some() && songs[1].cover.is_none());
+        // Later rounds begin further down and start again at the end.
+        assert_eq!(titles(&read(1, None).unwrap())[..3], ["1-4", "2-1", "1-5"]);
+        assert_eq!(read(usize::MAX, None).unwrap().len(), 20);
+        // One mix is enough; none that can be read is an error, unlike having none.
+        assert_eq!(titles(&read(0, Some(2)).unwrap())[..2], ["1-0", "1-1"]);
+        assert!(read(0, Some(0)).is_err());
+        let none = suggestions_with(0, |args| {
+            assert_eq!(args[0], "search");
+            Ok(r#"{"playlists": []}"#.into())
+        });
+        assert!(none.unwrap().is_empty());
+    }
+    /// Reads the signed-in user's mixes and prints only how many songs there are.
+    #[test]
+    #[ignore = "needs a running, signed-in Spotify"]
+    fn real_suggestions() {
+        let started = std::time::Instant::now();
+        let songs = suggestions().unwrap();
+        let covers = songs.iter().filter(|song| song.cover.is_some()).count();
+        println!(
+            "{} songs, {covers} covers, {:?}",
+            songs.len(),
+            started.elapsed()
+        );
+        assert!(!songs.is_empty());
     }
     /// Spotify's queue as `a b c`, with the current song first.
     fn edited(queue: &str, entry: &str, edit: QueueEdit, obeys: bool) -> (Result<()>, String) {

@@ -110,6 +110,14 @@ suggestions above its new place (`SHIFT_AUTOPLAY_ITEMS`), so the order stays as 
 replace what follows after a skip while `isRaarEnabled` is set; it clears this when the user changes
 the queue, and so does the extension. A queue on a cast device is not changed.
 
+### Suggested songs
+
+| Route | Source |
+| --- | --- |
+| YouTube Music, Bridge 0.1.19 | `suggestions`: the first shelf of songs in `/browse` `FEmusic_home`, through the page's own client. Up to five parts of the page are read, because lists can come first. Works signed out. |
+| macOS Spotify app | The search finds the user's Daily Mixes (IDs beginning `37i9dQZF1E`); `playlist get` reads them and their songs take turns. Each half hour begins further down. |
+| Others | Not available |
+
 ### Repeat and shuffle
 
 Both are `TransportAction`s that name the wanted state, so a repeated request changes nothing.

@@ -57,6 +57,8 @@ pub struct CommandResult {
     #[serde(default)]
     pub upcoming: Vec<SavedMusic>,
     #[serde(default)]
+    pub suggestions: Vec<SavedMusic>,
+    #[serde(default)]
     pub lyrics: Option<Lyrics>,
 }
 
@@ -98,7 +100,13 @@ impl BrowserCommand {
         self.url.is_some()
             || matches!(
                 self.action.as_str(),
-                "transition" | "playlists" | "save" | "collection" | "lyrics" | "queuePlay"
+                "transition"
+                    | "playlists"
+                    | "save"
+                    | "collection"
+                    | "suggestions"
+                    | "lyrics"
+                    | "queuePlay"
             )
     }
 }
@@ -288,6 +296,7 @@ async fn context(
             result.playlists.len() > 200
                 || result.collection.len() > 200
                 || result.upcoming.len() > 200
+                || result.suggestions.len() > 200
                 || result
                     .playlists
                     .iter()
@@ -468,8 +477,8 @@ fn exchange(
             .lock()
             .map_err(|_| err("Tarayıcı köprüsü kilit hatası"))?;
         if !b.sample().is_some_and(|s| {
-            // The library can be read before anything has been played.
-            if command.url.is_some() || command.action == "collection" {
+            // These can be read before anything has been played.
+            if command.url.is_some() || ["collection", "suggestions"].contains(&&*command.action) {
                 s.music_present && s.music_can_open
             } else {
                 s.music_playing.is_some()
@@ -838,6 +847,16 @@ impl crate::platform::Platform for WithBrowser {
             .filter_map(SavedMusic::checked_song)
             .collect())
     }
+    fn suggestions(&mut self, player: &str) -> Result<Vec<SavedMusic>> {
+        if player != YOUTUBE_MUSIC {
+            return self.native.suggestions(player);
+        }
+        let songs = self.ask("suggestions", None)?.suggestions;
+        Ok(songs
+            .into_iter()
+            .filter_map(SavedMusic::checked_song)
+            .collect())
+    }
     fn edit_queue(&mut self, player: &str, entry: &str, edit: &QueueEdit) -> Result<()> {
         if player != YOUTUBE_MUSIC {
             return self.native.edit_queue(player, entry, edit);
@@ -917,7 +936,7 @@ mod tests {
         let idle = BrowserContext {
             music_present: true,
             music_can_open: true,
-            music_playing: (action != "collection").then_some(false),
+            music_playing: (!["collection", "suggestions"].contains(&action)).then_some(false),
             ..BrowserContext::default()
         };
         bridge.lock().unwrap().accept(idle.clone());
@@ -953,6 +972,27 @@ mod tests {
         (Some("offline"), "offline"),
     ];
 
+    #[test]
+    fn suggestions_keep_only_songs_that_can_be_played() {
+        let read = |error, result| {
+            answered("suggestions", error, result, |p| {
+                p.suggestions(YOUTUBE_MUSIC)
+            })
+        };
+        let song = |kind: &str, url: &str| serde_json::json!({"kind": kind, "title": "Next", "artist": "Band", "url": url});
+        let good = "https://music.youtube.com/watch?v=aaaaaaaaaaa";
+        let answer = serde_json::json!({"suggestions": [
+            song("track", good),
+            song("track", "https://evil.test/watch?v=aaaaaaaaaaa"),
+            song("playlist", "https://music.youtube.com/playlist?list=PLroad"),
+        ]});
+        let found = read(None, Some(answer)).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].url, good);
+        for (error, expected) in FAILURES {
+            assert_eq!(read(error, None).unwrap_err().to_string(), expected);
+        }
+    }
     #[test]
     fn the_queue_keeps_only_songs_that_can_be_played() {
         let read =

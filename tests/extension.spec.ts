@@ -18,7 +18,7 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     musicTransition?: boolean;
     musicVolume?: number;
     music?: { track: string; artist: string; duration: number; displayDuration?: number; position: number; canSeek: boolean; canNext: boolean; artwork: string; canSave?: boolean; shuffle?: boolean; repeat?: string; canRepeatOne?: boolean };
-    commandResult?: { playlists?: { id: string; title: string; saved: boolean }[]; collection?: { title: string }[] };
+    commandResult?: { playlists?: { id: string; title: string; saved: boolean }[]; collection?: { title: string }[]; suggestions?: { title: string }[] };
   }[] = [];
   let command: {
     id: string;
@@ -261,7 +261,10 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     await page.evaluate(() => {
       (window as any).ytcfg = { get: (key: string) => key === "LOGGED_IN" };
       (document.querySelector("ytmusic-app") as any).networkManager = {
-        fetch: async (path: string) => path === "/browse"
+        fetch: async (path: string, body: any) => body?.browseId === "FEmusic_home"
+          ? { contents: { musicCarouselShelfRenderer: { contents: [{ musicResponsiveListItemRenderer: { playlistItemData: { videoId: "ccccccccccc" },
+              flexColumns: ["Suggested", "Band"].map((text) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } } })) } }] } } }
+          : path === "/browse"
           ? { contents: { gridRenderer: { items: [{ musicTwoRowItemRenderer: { title: { runs: [{ text: "Study" }] },
               navigationEndpoint: { browseEndpoint: { browseId: "VLPLstudy" } } } }] } } }
           : path.endsWith("get_add_to_playlist")
@@ -277,6 +280,9 @@ test("paired extension reports sanitized URLs to the loopback bridge", async () 
     command = { id: "library-test", action: "collection", volume: null };
     await expect.poll(() => bodies.find(b => b.acknowledged === "library-test")?.commandResult)
       .toEqual({ collection: [{ kind: "playlist", title: "Study", artist: "", detail: "", url: "https://music.youtube.com/playlist?list=PLstudy" }] });
+    command = { id: "suggestions-test", action: "suggestions", volume: null };
+    await expect.poll(() => bodies.find(b => b.acknowledged === "suggestions-test")?.commandResult)
+      .toEqual({ suggestions: [{ kind: "track", title: "Suggested", artist: "Band", url: "https://music.youtube.com/watch?v=ccccccccccc" }] });
     // The page's queue holds both modes; its own buttons change them.
     await page.evaluate(() => {
       const queue: any = { items: [{}], repeatMode: "NONE", shuffleEnabled: false };

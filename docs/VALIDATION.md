@@ -1,3 +1,19 @@
+# Suggested songs in the notch — 2026-12-31
+
+- Rust (138), Vitest (82), Playwright (53), Clippy for macOS and the Windows GNU target, rustfmt and
+  the off-screen part of the notch suite passed. The part that moves the pointer was not run.
+- Real reads: twenty songs with covers from the signed-out YouTube Music home page in 0.4 s, and
+  twenty from the owner's Daily Mixes in 1.7 s. Nothing was played or changed.
+- Reading six Spotify playlists at once lost answers and took 7 s; two at once are reliable. The list
+  for saving a song read eight at once and now uses the same limit.
+- The release bundle, still numbered 0.1.23, was installed on Apple Silicon. One instance runs, and settings,
+  music list and pairing key are unchanged.
+- The first installed build showed no suggestions for YouTube Music: Bridge 0.1.18's background script
+  dropped the answer. Fixed in 0.1.19, with a test of the whole path, and installed again.
+- The owner then confirmed that it works in the running app, without naming the player.
+
+---
+
 # Changing up next — 2026-12-31
 
 - Rust (135), Vitest (77), Playwright (53), Clippy for macOS, rustfmt and the off-screen drawer part of

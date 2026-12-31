@@ -316,6 +316,10 @@ impl Player {
     pub fn has_upcoming(&self) -> bool {
         self.can_queue && !self.id.starts_with("spotify:web:")
     }
+    /// Whether the service suggests songs, also before anything plays.
+    pub fn has_suggestions(&self) -> bool {
+        self.can_open_uri && [YOUTUBE_MUSIC, "com.spotify.client"].contains(&&*self.id)
+    }
     /// Only YouTube Music's own page offers the words of a song.
     pub fn has_lyrics(&self) -> bool {
         self.id == YOUTUBE_MUSIC && !self.track_id.is_empty()
@@ -685,6 +689,20 @@ mod tests {
         // The Web API connection has no way to read them.
         assert_eq!(offers("spotify:web:abc", "a", true), (false, false));
         assert_eq!(offers("com.apple.Music", "a", false), (false, false));
+    }
+    #[test]
+    fn suggestions_need_a_service_that_makes_them_but_no_current_song() {
+        let offers = |id: &str, can_open_uri: bool| {
+            Player {
+                id: id.into(),
+                can_open_uri,
+                ..Default::default()
+            }
+            .has_suggestions()
+        };
+        assert!(offers(YOUTUBE_MUSIC, true) && offers("com.spotify.client", true));
+        assert!(!offers(YOUTUBE_MUSIC, false));
+        assert!(!offers("spotify:web:abc", true) && !offers("com.apple.Music", true));
     }
     #[test]
     fn repeat_and_shuffle_use_the_names_the_notch_and_the_extension_send() {

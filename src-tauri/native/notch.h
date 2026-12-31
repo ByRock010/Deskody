@@ -11,5 +11,6 @@ void deskody_notch_result(const char *error);
 void deskody_notch_search(const char *json);
 // Any-thread replies to "upcoming" and "lyrics", matched by request number.
 void deskody_notch_drawer(const char *json);
+void deskody_notch_suggestions(const char *json);
 // Any-thread, already translated: what "always play this here" saved. Offers to undo it.
 void deskody_notch_kept(const char *message);
