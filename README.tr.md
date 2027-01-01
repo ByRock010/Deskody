@@ -6,9 +6,9 @@ Tauri v2 + Rust + React/TypeScript ile geliştirilmiş, macOS öncelikli menü �
 
 ## macOS için indir
 
-Apple Silicon ve Intel Mac’ler için [Deskody 0.1.25 Universal DMG](https://github.com/ByRock010/Deskody/releases/download/v0.1.25/Deskody_macOS_universal.dmg) dosyasını indirin. DMG’yi açın, **Deskody** simgesini **Uygulamalar** klasörüne sürükleyin ve oradan çalıştırın. macOS ilk açılışı engellerse [Apple’ın noter onayı olmayan uygulamalar için açılış adımlarını](https://support.apple.com/tr-tr/102445) izleyin.
+Apple Silicon ve Intel Mac’ler için [Deskody 0.1.26 Universal DMG](https://github.com/ByRock010/Deskody/releases/download/v0.1.26/Deskody_macOS_universal.dmg) dosyasını indirin. DMG’yi açın, **Deskody** simgesini **Uygulamalar** klasörüne sürükleyin ve oradan çalıştırın. Uygulama Apple’ın noter onayını taşır; macOS yalnızca ilk açılışta bir kez onay ister.
 
-YouTube Music için isteğe bağlı [Chromium tarayıcıları için Deskody Bridge 0.1.21 ZIP](https://github.com/ByRock010/Deskody/releases/download/v0.1.25/Deskody-Bridge-0.1.21-Chromium.zip) dosyasını indirin. ZIP’i açın, **Deskody Bridge** klasörünü tarayıcının eklenti yöneticisinden yükleyin ve [eşleştirme adımlarını](#tarayıcı-eklentisi) izleyin.
+YouTube Music için isteğe bağlı [Deskody Bridge](https://chromewebstore.google.com/detail/ckiclljanaepofdchcdbpfcgdhcepocg?hl=tr) eklentisini Chrome Web Mağazası’ndan Chrome, Edge veya Brave’e ekleyin ve [eşleştirme adımlarını](#tarayıcı-eklentisi) izleyin. Daha önce elle yüklediğiniz eklentiyi kaldırın; yalnızca biri açık kalmalı.
 
 ## Güncelleme
 
@@ -121,14 +121,11 @@ Spotify oynatma Web API'si Premium ve ilgili uygulama erişimini gerektirir. OAu
 
 ## Tarayıcı eklentisi
 
-```sh
-npm run extension:build
-```
-
-- Chrome/Edge/Brave: `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → `dist-extensions/chromium`.
+- Chrome/Edge/Brave: [Chrome Web Mağazası](https://chromewebstore.google.com/detail/ckiclljanaepofdchcdbpfcgdhcepocg?hl=tr).
+- Kaynaktan: `npm run extension:build`, ardından `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → `dist-extensions/chromium`.
 - Firefox: `about:debugging#/runtime/this-firefox` → Geçici eklenti yükle → `dist-extensions/firefox/manifest.json`. Kalıcı dağıtım için Mozilla imzası gerekir.
 - Masaüstünde **Tarayıcı köprüsü** ayarını açıp kaydedin. **Eşleştirme anahtarını göster** ile anahtarı eklenti seçeneklerine kopyalayın.
-- YouTube Music için `music.youtube.com` sayfasını yenileyin, ilk parçayı elle başlatın ve uygulamada **Diğer oynatıcılar → YouTube Music · tarayıcı eklentisi** seçin. Bu oynatıcı mevcut müziği yönetir ve **Müzik bağlantısı** alanına girilen YouTube Music içeriğini açar.
+- YouTube Music için `music.youtube.com` sayfasını yenileyin, ilk parçayı elle başlatın ve uygulamada **Diğer oynatıcılar → YouTube Music** seçin. Bu oynatıcı mevcut müziği yönetir ve **Müzik bağlantısı** alanına girilen YouTube Music içeriğini açar.
 
 Eklenti `tabs`, `storage`, `alarms` ve yerel sunucu erişimi kullanır. Bridge 0.1.22’den itibaren yalnızca `music.youtube.com` üzerinde çalışır; daha eski sürümler ve Firefox paketi diğer sitelerde de sayfa içeriğini okumayan küçük bir heartbeat script'i çalıştırır. Eklentinin ve uygulamanın işlediği her şey [gizlilik politikasında](PRIVACY.tr.md) yazar. Algılanan bağlamdan gizli sekmeler, URL sorguları, fragment'ler ve tarayıcı geçmişi gönderilmez. Kullanıcının kurala yazdığı oynatma bağlantısı ayrı bir komut olarak, yalnızca gerekli oynatma parametreleriyle (`v`, `list`, `start_radio`, `index`, `params`) eklentiye iletilir. Sistem sesi kaydedilmez.
 
@@ -307,7 +304,7 @@ npm run bundle -- --bundles deb,appimage
 
 Çıktılar `src-tauri/target/release/bundle/` altındadır. macOS'ta otomatik test/CI için `CI=true` DMG'nin Finder yerleşim betiğini atlar. Linux AppImage için `APPIMAGE_EXTRACT_AND_RUN=1` kullanılabilir. `.github/workflows/build.yml` üç yerel runner üzerinde test, lint ve paket üretir; paketleri artifact olarak saklar, yayınlama yapmaz.
 
-macOS Intel/universal dağıtım için ilgili Rust target'larını kurup `npm run bundle -- --target universal-apple-darwin --bundles app,dmg` kullanın. Yerel geliştirme paketi ad-hoc imzalanır; Apple Developer imzası ve notarization içermez. Dağıtım imzası için `bundle.macOS.signingIdentity` değerini kendi Developer ID kimliğinizle değiştirin. Dağıtımda Apple sertifikası/notarization ve Windows code signing bilgilerini kendi CI secrets alanınıza ekleyin; anahtarlar repoya konmaz. [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/), [Windows signing](https://v2.tauri.app/distribute/sign/windows/).
+macOS Intel/universal dağıtım için ilgili Rust target'larını kurup `npm run bundle -- --target universal-apple-darwin --bundles app,dmg` kullanın. Yerel geliştirme paketi ad-hoc imzalanır; Apple Developer imzası ve notarization içermez. Kendi Developer ID kimliğinizle imzalamak için `APPLE_SIGNING_IDENTITY` değişkenini kullanın; anahtarlar repoya konmaz. Sürümler, anahtar zincirindeki Developer ID sertifikasıyla imzalayıp Apple onayını alan `npm run release:macos -- build` ve ardından `npm run release:macos -- sign` ile hazırlanır; bkz. [AGENTS.md](AGENTS.md). [Tauri macOS signing](https://v2.tauri.app/distribute/sign/macos/), [Windows signing](https://v2.tauri.app/distribute/sign/windows/).
 
 ## Mimari
 

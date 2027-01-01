@@ -1,3 +1,49 @@
+# Deskody Bridge from the Chrome Web Store — 2027-01-01
+
+- The store page of Bridge 0.1.22 is public to anyone with the link. `?hl=tr` answered in Turkish and
+  `?hl=en` in English. The app opens it in its own language instead of the ZIP of its release.
+- Vitest (87), Rust (138, one covers both addresses), Playwright (53), Clippy for macOS and rustfmt passed.
+  Installing the extension from the store and pairing it with the app were still open when this was written.
+- The final 0.1.26 was notarized with these changes and signed for updates. The owner then finished the
+  introduction in the installed application and saved a first rule.
+
+---
+
+# Plainer texts and no player name in the notch — 2027-01-01
+
+- Slogans, taglines and decorative labels are gone from the main window, the introduction, the notch and
+  the menu-bar panel, in both languages. The notch and the panel no longer show the player's name; the
+  freed width gives the notch one more suggested cover beside a short title.
+- Vitest (87), Playwright (53), Rust (138), Clippy for macOS, rustfmt, the notch's drawer suite and the
+  menu's content suite passed. Main window captures at 1180 points in both languages and native captures of
+  the notch and the panel were looked at. The part of the notch suite that moves the pointer was not run.
+- Every page was then checked at 1100 and 760 points: no page overflowed, no console error, no missing
+  translation. Three places where text touched the next block were given room.
+- 0.1.26 was built again and notarized within minutes. `spctl` accepts the DMG with a download mark and the
+  application in the update package; both hold the binary that was installed here. After a clean install the
+  introduction's window opened on a relaunch. Going through the introduction in the real application, the
+  update from 0.1.25, another Mac and an Intel Mac were still open when this was written.
+
+---
+
+# Deskody 0.1.26 packages, notarized by Apple — 2027-01-01
+
+- First release signed with a Developer ID. This describes the first build; 0.1.26 was built again the same
+  day with plainer texts (above). Apple accepted the disk image after about 36 minutes. The
+  tickets are stapled to the DMG and to the application in the update package.
+- Gatekeeper's check (`spctl`) accepts the DMG with a download mark, the application inside it and the one
+  in the update package as "Notarized Developer ID". Both are universal, need macOS 12 and differ only in
+  the stapled ticket.
+- Rust (138), Vitest (87), Playwright (53), Clippy for macOS, rustfmt, the notch's drawer suite and the
+  menu suites passed. The menu suite first failed on "opening does not activate Deskody" while a keychain
+  question was on the screen, and passed after it. Clippy for Windows was left to CI. The part of the notch suite that moves the pointer was not run.
+- With stand-ins for Apple's tools the release script stopped on a missing certificate, a missing notary
+  profile, a rejection, no answer and a missing ticket. `sign` refused the 0.1.25 package, which has none.
+- Running the signed application, the update from 0.1.25, the macOS permissions after the change of
+  signature, a first launch on another Mac and an Intel Mac were still open when this was written.
+
+---
+
 # Deskody Bridge 0.1.22 for the Chrome Web Store — 2026-12-31
 
 - The Chromium extension no longer runs a script on every site. In Chromium without a debugger, on a page

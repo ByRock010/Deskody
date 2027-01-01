@@ -6,9 +6,9 @@ Music that follows your focus. Deskody is a macOS-first menu bar app built with 
 
 ## Download for macOS
 
-Download [Deskody 0.1.25 for macOS (Universal DMG)](https://github.com/ByRock010/Deskody/releases/download/v0.1.25/Deskody_macOS_universal.dmg). Open it, drag **Deskody** into **Applications**, then launch it from there. The build supports Apple Silicon and Intel Macs. If macOS blocks the first launch, follow [Apple’s steps for opening an app that hasn’t been notarized](https://support.apple.com/en-us/102445).
+Download [Deskody 0.1.26 for macOS (Universal DMG)](https://github.com/ByRock010/Deskody/releases/download/v0.1.26/Deskody_macOS_universal.dmg). Open it, drag **Deskody** into **Applications**, then launch it from there. The build supports Apple Silicon and Intel Macs. Apple has notarized the app, so macOS only asks once whether to open it.
 
-For YouTube Music, download the optional [Deskody Bridge 0.1.21 ZIP for Chromium browsers](https://github.com/ByRock010/Deskody/releases/download/v0.1.25/Deskody-Bridge-0.1.21-Chromium.zip). Extract it and load the **Deskody Bridge** folder in your browser’s extension manager, then follow the [pairing instructions](#browser-extension-and-youtube-music).
+For YouTube Music, add the optional [Deskody Bridge](https://chromewebstore.google.com/detail/ckiclljanaepofdchcdbpfcgdhcepocg?hl=en) from the Chrome Web Store to Chrome, Edge or Brave, then follow the [pairing instructions](#browser-extension-and-youtube-music). If you loaded an earlier version by hand, remove it first: only one may be active.
 
 ## Updates
 
@@ -257,14 +257,11 @@ Spotify's playback Web API requires Premium and application access. Real account
 
 ## Browser extension and YouTube Music
 
-```sh
-npm run extension:build
-```
-
-- Chrome/Edge/Brave: `chrome://extensions` → Developer mode → Load unpacked → `dist-extensions/chromium`.
+- Chrome/Edge/Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/ckiclljanaepofdchcdbpfcgdhcepocg?hl=en).
+- From source: `npm run extension:build`, then `chrome://extensions` → Developer mode → Load unpacked → `dist-extensions/chromium`.
 - Firefox: `about:debugging#/runtime/this-firefox` → Load Temporary Add-on → `dist-extensions/firefox/manifest.json`. Persistent distribution needs Mozilla signing.
 - Enable and save **Browser bridge** in Deskody. Reveal the pairing key and copy it into the extension options.
-- Refresh `music.youtube.com`, manually play once, then choose **Other players → YouTube Music · browser extension** in Deskody.
+- Refresh `music.youtube.com`, manually play once, then choose **Other players → YouTube Music** in Deskody.
 
 In the rule editor, expand **Paste a link** or **Edit link** to enter a YouTube Music link. Supported examples include
 
@@ -318,7 +315,7 @@ npm run bundle -- --bundles deb,appimage
 
 Outputs are in `src-tauri/target/release/bundle/`. `CI=true` skips the DMG Finder-layout script for unattended macOS builds. Linux AppImage builds can use `APPIMAGE_EXTRACT_AND_RUN=1`. `.github/workflows/build.yml` tests, lints and packages on three native runners, uploading artifacts without publishing a release. See also [Windows build instructions](docs/WINDOWS-BUILD.md).
 
-For Intel/universal macOS distribution, install the Rust targets and run `npm run bundle -- --target universal-apple-darwin --bundles app,dmg`. Local builds are ad-hoc signed, without Developer ID or notarization. Set `bundle.macOS.signingIdentity` to your own Developer ID and configure signing/notarization credentials in CI secrets; do not commit keys. Releases are prepared with `npm run release:macos -- build` and `npm run release:macos -- sign`; see [AGENTS.md](AGENTS.md). References: [macOS signing](https://v2.tauri.app/distribute/sign/macos/), [Windows signing](https://v2.tauri.app/distribute/sign/windows/).
+For Intel/universal macOS distribution, install the Rust targets and run `npm run bundle -- --target universal-apple-darwin --bundles app,dmg`. Local builds are ad-hoc signed, without Developer ID or notarization; set `APPLE_SIGNING_IDENTITY` to sign with your own Developer ID, and do not commit keys. Releases are prepared with `npm run release:macos -- build`, which signs with the Developer ID certificate in the keychain and has Apple notarize the result, and `npm run release:macos -- sign`; see [AGENTS.md](AGENTS.md). References: [macOS signing](https://v2.tauri.app/distribute/sign/macos/), [Windows signing](https://v2.tauri.app/distribute/sign/windows/).
 
 ## Architecture
 
