@@ -45,7 +45,8 @@ not create a notch window; their existing quick panel is unchanged.
   reduced from the initial 230-point layout. Reduce Motion
   removes morph/decorative animation. Media errors have a bounded two-line row.
 - Covers of suggested songs fill the room right of the title: three to five, by the length of the
-  title; the panel does not grow. A small arrow above the last one refreshes them. See
+  title; the panel does not grow. Title and artist stand alone: the player's name is not shown.
+  A small arrow above the last one refreshes them. See
   **Suggested songs**.
 - The magnifying glass beside the collapse button opens music search. See below.
 - The books beside flow control show the user's library. They are hidden unless the

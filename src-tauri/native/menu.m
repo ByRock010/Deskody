@@ -241,7 +241,6 @@ static NSString *jsonText(NSDictionary *value) {
 @property BOOL seeking;
 @property(strong) NSTextField *elapsed;
 @property(strong) NSTextField *duration;
-@property(strong) NSTextField *source;
 @property NSTimeInterval lastObserve;
 @property(strong) DeskodyMenuButton *resume;
 @property(strong) NSTextField *suggestionsHeading;
@@ -566,10 +565,8 @@ static NSString *jsonText(NSDictionary *value) {
     self.cover = icon(self.content, @"music.note", NSMakeRect(dmMargin, 100, 52, 52));
     self.cover.wantsLayer = YES; self.cover.layer.cornerRadius = 7; self.cover.layer.masksToBounds = YES;
     self.artworkSource = nil;
-    self.track = label(self.content, @"", NSMakeRect(77, 96, 235, 23), YES);
-    self.artist = label(self.content, @"", NSMakeRect(77, 120, 235, 17), NO);
-    self.source = label(self.content, @"", NSMakeRect(77, 138, 235, 15), NO);
-    self.source.font = [NSFont systemFontOfSize:10];
+    self.track = label(self.content, @"", NSMakeRect(77, 105, 235, 23), YES);
+    self.artist = label(self.content, @"", NSMakeRect(77, 129, 235, 17), NO);
     self.seek = [[DeskodySeekSlider alloc] initWithFrame:NSMakeRect(dmMargin, 160, inner, 18)];
     self.seek.minValue = 0; self.seek.maxValue = 1;
     self.seek.continuous = NO;
@@ -896,7 +893,7 @@ static NSString *jsonText(NSDictionary *value) {
     self.flowIcon.contentTintColor = enabled ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
     NSString *app = textValue(status[@"context"][@"app"]);
     self.context.stringValue = [status[@"mediaInterrupted"] boolValue] ? [self text:textValue(status[@"decision"])]
-        : !enabled ? [self text:@"Kapalı · Müzik sende"] : app.length ? app : [self text:@"Bağlam bekleniyor"];
+        : !enabled ? [self text:@"Kapalı"] : app.length ? app : [self text:@"Bağlam bekleniyor"];
     self.context.toolTip = self.context.stringValue;
     // The pin needs music it can start again, and does something only while flow control is on.
     NSDictionary *keep = [status[@"keep"] isKindOfClass:NSDictionary.class] ? status[@"keep"] : nil;
@@ -924,7 +921,6 @@ static NSString *jsonText(NSDictionary *value) {
     self.track.stringValue = pointed ? pointed[@"title"] : textValue(player[@"track"]).length ? player[@"track"] : [self text:@"Oynatıcı bekleniyor"];
     self.artist.stringValue = pointed ? pointed[@"artist"] : textValue(player[@"artist"]).length ? player[@"artist"]
         : textValue(player[@"name"]).length ? player[@"name"] : [self text:@"Spotify veya YouTube Music’i aç"];
-    self.source.stringValue = pointed ? [self text:@"Önerilen şarkılar"] : [self text:textValue(player[@"name"])];
     self.track.toolTip = self.track.stringValue; self.artist.toolTip = self.artist.stringValue;
     self.play.image = symbol(playing ? @"pause.fill" : @"play.fill");
     [self name:self.play text:playing ? @"Müziği duraklat" : [status[@"mediaInterrupted"] boolValue] ? @"Bu sefer devam et" : @"Müziği çal"];

@@ -210,9 +210,7 @@ export default function MediaControls({
                 ? t("Parça bilgisi yok")
                 : t("Spotify veya YouTube Music’i aç"))}
           </p>
-          <span className="media-source">
-            {t(player?.name || "Müzik oynatıcı")}
-          </span>
+          {player && <span className="media-source">{t(player.name)}</span>}
         </div>
       </div>
       <div className="media-timeline">

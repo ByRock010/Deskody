@@ -16,9 +16,7 @@ test("fresh installation is English; language changes immediately and survives r
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Skip introduction" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Your focus starts here." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("App language").selectOption("tr");
@@ -28,7 +26,7 @@ test("fresh installation is English; language changes immediately and survives r
   await expect(page.locator("html")).toHaveAttribute("lang", "tr");
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Odağın burada." }),
+    page.getByRole("heading", { name: "Genel bakış" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
   await page.getByLabel("Uygulama dili").selectOption("en");
@@ -36,9 +34,7 @@ test("fresh installation is English; language changes immediately and survives r
     page.getByRole("button", { name: "Settings", exact: true }),
   ).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Your focus starts here." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await page.screenshot({
     path: "test-results/english-dashboard.png",
     fullPage: true,

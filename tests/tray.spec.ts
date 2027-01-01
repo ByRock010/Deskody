@@ -155,7 +155,7 @@ test("quick switches persist through IPC; pause and resume work without opening 
   await page
     .getByRole("switch", { name: "Akış kontrolü", exact: true })
     .click();
-  await expect(page.getByText("Müziğin kontrolü sende")).toBeVisible();
+  await expect(page.getByText("Otomasyon kapalı")).toBeVisible();
   await page
     .getByRole("switch", { name: "Akış kontrolü", exact: true })
     .click();

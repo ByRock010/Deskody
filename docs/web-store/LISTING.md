@@ -142,7 +142,7 @@ https://github.com/ByRock010/Deskody/blob/main/PRIVACY.md
 The extension needs the free Deskody app (macOS 12 or later). No account is needed for pairing.
 
 1. Download Deskody_macOS_universal.dmg from https://github.com/ByRock010/Deskody/releases/latest and move Deskody to Applications.
-2. The app is not notarized by Apple yet. If macOS blocks it, open System Settings > Privacy & Security and choose "Open Anyway".
+2. Open Deskody. It is notarized by Apple; confirm the question macOS asks on the first launch.
 3. In Deskody, open Settings, turn on the browser bridge, save, and show the pairing key.
 4. Click the extension's icon. The settings page explains what is shared. Paste the key and choose "Agree and connect". The status changes to "Connected".
 5. Website rule: in Deskody, add a rule for a website and open that site. Deskody shows the rule as active.
@@ -156,12 +156,13 @@ Without the app, the settings page says that Deskody cannot be reached, and the 
 - Mağaza adresi: `https://chromewebstore.google.com/detail/ckiclljanaepofdchcdbpfcgdhcepocg`
 - Mağaza eklentiye yeni bir kimlik verir. ZIP ile kurmuş olanlar eskisini kaldırıp mağazadakini bir kez yeniden
   eşleştirmeli; ikisi aynı anda açık kalmamalı.
-- Mağaza bağlantısını README'ye ve uygulamadaki **Eklentiyi indir** düğmesine ekleyin.
+- 0.1.22, 2027-01-01'de yayında göründü. README'ler ve uygulamadaki **Eklentiyi ekle** düğmesi (0.1.26'dan itibaren)
+  mağaza sayfasını açar; `?hl=tr` ve `?hl=en` sayfanın dilini belirler.
 - Yeni bir eklenti sürümü için `manifest.json` sürümünü yükseltip yeni ZIP'i aynı öğeye yükleyin.
 
 ## Bilinen riskler
 
 - Eklenti, YouTube Music sayfasının belgelenmemiş iç arayüzünü kullanır. Google bunu reddedebilir veya sayfayı
   değiştirerek bozabilir.
-- Uygulama Apple onaylı (notarized) olmadığı için inceleyen kişi onu açmakta zorlanabilir.
+- 31 Aralık 2026'da gönderilen test talimatları uygulamanın henüz Apple onaylı olmadığını söylüyor; 0.1.26 onaylı.
 - Mağaza paketi Chromium'da yüklendi; mağazanın kendi denetimi ancak yükleyince görülür.

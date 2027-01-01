@@ -141,7 +141,7 @@ export const api = {
   /** A browser with the old key is refused at once. */
   renewToken: (): Promise<string> => invoke("renew_pairing_token"),
   /** Opens the package of this release in the browser, which downloads it. */
-  downloadExtension: (): Promise<void> => invoke("download_extension"),
+  openExtensionPage: (): Promise<void> => invoke("open_extension_page"),
   /** Null where the package cannot update itself. */
   updateStatus: async (): Promise<UpdateStatus | null> =>
     desktop ? ((await invoke<UpdateStatus>("update_status")) ?? null) : null,

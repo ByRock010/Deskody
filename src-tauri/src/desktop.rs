@@ -848,9 +848,10 @@ pub(crate) fn publish_menu(app: &tauri::AppHandle) {
 }
 
 #[tauri::command]
-async fn download_extension() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        crate::browser::download_url().and_then(|url| crate::spotify::open_browser(&url))
+async fn open_extension_page(service: State<'_, Service>) -> Result<(), String> {
+    let language = service.get().map_err(|e| e.to_string())?.settings.language;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::spotify::open_browser(crate::browser::store_url(language))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -923,7 +924,7 @@ pub fn run() {
             refresh_status,
             get_pairing_token,
             renew_pairing_token,
-            download_extension,
+            open_extension_page,
             update_status,
             check_update,
             install_update,

@@ -193,7 +193,7 @@ export function Permissions({
     accessibility: {
       row: t("Pencere ve dosya adı"),
       icon: <FileText size={17} aria-hidden="true" />,
-      title: t("PDF açınca müziğin değişsin."),
+      title: t("Pencere ve dosya adı"),
       body: t(
         "Erişilebilirlik izniyle Deskody öndeki pencerenin ve dosyanın adını okur. Kurallarını belgeye göre de kurabilirsin.",
       ),
@@ -202,7 +202,7 @@ export function Permissions({
     browser: {
       row: t("Tarayıcı sekmesi"),
       icon: <Globe2 size={17} aria-hidden="true" />,
-      title: t("Her siteye ayrı müzik ver."),
+      title: t("Tarayıcı sekmesi"),
       body: t(
         "Deskody, {} içindeki açık sekmenin adresini okur. Örneğin github.com için bir şarkı seçebilirsin.",
         model.browserName,
@@ -212,7 +212,7 @@ export function Permissions({
     audio: {
       row: t("Canlı çubuklar"),
       icon: <AudioLines size={17} aria-hidden="true" />,
-      title: t("Çubuklar müziğinle oynasın."),
+      title: t("Canlı çubuklar"),
       body: t(
         "Sistem sesi izniyle Deskody müziğinin sesini ölçer. Çentikteki çubuklar baslarla ve tizlerle hareket eder.",
       ),

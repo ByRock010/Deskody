@@ -39,11 +39,6 @@
   font-size: 17px;
   letter-spacing: -0.5px;
 }
-.tray-brand p {
-  font-size: 10px;
-  color: #97a494;
-  margin-top: 2px;
-}
 .tray-icon-button {
   display: inline-grid;
   place-items: center;

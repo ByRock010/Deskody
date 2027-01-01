@@ -183,7 +183,7 @@ test("a first installation goes from the demo to a working rule and never sees i
   await firstLaunch(page);
   await expect(
     page.getByRole("heading", {
-      name: "Switch apps. Your music switches too.",
+      name: "Music for each app",
     }),
   ).toBeVisible();
   await shot(page, "1-welcome");
@@ -198,7 +198,7 @@ test("a first installation goes from the demo to a working rule and never sees i
   await page.getByRole("button", { name: "Türkçe" }).click();
   await expect(
     page.getByRole("heading", {
-      name: "Uygulaman değişince müziğin de değişsin.",
+      name: "Uygulamaya göre müzik",
     }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Tasarım" }).click();
@@ -284,13 +284,13 @@ test("a first installation goes from the demo to a working rule and never sees i
     desk.publish();
   });
   await expect(
-    page.getByRole("heading", { name: "Oldu! Bundan sonrası Deskody’de." }),
+    page.getByRole("heading", { name: "Kural çalışıyor." }),
   ).toBeVisible();
   await shot(page, "4-played");
   await page.getByRole("button", { name: "Devam", exact: true }).click();
 
   await expect(
-    page.getByRole("heading", { name: "PDF açınca müziğin değişsin." }),
+    page.getByRole("heading", { name: "Pencere ve dosya adı" }),
   ).toBeFocused();
   await shot(page, "5-accessibility");
   await page.getByRole("button", { name: "İzin ver", exact: true }).click();
@@ -298,12 +298,12 @@ test("a first installation goes from the demo to a working rule and never sees i
   await answer(page, "accessibility", "granted");
   // Granting one leads to the next.
   await expect(
-    page.getByRole("heading", { name: "Her siteye ayrı müzik ver." }),
+    page.getByRole("heading", { name: "Tarayıcı sekmesi" }),
   ).toBeVisible();
   await shot(page, "5-browser");
   await page.getByRole("button", { name: "Bunu atla" }).click();
   await expect(
-    page.getByRole("heading", { name: "Çubuklar müziğinle oynasın." }),
+    page.getByRole("heading", { name: "Canlı çubuklar" }),
   ).toBeVisible();
   await shot(page, "5-audio");
   await page.getByRole("button", { name: "İzin ver", exact: true }).click();
@@ -314,15 +314,17 @@ test("a first installation goes from the demo to a working rule and never sees i
   expect(await requests(page)).toEqual(["spotify", "accessibility", "audio"]);
   await shot(page, "5-done");
   await page.getByRole("button", { name: "Devam", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Hazırsın." })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Kurulum tamamlandı." }),
+  ).toBeVisible();
   await shot(page, "6-ready");
   await page.getByRole("button", { name: "Bitir" }).click();
   await expect(
-    page.getByRole("heading", { name: "Odağın burada." }),
+    page.getByRole("heading", { name: "Genel bakış" }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Odağın burada." }),
+    page.getByRole("heading", { name: "Genel bakış" }),
   ).toBeVisible();
 });
 
@@ -335,14 +337,10 @@ test("closing halfway resumes; skipping ends it without touching rules", async (
   await page.reload();
   await expect(page.getByRole("button", { name: "Start setup" })).toBeVisible();
   await page.getByRole("button", { name: "Skip introduction" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Your focus starts here." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   expect(await settingsOf(page)).toEqual({ ...before, onboardingDone: true });
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Your focus starts here." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
 
 test("going back edits the same rule, a failed save stays on the step, and errors are shown", async ({
@@ -384,11 +382,11 @@ test("YouTube Music explains the extension and enables the bridge", async ({
   await firstLaunch(page);
   await page.getByRole("button", { name: "Start setup" }).click();
   await page.getByRole("button", { name: /YouTube Music/ }).click();
-  await page.getByRole("button", { name: "Download the extension" }).click();
+  await page.getByRole("button", { name: "Add the extension" }).click();
   expect(
     await page.evaluate(() =>
       (window as any).desk.calls.some(
-        (c: any) => c.cmd === "download_extension",
+        (c: any) => c.cmd === "open_extension_page",
       ),
     ),
   ).toBe(true);
@@ -449,7 +447,7 @@ test("a refused permission explains itself and can be skipped or revisited", asy
   await page.getByRole("button", { name: "Grant permission" }).click();
   await answer(page, "browser", "denied");
   await expect(
-    page.getByRole("heading", { name: "Give each site its own music." }),
+    page.getByRole("heading", { name: "Browser tab" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Open System Settings" }).click();
   await shot(page, "5-denied");
@@ -481,7 +479,5 @@ test("settings from an earlier version open the app directly", async ({
     legacy,
   );
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Your focus starts here." }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });

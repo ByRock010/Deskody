@@ -230,7 +230,7 @@ static NSTextField *dnRuleLabel(NSView *parent, CGFloat size, NSFontWeight weigh
 
     BOOL enabled = [(waiting[@""] ?: settings[@"enabled"]) boolValue];
     NSString *app = dnRuleText(status[@"context"][@"app"]);
-    NSString *context = !enabled ? [self text:@"Kapalı · Müzik sende"]
+    NSString *context = !enabled ? [self text:@"Kapalı"]
         : [status[@"mediaInterrupted"] boolValue] ? [self text:dnRuleText(status[@"decision"])]
         : app.length ? app : [self text:@"Bağlam bekleniyor"];
     [(DeskodyNotchRule *)self.flow showName:[self text:@"Akış kontrolü"] detail:context

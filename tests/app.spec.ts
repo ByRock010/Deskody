@@ -86,7 +86,7 @@ test("playlist remains editable with another source and persists on Apply", asyn
 
 test("failed save keeps the edited rule open for retry", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Yeni bir bağlam ekle" }).click();
+  await page.getByRole("button", { name: "Yeni kural" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Kural adı").fill("Kaybolmamalı");
   await dialog.getByText("Listede olmayan bir uygulama ekle").click();
@@ -141,7 +141,7 @@ test("escape closes modal and preview never pretends to control the OS", async (
   await expect(
     page.getByRole("switch", { name: "Otomasyonu etkinleştir" }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "Yeni bir bağlam ekle" }).click();
+  await page.getByRole("button", { name: "Yeni kural" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -153,7 +153,7 @@ test("responsive dashboard has no horizontal overflow", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Odağın burada." }),
+    page.getByRole("heading", { name: "Genel bakış" }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -169,7 +169,7 @@ test("desktop dashboard renders without browser errors", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Odağın burada." }),
+    page.getByRole("heading", { name: "Genel bakış" }),
   ).toBeVisible();
   await expect(page).toHaveTitle("Deskody");
   await expect(page.locator(".brand")).toHaveText("Deskody");
@@ -213,7 +213,7 @@ test("search and select multiple installed apps, persist, edit and retain missin
       { id: "com.microsoft.Word", name: "Microsoft Word", aliases: [] },
     ];
   });
-  await page.getByRole("button", { name: "Yeni bir bağlam ekle" }).click();
+  await page.getByRole("button", { name: "Yeni kural" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Kural adı").fill("Ortak çalışma");
   await dialog.getByRole("button", { name: "Kuralı uygula" }).click();

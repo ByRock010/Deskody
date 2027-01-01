@@ -1240,7 +1240,7 @@ static NSPoint onCover(NSUInteger index) {
 }
 static BOOL titleClearsCovers(void) {
     return NSMaxX(notchHost.titleLabel.frame) < NSMinX(notchHost.suggestions.frame) && NSMaxX(notchHost.suggestions.frame) == 416
-        && NSWidth(notchHost.titleLabel.frame) == NSWidth(notchHost.artistLabel.frame) && NSWidth(notchHost.titleLabel.frame) == NSWidth(notchHost.sourceLabel.frame);
+        && NSWidth(notchHost.titleLabel.frame) == NSWidth(notchHost.artistLabel.frame);
 }
 static void testSuggestions(void) {
     suggested = [NSMutableArray new]; picked = [NSMutableArray new];
@@ -1262,21 +1262,20 @@ static void testSuggestions(void) {
     check(!view.covers.count, @"an answer to another question is ignored");
     answerSuggestions(@{@"request":suggested[0][@"request"], @"songs":songs});
     answerSuggestions(@{@"request":suggested[0][@"request"], @"urls":@[songs[0][@"url"], songs[2][@"url"]], @"artwork":coverFixture()});
-    check(view.covers.count == 12 && NSWidth(view.frame) == 4 * 42 - 6 && titleClearsCovers(), @"covers fill the room beside the title");
+    check(view.covers.count == 12 && NSWidth(view.frame) == 5 * 42 - 6 && titleClearsCovers(), @"covers fill the room beside the title");
     check(notchHost.openedRect.size.height == height, @"suggestions do not change the size of the notch");
     check(((DeskodyNotchSuggestion *)view.covers[0]).image.image.size.width > 0
         && ((DeskodyNotchSuggestion *)view.covers[0]).image.image != ((DeskodyNotchSuggestion *)view.covers[1]).image.image, @"covers arrive after the songs");
-    check(reaches(view.covers[0]) && reaches(view.covers[3]), @"every visible cover receives clicks");
+    check(reaches(view.covers[0]) && reaches(view.covers[4]), @"every visible cover receives clicks");
     check(reaches(notchHost.refresh) && NSMaxY(notchHost.refresh.frame) <= NSMinY(view.frame) && [notchHost.refresh.toolTip isEqual:@"Refresh"]
         && !NSIntersectsRect([notchHost.refresh convertRect:notchHost.refresh.bounds toView:nil], [notchHost.collapse convertRect:notchHost.collapse.bounds toView:nil]),
         @"a small button above the covers refreshes them");
     capture(@"/tmp/deskody-notch-suggestions.png");
 
     [view pointAt:onCover(1)];
-    check([notchHost.titleLabel.stringValue isEqual:@"Harbour 2"] && [notchHost.artistLabel.stringValue isEqual:@"Low Tide"]
-        && [notchHost.sourceLabel.stringValue isEqual:@"SUGGESTED SONG"], @"the song under the pointer is named in place of the current one");
+    check([notchHost.titleLabel.stringValue isEqual:@"Harbour 2"] && [notchHost.artistLabel.stringValue isEqual:@"Low Tide"], @"the song under the pointer is named in place of the current one");
     [notchHost applySnapshot:fixture];
-    check([notchHost.titleLabel.stringValue isEqual:@"Harbour 2"] && NSWidth(view.frame) == 4 * 42 - 6, @"a new snapshot keeps that name and the covers in place");
+    check([notchHost.titleLabel.stringValue isEqual:@"Harbour 2"] && NSWidth(view.frame) == 5 * 42 - 6, @"a new snapshot keeps that name and the covers in place");
     capture(@"/tmp/deskody-notch-suggestions-hover.png");
     [view pointAt:NSMakePoint(-1, -1)];
     check([notchHost.titleLabel.stringValue isEqual:player[@"track"]], @"the current song returns when the pointer leaves");

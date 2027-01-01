@@ -5,7 +5,7 @@ import {
   CircleAlert,
   Copy,
   Disc3,
-  Download,
+  ExternalLink,
   LoaderCircle,
   Music2,
   Search,
@@ -262,11 +262,11 @@ export function Onboarding({
           {step === "welcome" && (
             <>
               <h1 ref={heading} tabIndex={-1}>
-                {t("Uygulaman değişince müziğin de değişsin.")}
+                {t("Uygulamaya göre müzik")}
               </h1>
               <p>
                 {t(
-                  "Bir uygulamaya bir şarkı ver. O uygulamaya her geçtiğinde Deskody onu çalsın.",
+                  "Bir uygulama için şarkı seç. O uygulamaya geçince Deskody onu çalar.",
                 )}
               </p>
               <p className="onboarding-cue">
@@ -412,7 +412,7 @@ export function Onboarding({
             <>
               <h1 ref={heading} tabIndex={-1}>
                 {played
-                  ? t("Oldu! Bundan sonrası Deskody’de.")
+                  ? t("Kural çalışıyor.")
                   : t("Şimdi {} uygulamasına geç.", app.name)}
               </h1>
               <p>
@@ -459,7 +459,9 @@ export function Onboarding({
           {step === "ready" && (
             <>
               <h1 ref={heading} tabIndex={-1}>
-                {rule ? t("Hazırsın.") : t("Kuralını istediğin zaman ekle.")}
+                {rule
+                  ? t("Kurulum tamamlandı.")
+                  : t("Kuralını istediğin zaman ekle.")}
               </h1>
               <dl className="onboarding-facts">
                 <div>
@@ -627,18 +629,12 @@ function BridgeGuide() {
         <button
           type="button"
           disabled={!desktop}
-          onClick={() => void attempt(api.downloadExtension)}
+          onClick={() => void attempt(api.openExtensionPage)}
         >
-          <Download size={14} aria-hidden="true" />
-          {t("Eklentiyi indir")}
+          <ExternalLink size={14} aria-hidden="true" />
+          {t("Eklentiyi ekle")}
         </button>
-        {t("ve inen ZIP dosyasını aç.")}
-      </li>
-      <li>
-        {t("Chrome, Edge veya Brave’de")} <code>chrome://extensions</code>{" "}
-        {t(
-          "sayfasını aç. Geliştirici modunu aç, “Paketlenmemiş öğe yükle” ile Deskody Bridge klasörünü seç.",
-        )}
+        {t("Chrome Web Mağazası açılır. Chrome, Edge veya Brave gerekir.")}
       </li>
       <li>
         <button

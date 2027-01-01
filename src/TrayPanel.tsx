@@ -120,7 +120,6 @@ export default function TrayPanel() {
           </span>
           <div>
             <strong>Deskody</strong>
-            <p>{t("Müzik, odağına eşlik etsin.")}</p>
           </div>
         </div>
         <button
@@ -155,11 +154,6 @@ export default function TrayPanel() {
               <div className="tray-row">
                 <div>
                   <h1>{t("Akış kontrolü")}</h1>
-                  <p>
-                    {enabled
-                      ? t("Müzik, kurallarına göre değişir")
-                      : t("Müziğin kontrolü sende")}
-                  </p>
                 </div>
                 <button
                   className={`toggle ${enabled ? "on" : ""}`}

@@ -297,7 +297,6 @@ static CGPathRef dnPath(CGRect r) {
 @property(strong) CAGradientLayer *glow;
 @property(strong) NSTextField *titleLabel;
 @property(strong) NSTextField *artistLabel;
-@property(strong) NSTextField *sourceLabel;
 @property(strong) NSTextField *elapsed;
 @property(strong) NSTextField *duration;
 @property(strong) NSTextField *errorLabel;
@@ -470,9 +469,8 @@ static NSString *dnJSON(NSDictionary *value) {
         [self.compact.layer addSublayer:bar]; [bars addObject:bar];
     }
     self.bars = bars;
-    self.sourceLabel = dnLabel(self.body, NSMakeRect(96, 8, 315, 13), 10, NO);
-    self.titleLabel = dnLabel(self.body, NSMakeRect(96, 24, 315, 21), 16, YES);
-    self.artistLabel = dnLabel(self.body, NSMakeRect(96, 47, 315, 17), 12, NO);
+    self.titleLabel = dnLabel(self.body, NSMakeRect(96, 16, 315, 21), 16, YES);
+    self.artistLabel = dnLabel(self.body, NSMakeRect(96, 39, 315, 17), 12, NO);
     self.seek = [[DeskodyNotchSlider alloc] initWithFrame:NSMakeRect(23, 69, 394, 16)];
     self.seek.host = self; self.seek.continuous = YES;
     self.seek.controlSize = NSControlSizeSmall;
@@ -639,12 +637,11 @@ static NSString *dnJSON(NSDictionary *value) {
 // that the current song's name leaves, and never move while another name is shown.
 - (void)syncTitle {
     NSDictionary *player = [self player], *pointed = self.suggestions.pointed;
-    NSString *title = dnText(player[@"track"]).length ? player[@"track"] : dnL(self.snapshot, @"Müziğin, bir dokunuş uzağında.");
+    NSString *title = dnText(player[@"track"]).length ? player[@"track"] : dnL(self.snapshot, @"Oynatıcı bekleniyor");
     NSString *artist = dnText(player[@"artist"]).length ? player[@"artist"] : dnL(self.snapshot, @"Spotify veya YouTube Music’i aç");
-    NSString *source = [dnL(self.snapshot, dnText(player[@"name"])) uppercaseString];
-    self.titleLabel.stringValue = title; self.artistLabel.stringValue = artist; self.sourceLabel.stringValue = source;
+    self.titleLabel.stringValue = title; self.artistLabel.stringValue = artist;
     CGFloat text = 0, left = NSMinX(self.titleLabel.frame), right = 416;
-    for (NSTextField *label in @[self.titleLabel, self.artistLabel, self.sourceLabel]) text = MAX(text, ceil(label.cell.cellSize.width));
+    for (NSTextField *label in @[self.titleLabel, self.artistLabel]) text = MAX(text, ceil(label.cell.cellSize.width));
     CGFloat covers = [self.suggestions widthIn:right - left - text - 14];
     [self.suggestions setFrame:NSMakeRect(right - covers, 18, covers, 36)];
     BOOL refreshing = self.suggestions.refreshing;
@@ -654,14 +651,13 @@ static NSString *dnJSON(NSDictionary *value) {
     self.refresh.toolTip = dnL(self.snapshot, @"Yenile");
     [self.refresh setAccessibilityLabel:self.refresh.toolTip];
     if (refreshing) [self.refreshSpinner startAnimation:nil]; else [self.refreshSpinner stopAnimation:nil];
-    for (NSTextField *label in @[self.titleLabel, self.artistLabel, self.sourceLabel]) {
+    for (NSTextField *label in @[self.titleLabel, self.artistLabel]) {
         NSRect frame = label.frame;
         frame.size.width = covers ? right - covers - 14 - left : 315;
         label.frame = frame;
     }
     if (pointed) {
         self.titleLabel.stringValue = pointed[@"title"]; self.artistLabel.stringValue = pointed[@"artist"];
-        self.sourceLabel.stringValue = dnL(self.snapshot, @"ÖNERİLEN ŞARKI");
     }
     self.titleLabel.toolTip = self.titleLabel.stringValue; self.artistLabel.toolTip = self.artistLabel.stringValue;
     self.miniCover.toolTip = title;

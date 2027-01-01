@@ -114,15 +114,16 @@ impl BrowserCommand {
     }
 }
 
-/// The Chromium package published with this version of the app.
-pub fn download_url() -> Result<String> {
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../browser-extension/manifest.json"))?;
-    let extension = manifest["version"].as_str().unwrap_or_default();
-    Ok(format!(
-        "https://github.com/ByRock010/Deskody/releases/download/v{}/Deskody-Bridge-{extension}-Chromium.zip",
-        env!("CARGO_PKG_VERSION")
-    ))
+/// The extension's page in the Chrome Web Store, in the app's language.
+pub fn store_url(language: Language) -> &'static str {
+    match language {
+        Language::En => {
+            "https://chromewebstore.google.com/detail/ckiclljanaepofdchcdbpfcgdhcepocg?hl=en"
+        }
+        Language::Tr => {
+            "https://chromewebstore.google.com/detail/ckiclljanaepofdchcdbpfcgdhcepocg?hl=tr"
+        }
+    }
 }
 
 #[derive(Default)]
@@ -535,7 +536,7 @@ impl WithBrowser {
         }
         Some(Player {
             id: "browser:music.youtube.com".into(),
-            name: "YouTube Music · eklenti".into(),
+            name: "YouTube Music".into(),
             playing: s.music_playing,
             volume: s.music_volume,
             track: s
@@ -1123,17 +1124,13 @@ mod tests {
         }
     }
     #[test]
-    fn extension_download_points_at_this_release() {
-        let url = download_url().unwrap();
-        let name = url
-            .strip_prefix(concat!(
-                "https://github.com/ByRock010/Deskody/releases/download/v",
-                env!("CARGO_PKG_VERSION"),
-                "/Deskody-Bridge-"
-            ))
-            .and_then(|rest| rest.strip_suffix("-Chromium.zip"))
-            .unwrap();
-        assert!(name.split('.').count() == 3 && name.split('.').all(|n| n.parse::<u32>().is_ok()));
+    fn extension_page_opens_in_the_language_of_the_app() {
+        for (language, code) in [(Language::En, "en"), (Language::Tr, "tr")] {
+            let url = url::Url::parse(store_url(language)).unwrap();
+            assert_eq!(url.host_str(), Some("chromewebstore.google.com"));
+            assert_eq!(url.path(), "/detail/ckiclljanaepofdchcdbpfcgdhcepocg");
+            assert_eq!(url.query(), Some(format!("hl={code}").as_str()));
+        }
     }
     #[test]
     fn transition_payload_has_one_atomic_operation_and_optional_legacy_capability() {

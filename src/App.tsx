@@ -14,7 +14,6 @@ import {
   BookOpen,
   Check,
   CheckCheck,
-  ChevronRight,
   CircleHelp,
   Code2,
   Disc3,
@@ -36,7 +35,6 @@ import {
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Upload,
   Volume2,
@@ -263,7 +261,7 @@ export default function App() {
       <div className="loading">
         <AudioLines size={36} />
         <h1>Deskody</h1>
-        <p>{t(notice?.message) || t("Çalışma alanın hazırlanıyor…")}</p>
+        <p>{t(notice?.message) || t("Yükleniyor…")}</p>
         {notice && (
           <button className="button" onClick={() => location.reload()}>
             {" "}
@@ -291,8 +289,6 @@ export default function App() {
       (c) => c.name === "Çubukları müzikle eşleştir" && c.available,
     );
   const running = desktop && status.enabled;
-  const focused =
-    running && !!status.activeRule && !status.manualOverride && !status.error;
   const rules = draft.rules
     .filter((r) =>
       `${r.name} ${matcherLabel(r.matcher)}`
@@ -385,7 +381,6 @@ export default function App() {
           </span>
           <div>Deskody</div>
         </div>
-        <div className="workspace-label">{t("KİŞİSEL ÇALIŞMA ALANIN")}</div>
         <nav aria-label={t("Ana menü")}>
           {navigation.map(({ id, label, icon: Icon }) => (
             <button
@@ -401,21 +396,6 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <div className="sidebar-note">
-          <div className="note-orbit">
-            <Headphones size={23} />
-          </div>
-          <h3>{t("Sen işine odaklan.")}</h3>
-          <p>
-            {" "}
-            {t("Müziğin ritmini")} <br /> {t("biz takip edelim.")}{" "}
-          </p>
-          <span>{t("DAHA AZ DİKKAT DAĞINIKLIĞI")}</span>
-        </div>
-        <div className="local-label">
-          <ShieldCheck size={14} />
-          <span>{t("Yerel çalışır. Sana özel.")}</span>
-        </div>
         <div className="platform-label">
           <Monitor size={15} />
           <span>{t(permissions.platform)}</span>
@@ -424,21 +404,6 @@ export default function App() {
       </aside>
 
       <main>
-        <header className="topbar">
-          <div className="breadcrumb">
-            {" "}
-            {t("Çalışma alanı")} <ChevronRight size={14} />
-            <span>{t(navigation.find((n) => n.id === page)?.label || "")}</span>
-          </div>
-          <div className={`connection ${running ? "online" : ""}`}>
-            <span />
-            {running
-              ? t("Arka planda çalışıyor")
-              : desktop
-                ? t("Otomasyon kapalı")
-                : t("Arayüz önizlemesi")}
-          </div>
-        </header>
         <div className="content">
           {!desktop && (
             <div className="preview-banner">
@@ -452,26 +417,14 @@ export default function App() {
             </div>
           )}
           <div className="page-heading">
-            <div>
-              <div className="eyebrow">{t("MÜZİĞİN, AKIŞINA UYSUN")}</div>
-              <h1>
-                {page === "overview"
-                  ? t("Odağın burada.")
-                  : page === "rules"
-                    ? t("Senin akışın. Senin kuralların.")
-                    : page === "activity"
-                      ? t("Arka planda neler oluyor?")
-                      : t("Her şey, senin ayarında.")}
-              </h1>
-              <p>
-                {page === "overview"
-                  ? t("Uygulamalar değişir. Müziğin sana eşlik eder.")
-                  : page === "rules"
-                    ? t("Bir bağlam seç, müziğin ne yapacağını belirle.")
-                    : page === "activity"
-                      ? t("Bu oturumdaki otomasyon kararlarını takip et.")
-                      : t("Oynatıcını bağla, izinlerini ve geçişlerini yönet.")}
-              </p>
+            <h1>{t(navigation.find((n) => n.id === page)?.label || "")}</h1>
+            <div className={`connection ${running ? "online" : ""}`}>
+              <span />
+              {running
+                ? t("Arka planda çalışıyor")
+                : desktop
+                  ? t("Otomasyon kapalı")
+                  : t("Arayüz önizlemesi")}
             </div>
             {page === "rules" ? (
               <button className="button primary" onClick={newRule}>
@@ -499,7 +452,7 @@ export default function App() {
             <div className="error-banner" role="alert">
               <CircleHelp size={18} />
               <div>
-                <strong>{t("Bir bağlantıya ihtiyacımız var")}</strong>
+                <strong>{t("Bir sorun var")}</strong>
                 <p>{t(status.error)}</p>
               </div>
               <button
@@ -514,71 +467,32 @@ export default function App() {
 
           {page === "overview" && (
             <>
-              <section className={`focus-card ${focused ? "is-focused" : ""}`}>
-                <div className="focus-top">
-                  <span className="chip">
-                    <span className="dot" />
-                    {focused ? t("ODAK MODU") : t("AKILLI OTOMASYON")}
-                  </span>
-                  <Toggle
-                    checked={draft.enabled}
-                    label={t("Otomasyonu etkinleştir")}
-                    disabled={busy || !desktop}
-                    onChange={(enabled) => void save({ ...draft, enabled })}
-                  />
-                </div>
-                <div className="focus-copy">
+              <section className="focus-card">
+                <div>
                   <h2>
-                    {focused
-                      ? t("Ritmini buldun.")
-                      : running
-                        ? t("Akışını dinliyoruz.")
-                        : t("Biraz müzik.\nDaha çok odak.")}
+                    {running ? t("Otomasyon açık") : t("Otomasyon kapalı")}
                   </h2>
                   <p>
-                    {focused
-                      ? status.activeRule
-                        ? status.decision
-                        : t(status.decision)
-                      : running
-                        ? t(
-                            "Aktif uygulaman bir kuralla eşleştiğinde müziğin hazır.",
-                          )
-                        : t(
-                            "Otomasyonu aç. Müziğin, çalıştığın uygulamaya göre kendiliğinden değişsin.",
-                          )}
+                    {running
+                      ? [
+                          status.context.app,
+                          status.manualOverride
+                            ? t("Manuel kontrol")
+                            : status.activeRule
+                              ? status.decision
+                              : t(status.decision),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : t("Açınca müzik, aktif uygulamaya göre değişir.")}
                   </p>
                 </div>
-                <div
-                  className={`record-art ${status.player?.playing ? "spinning" : ""}`}
-                  aria-hidden="true"
-                >
-                  <div className="record">
-                    <div className="record-label">
-                      <AudioLines size={31} />
-                      <span>IN YOUR FLOW</span>
-                    </div>
-                  </div>
-                  <span className="record-spark spark-one">✦</span>
-                  <span className="record-spark spark-two">✦</span>
-                </div>
-                <div className="focus-bottom">
-                  <div>
-                    <Monitor size={15} />
-                    <span>{status.context.app || t("Bağlam bekleniyor")}</span>
-                  </div>
-                  <span className="focus-divider" />
-                  <div>
-                    <AudioLines size={15} />
-                    <span>
-                      {status.manualOverride
-                        ? t("Manuel kontrol")
-                        : status.activeRule
-                          ? status.decision
-                          : t(status.decision)}
-                    </span>
-                  </div>
-                </div>
+                <Toggle
+                  checked={draft.enabled}
+                  label={t("Otomasyonu etkinleştir")}
+                  disabled={busy || !desktop}
+                  onChange={(enabled) => void save({ ...draft, enabled })}
+                />
               </section>
 
               <div className="stat-grid">
@@ -674,7 +588,7 @@ export default function App() {
                   <div className="section-title">
                     <h2>
                       {" "}
-                      {t("Akış kuralların")} <span>{draft.rules.length}</span>
+                      {t("Kurallar")} <span>{draft.rules.length}</span>
                     </h2>
                     <button
                       className="text-button"
@@ -696,17 +610,10 @@ export default function App() {
                       {t(
                         "Başka medya veya arama sesi algılanınca müzik duraklar.",
                       )}{" "}
-                      <span>
-                        {" "}
-                        {t(
-                          "Kesici kurallar, diğer tüm kurallardan önce gelir.",
-                        )}{" "}
-                      </span>
                     </p>
-                    <LockKeyhole size={13} />
                   </div>
                   <button className="add-rule" onClick={newRule}>
-                    <Plus size={16} /> {t("Yeni bir bağlam ekle")}{" "}
+                    <Plus size={16} /> {t("Yeni kural")}{" "}
                   </button>
                 </section>
               </div>
@@ -730,10 +637,6 @@ export default function App() {
                   </button>
                 </div>
               )}
-              <div className="quiet-footer">
-                <Sparkles size={14} />{" "}
-                {t("Küçük bir otomasyon. Kesintisiz bir çalışma alanı.")}{" "}
-              </div>
             </>
           )}
 
@@ -990,11 +893,7 @@ export default function App() {
                   <div className="setting-row">
                     <div>
                       <strong>{t("Notch üzerinde hızlı kontrol")}</strong>
-                      <p>
-                        {t(
-                          "Fareyi çentiğe götür; müziğin ve akış kontrolün hemen yanında.",
-                        )}
-                      </p>
+                      <p>{t("Fareyi çentiğe götürünce açılır.")}</p>
                     </div>
                     <Toggle
                       label="Deskody Notch"
@@ -1212,7 +1111,7 @@ export default function App() {
                         ) && (
                           <option value="browser:music.youtube.com">
                             {" "}
-                            {t("YouTube Music · tarayıcı eklentisi")}{" "}
+                            YouTube Music{" "}
                           </option>
                         )}
                       {draft.targetPlayer &&
@@ -1515,7 +1414,7 @@ export default function App() {
                 </div>
                 <div className="setting-row">
                   <div>
-                    <strong>{t("Sekmeleri müziğinle eşleştir")}</strong>
+                    <strong>{t("Tarayıcıya bağlan")}</strong>
                     <p>
                       {t(
                         "Firefox/Chromium sekmeleri ve YouTube Music kontrolü.",
@@ -1534,15 +1433,12 @@ export default function App() {
                     <button
                       className="text-button"
                       disabled={!desktop || busy}
-                      onClick={() => void execute(api.downloadExtension)}
+                      onClick={() => void execute(api.openExtensionPage)}
                     >
-                      {t("Eklentiyi indir")}
+                      {t("Eklentiyi ekle")}
                     </button>{" "}
-                    {t("ve inen ZIP dosyasını aç.")}{" "}
-                    {t("Chrome, Edge veya Brave’de")}{" "}
-                    <code>chrome://extensions</code>{" "}
                     {t(
-                      "sayfasını aç. Geliştirici modunu aç, “Paketlenmemiş öğe yükle” ile Deskody Bridge klasörünü seç.",
+                      "Chrome Web Mağazası açılır. Chrome, Edge veya Brave gerekir.",
                     )}{" "}
                   </li>
                   <li>
@@ -1551,12 +1447,7 @@ export default function App() {
                       "Bu ayarı kaydet. Eşleştirme anahtarını eklentinin ayarlarına yapıştır.",
                     )}{" "}
                   </li>
-                  <li>
-                    {" "}
-                    {t(
-                      "YouTube Music için müzik kaynağından eklenti oynatıcısını seç.",
-                    )}{" "}
-                  </li>
+                  <li> {t("Müzik kaynağı olarak YouTube Music’i seç.")} </li>
                 </ol>
                 <button
                   className="button secondary"
@@ -1785,8 +1676,7 @@ function RuleEditor({
         <fieldset disabled={busy} className="rule-fields">
           <div className="section-title">
             <div>
-              <div className="eyebrow">{t("AKIŞINI KİŞİSELLEŞTİR")}</div>
-              <h2>{onDelete ? t("Kuralı düzenle") : t("Yeni bir kural")}</h2>
+              <h2>{onDelete ? t("Kuralı düzenle") : t("Yeni kural")}</h2>
             </div>
             <button
               type="button"
