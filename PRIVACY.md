@@ -46,8 +46,8 @@ people.
 
 **On your computer.** The app reads the name of the app in front and, if you allow it, the title, document
 or tab address of its window, to apply your rules. This is kept in memory and not written to disk.
-Your settings and rules, the music you played from Deskody's search, your Deskody favorites and the
-pairing key are stored in the app's settings folder. If you turn on the live notch bars, the app measures
+Your settings and rules, the covers of the music in your rules, the music you played from Deskody's
+search, your Deskody favorites and the pairing key are stored in the app's settings folder. If you turn on the live notch bars, the app measures
 the sound of your music player while they are shown; no sound is recorded or sent.
 
 **On the internet.** The app contacts these services, which see your IP address as with any connection:

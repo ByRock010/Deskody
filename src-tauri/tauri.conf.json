@@ -19,7 +19,10 @@
         "height": 780,
         "minWidth": 760,
         "minHeight": 600,
-        "backgroundColor": "#101512"
+        "backgroundColor": "#111d15",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 20, "y": 32 }
       },
       {
         "label": "tray-panel",
@@ -42,7 +45,8 @@
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; frame-src 'none'",
       "capabilities": [
-        "main"
+        "main",
+        "title-bar"
       ]
     }
   },

@@ -108,6 +108,17 @@ export interface Player {
   canSave?: boolean;
   /** Absent when the player cannot tell. */
   liked?: boolean;
+  /** Both absent when the player cannot tell or change them. */
+  shuffle?: boolean;
+  repeat?: "off" | "all" | "one";
+  canRepeatOne?: boolean;
+}
+/** A playlist the user can add songs to. */
+export interface Playlist {
+  id: string;
+  title: string;
+  /** The song is already in it, as far as the player tells. */
+  saved?: boolean;
 }
 /** Something the user can start again; mirrors `MusicItem` in model.rs. */
 export interface MusicItem {

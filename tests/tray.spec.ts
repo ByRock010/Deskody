@@ -191,7 +191,7 @@ test("overview offers playback or silence through an interruption", async ({ pag
     snapshot.status.decision = "Arama sesi algılandı";
     publish();
   });
-  await expect(page.locator(".now-playing").getByRole("status")).toHaveText("Arama sesi algılandı");
+  await expect(page.locator(".now-words").getByRole("status")).toContainText("Arama sesi algılandı");
   await page.getByRole("button", { name: "Bu sefer devam et" }).click();
   await expect(page.getByRole("button", { name: "Müziği duraklat" })).toBeVisible();
   await page.evaluate(() => {
@@ -327,11 +327,14 @@ test("main player cancels a seek when the track changes during the gesture", asy
   await panel(page);
   await page.setViewportSize({width: 1280, height: 860});
   await page.goto("/");
-  await expect(page.getByRole("img", {name: "Albüm kapağı"})).toBeVisible();
+  await expect(page.locator(".disc img")).toBeVisible();
   const seek = page.getByRole("slider", {name: "Oynatma konumu"});
   await expect(seek).toBeEnabled();
-  const box = (await seek.boundingBox())!;
-  await page.mouse.move(box.x + box.width * .3, box.y + box.height / 2);
+  // The ring runs around the middle of the cover: left is a fifth, the top a half.
+  const box = (await page.locator(".disc").boundingBox())!;
+  const ring = box.width / 2 * 141 / 124;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x - ring, y);
   await page.mouse.down();
   await page.evaluate(() => {
     const state = (window as any).trayTest;
@@ -341,7 +344,7 @@ test("main player cancels a seek when the track changes during the gesture", asy
     state.publish();
   });
   await expect(page.getByText("New track during seek")).toBeVisible();
-  await page.mouse.move(box.x + box.width * .6, box.y + box.height / 2);
+  await page.mouse.move(x, y - ring);
   await page.mouse.up();
   expect(await page.evaluate(() => (window as any).trayTest.calls.filter((c:any) => c.cmd === "media_transport"))).toHaveLength(0);
   await page.getByRole("button", {name: "Müziği duraklat", exact: true}).click();
@@ -427,6 +430,7 @@ test("a leaked pairing key can be replaced from the settings", async ({ page }) 
   await panel(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
+  await page.getByRole("button", { name: "Tarayıcı", exact: true }).click();
   await page.getByRole("button", { name: "Eşleştirme anahtarını göster" }).click();
   const key = page.getByLabel("Eşleştirme anahtarı", { exact: true });
   await expect(key).toHaveValue("a".repeat(64));

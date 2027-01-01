@@ -4,7 +4,7 @@
   min-height: 560px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  padding: 24px 40px 28px;
+  padding: 20px 40px 28px;
   gap: 20px;
 }
 .onboarding-top,
@@ -22,6 +22,10 @@
 .onboarding-top {
   min-height: 42px;
 }
+/* The window buttons of macOS. */
+.onboarding-top.beside-lights {
+  padding-left: 50px;
+}
 .onboarding-brand {
   gap: 10px;
   font-size: 17px;
@@ -32,31 +36,29 @@
   color: var(--sage);
 }
 .onboarding-quiet {
-  color: #a9b8ac;
+  color: var(--dim);
   font-size: 13px;
   padding: 11px 14px;
 }
 .onboarding-quiet:hover {
-  color: #e8ede8;
-  background: #1f2821;
+  color: var(--paper);
 }
 .onboarding-next {
   background: var(--sage);
-  color: #1d2b19;
+  color: var(--ink);
   font-size: 14px;
   font-weight: 650;
-  padding: 12px 22px;
-  border-radius: 10px;
+  padding: 12px 24px;
 }
 .onboarding-next:hover:not(:disabled) {
   background: #d2f6b8;
 }
 .onboarding-next.later {
-  background: #263226;
-  color: #d1dfc9;
+  background: var(--pine);
+  color: var(--paper);
 }
 .onboarding-next.later:hover:not(:disabled) {
-  background: #334032;
+  background: #385a3e;
 }
 .onboarding-actions {
   gap: 6px;
@@ -79,10 +81,10 @@
   margin: -6px;
 }
 .onboarding-copy h1 {
-  font-size: 36px;
-  line-height: 1.12;
-  letter-spacing: -1.3px;
-  font-weight: 600;
+  font-size: 34px;
+  line-height: 1.16;
+  letter-spacing: -0.5px;
+  font-weight: 620;
   text-wrap: balance;
   overflow-wrap: anywhere;
   outline: none;
@@ -91,7 +93,7 @@
 .onboarding-copy > p {
   font-size: 15px;
   line-height: 1.6;
-  color: #b3c0b6;
+  color: #bccab9;
   max-width: 42ch;
 }
 .onboarding-copy > .onboarding-cue {
@@ -100,14 +102,14 @@
 }
 .onboarding-copy > .onboarding-note {
   font-size: 13px;
-  color: #93a297;
+  color: var(--dim);
   margin-top: 12px;
 }
 .onboarding-copy > .onboarding-error {
   display: flex;
   gap: 9px;
   font-size: 13px;
-  color: #f0c08e;
+  color: var(--warn);
   margin-top: 16px;
   max-width: 48ch;
 }
@@ -124,17 +126,17 @@
   display: inline-flex;
   margin-top: 30px;
   padding: 3px;
-  background: #1a221c;
-  border-radius: 10px;
+  background: var(--well);
+  border-radius: 99px;
 }
 .onboarding-language button {
   font-size: 13px;
   padding: 7px 14px;
-  color: #a9b8ac;
+  color: var(--dim);
 }
 .onboarding-language button[aria-pressed="true"] {
-  background: #334032;
-  color: #edf4ea;
+  background: var(--pine);
+  color: var(--paper);
 }
 .onboarding-sources {
   display: grid;
@@ -147,15 +149,14 @@
   justify-items: start;
   text-align: left;
   padding: 16px;
-  border-radius: 12px;
-  border: 1px solid #334136;
+  border-radius: 20px;
+  background: var(--well);
 }
 .onboarding-sources button:hover:not(:disabled) {
-  background: #1a221c;
+  background: #1f3326;
 }
 .onboarding-sources button[aria-pressed="true"] {
-  border-color: var(--sage);
-  background: #202c21;
+  background: var(--pine);
 }
 .onboarding-sources svg {
   color: var(--sage);
@@ -167,7 +168,7 @@
 }
 .onboarding-sources span {
   font-size: 12px;
-  color: #93a297;
+  color: var(--dim);
 }
 .onboarding-checks {
   list-style: none;
@@ -181,7 +182,7 @@
   gap: 10px;
   font-size: 14px;
   line-height: 1.45;
-  color: #a9b8ac;
+  color: var(--dim);
   overflow-wrap: anywhere;
 }
 .onboarding-checks svg {
@@ -190,7 +191,7 @@
   animation: stage-turn 1.4s linear infinite;
 }
 .onboarding-checks li.done {
-  color: #e8ede8;
+  color: var(--paper);
 }
 .onboarding-checks li.done svg {
   color: var(--sage);
@@ -204,7 +205,7 @@
   gap: 10px;
   font-size: 13px;
   line-height: 1.55;
-  color: #b3c0b6;
+  color: #bccab9;
 }
 .onboarding-guide button {
   display: inline-flex;
@@ -218,7 +219,7 @@
 }
 .onboarding-guide-error {
   list-style: none;
-  color: #f0c08e;
+  color: var(--warn);
 }
 .onboarding-copy .application-search input {
   font-size: 14px;
@@ -233,24 +234,21 @@
   margin-top: 14px;
 }
 .onboarding-apps button {
-  border: 1px solid #334136;
-  border-radius: 9px;
-  padding: 9px 14px;
+  background: var(--pine);
+  padding: 9px 16px;
   font-size: 14px;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 .onboarding-apps button:hover {
-  background: #263226;
-  border-color: #516849;
+  background: #385a3e;
 }
 .onboarding-chosen {
   display: inline-flex;
   align-items: baseline;
   gap: 12px;
-  background: #263226;
-  border-radius: 9px;
-  padding: 9px 14px;
+  background: var(--pine);
+  padding: 9px 16px;
   font-size: 14px;
   margin-bottom: 18px;
 }
@@ -271,7 +269,7 @@
   margin: 4px 0 0;
   font-size: 14px;
   line-height: 1.5;
-  color: #a9b8ac;
+  color: var(--dim);
 }
 .onboarding-copy > .setting-row {
   margin-top: 22px;
@@ -285,7 +283,7 @@
   margin: 4px 0 0;
   font-size: 14px;
   line-height: 1.5;
-  color: #a9b8ac;
+  color: var(--dim);
 }
 .onboarding-progress {
   list-style: none;
@@ -298,7 +296,7 @@
   width: 44px;
   height: 4px;
   border-radius: 2px;
-  background: #2d382f;
+  background: #ffffff21;
   overflow: hidden;
   text-indent: -999px;
 }
@@ -315,7 +313,7 @@
 .onboarding-access p {
   font-size: 13px;
   line-height: 1.55;
-  color: #b3c0b6;
+  color: #bccab9;
 }
 .onboarding-access-actions {
   display: flex;
@@ -324,18 +322,17 @@
 }
 .onboarding-allow {
   background: var(--sage);
-  color: #1d2b19;
+  color: var(--ink);
   font-size: 14px;
   font-weight: 650;
-  padding: 11px 18px;
-  border-radius: 10px;
+  padding: 11px 20px;
 }
 .onboarding-allow:hover:not(:disabled) {
   background: #d2f6b8;
 }
 .onboarding-copy > .onboarding-limit {
   font-size: 13px;
-  color: #93a297;
+  color: var(--dim);
   margin-top: 10px;
 }
 .onboarding-copy .onboarding-access .field {
@@ -344,8 +341,7 @@
 .onboarding-permissions {
   list-style: none;
   margin: 30px 0 0;
-  padding: 14px 0 0;
-  border-top: 1px solid var(--line);
+  padding: 0;
   display: grid;
 }
 .onboarding-permissions button {
@@ -355,15 +351,15 @@
   width: 100%;
   text-align: left;
   font-size: 14px;
-  color: #a9b8ac;
-  padding: 8px 10px;
+  color: var(--dim);
+  padding: 9px 14px;
 }
 .onboarding-permissions button:hover {
-  background: #1a221c;
+  background: #ffffff0a;
 }
 .onboarding-permissions button[aria-current] {
-  color: #edf4ea;
-  background: #202a22;
+  color: var(--paper);
+  background: #ffffff14;
 }
 .onboarding-permissions svg {
   flex-shrink: 0;
@@ -374,7 +370,7 @@
 .onboarding-permissions small {
   margin-left: auto;
   font-size: 12px;
-  color: #93a297;
+  color: var(--dim);
 }
 
 /* The stage */
@@ -753,7 +749,6 @@
   }
   .onboarding-copy h1 {
     font-size: 29px;
-    letter-spacing: -0.9px;
   }
   .onboarding-sources button {
     padding: 12px;

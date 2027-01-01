@@ -29,7 +29,8 @@ export function TrackPicker({
 }: {
   source: TrackSource;
   selected?: string;
-  onSelect: (track: TrackResult | null) => void;
+  /** With the cover the list showed, if it had arrived. */
+  onSelect: (track: TrackResult | null, artwork?: string) => void;
 }) {
   const [input, setInput] = useState("");
   const [kind, setKind] = useState<TrackKind | "all">("all");
@@ -103,8 +104,9 @@ export function TrackPicker({
     update(input, true);
   }
   function choose(track: TrackResult | null) {
+    const artwork = track ? covers[track.url] : undefined;
     update("");
-    onSelect(track);
+    onSelect(track, artwork);
     field.current?.focus();
   }
 

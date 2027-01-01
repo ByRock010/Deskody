@@ -2,6 +2,7 @@ pub mod applications;
 pub mod artwork;
 pub mod browser;
 pub mod config;
+pub mod covers;
 #[cfg(feature = "desktop")]
 mod desktop;
 pub mod engine;

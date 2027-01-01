@@ -317,3 +317,38 @@
     transition: none !important;
   }
 }
+
+/* The panel keeps its own controls apart from the main window's. */
+:root:has(.tray-panel) {
+  background: #101512;
+  color: #e8ede8;
+  font-size: 13px;
+}
+html :where(.tray-panel) h1 {
+  line-height: 1.2;
+  letter-spacing: -1.1px;
+}
+html :where(.tray-panel) button {
+  border-radius: 8px;
+}
+html :where(.tray-panel) button:focus-visible {
+  outline-offset: 4px;
+}
+.tray-panel .toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #515d52;
+  border-radius: 20px;
+  background: #3c473f;
+  box-shadow: none;
+}
+.tray-panel .toggle span {
+  background: #a5b0a7;
+}
+.tray-panel .toggle.on {
+  border-color: #bfe69e;
+  background: #bfe69e;
+}
+.tray-panel .toggle.on span {
+  background: #253720;
+}

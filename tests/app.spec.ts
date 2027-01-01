@@ -2,9 +2,15 @@ import { readFileSync } from "node:fs";
 const { version } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 );
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { defaultSettings } from "../src/settings";
 import type { SearchCover } from "../src/types";
+
+const section = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: "Ayar bölümleri" })
+    .getByRole("button", { name, exact: true })
+    .click();
 
 // Existing Turkish users keep their chosen language and their own rule names.
 test.beforeEach(async ({ page }) => {
@@ -23,7 +29,7 @@ test("create, persist and delete a context rule through the interface", async ({
 }) => {
   await page.goto("/");
   await expect(page.getByText("Web önizlemesi ·")).toBeVisible();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Yeni kural", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Kural adı").fill("Araştırma");
@@ -32,7 +38,7 @@ test("create, persist and delete a context rule through the interface", async ({
   await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Araştırma düzenle" }),
   ).toBeVisible();
@@ -40,7 +46,7 @@ test("create, persist and delete a context rule through the interface", async ({
   await dialog.getByRole("button", { name: "Sil", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Araştırma düzenle" }),
   ).toHaveCount(0);
@@ -56,7 +62,7 @@ test("playlist remains editable with another source and persists on Apply", asyn
     .getByLabel("Kontrol edilecek oynatıcı")
     .selectOption("browser:music.youtube.com");
   await page.getByRole("button", { name: "Değişiklikleri kaydet" }).click();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   const dialog = page.getByRole("dialog");
   const input = dialog.getByLabel("Müzik bağlantısı", { exact: false });
@@ -72,7 +78,7 @@ test("playlist remains editable with another source and persists on Apply", asyn
     page.getByRole("button", { name: "Değişiklikleri kaydet" }),
   ).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   await expect(input).toBeHidden();
   await dialog.getByText("Bağlantıyı düzenle", { exact: true }).click();
@@ -86,6 +92,7 @@ test("playlist remains editable with another source and persists on Apply", asyn
 
 test("failed save keeps the edited rule open for retry", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Yeni kural" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Kural adı").fill("Kaybolmamalı");
@@ -109,7 +116,7 @@ test("Spotify shared track link saves and survives reopening the rule", async ({
   const link =
     "https://open.spotify.com/track/4LhgwcTWwJQc6DFTkLXVEc?si=074c6afa0721455b";
   await page.goto("/");
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   const dialog = page.getByRole("dialog");
   const input = dialog.getByLabel("Müzik bağlantısı");
@@ -127,7 +134,7 @@ test("Spotify shared track link saves and survives reopening the rule", async ({
   await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   await expect(
     dialog.getByLabel("Müzik bağlantısı", { exact: false }),
@@ -141,20 +148,20 @@ test("escape closes modal and preview never pretends to control the OS", async (
   await expect(
     page.getByRole("switch", { name: "Otomasyonu etkinleştir" }),
   ).toBeDisabled();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Yeni kural" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
+  await section(page, "İzinler");
   await expect(page.getByRole("button", { name: "İzin ver" })).toBeDisabled();
 });
 
 test("responsive dashboard has no horizontal overflow", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Genel bakış" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Şimdi" })).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -168,13 +175,12 @@ test("desktop dashboard renders without browser errors", async ({ page }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "Genel bakış" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Şimdi" })).toBeVisible();
   await expect(page).toHaveTitle("Deskody");
-  await expect(page.locator(".brand")).toHaveText("Deskody");
-  await expect(page.locator(".version")).toHaveText(`v${version}`);
   await page.screenshot({ path: "test-results/desktop.png", fullPage: true });
+  await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
+  await section(page, "Genel");
+  await expect(page.locator(".version")).toHaveText(`Deskody ${version}`);
   expect(errors).toEqual([]);
 });
 
@@ -182,7 +188,7 @@ test("the user's YouTube Music watch-plus-playlist link is accepted and persiste
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   const dialog = page.getByRole("dialog");
   const url =
@@ -192,7 +198,7 @@ test("the user's YouTube Music watch-plus-playlist link is accepted and persiste
   await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   await expect(
     dialog.getByLabel("Müzik bağlantısı", { exact: false }),
@@ -213,6 +219,7 @@ test("search and select multiple installed apps, persist, edit and retain missin
       { id: "com.microsoft.Word", name: "Microsoft Word", aliases: [] },
     ];
   });
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await page.getByRole("button", { name: "Yeni kural" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Kural adı").fill("Ortak çalışma");
@@ -239,9 +246,11 @@ test("search and select multiple installed apps, persist, edit and retain missin
   await dialog.getByRole("button", { name: "Kuralı uygula" }).click();
   await expect(dialog).toHaveCount(0);
   await page.reload();
-  await page.getByRole("button", { name: "Kurallarım" }).click();
+  await page.getByRole("button", { name: "Kurallar", exact: true }).click();
   await expect(
-    page.getByText("Visual Studio Code, Preview", { exact: false }),
+    page.getByText("Visual Studio Code veya Preview açılınca", {
+      exact: false,
+    }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Ortak çalışma düzenle" }).click();
   // Discovery unavailable after reload: selected IDs and labels still survive.
@@ -333,7 +342,7 @@ test("Spotify search ignores late results and saves just the selected track and 
     };
   });
   const open = async () => {
-    await page.getByRole("button", { name: "Kurallarım" }).click();
+    await page.getByRole("button", { name: "Kurallar", exact: true }).click();
     await page.getByRole("button", { name: "Ders çalışma düzenle" }).click();
   };
   await open();
@@ -446,8 +455,9 @@ test("YouTube Music search uses the selected service, supports retry and manual 
     .getByLabel("Kontrol edilecek oynatıcı")
     .selectOption("browser:music.youtube.com");
   await page.getByRole("button", { name: "Değişiklikleri kaydet" }).click();
+  await section(page, "Genel");
   await page.getByLabel("Uygulama dili").selectOption("en");
-  await page.getByRole("button", { name: /^My rules/ }).click();
+  await page.getByRole("button", { name: "Rules", exact: true }).click();
   await page.getByRole("button", { name: "Edit Ders çalışma" }).click();
   const dialog = page.getByRole("dialog");
   const search = dialog.getByLabel("Search for a song, album or playlist");

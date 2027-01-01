@@ -237,6 +237,10 @@ test("a first installation goes from the demo to a working rule and never sees i
   await expect(
     page.getByRole("status", { name: "Çalan: Güzel Bir Gün" }),
   ).toBeVisible();
+  // The small notch shows the song itself, not only its cover.
+  expect(
+    await page.locator(".stage-title strong").evaluate((el) => el.clientWidth),
+  ).toBeGreaterThan(70);
   await shot(page, "3-song");
   await page.getByRole("button", { name: "Kuralı kaydet" }).click();
 
@@ -319,13 +323,9 @@ test("a first installation goes from the demo to a working rule and never sees i
   ).toBeVisible();
   await shot(page, "6-ready");
   await page.getByRole("button", { name: "Bitir" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Genel bakış" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Şimdi" })).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Genel bakış" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Şimdi" })).toBeVisible();
 });
 
 test("closing halfway resumes; skipping ends it without touching rules", async ({
@@ -337,10 +337,10 @@ test("closing halfway resumes; skipping ends it without touching rules", async (
   await page.reload();
   await expect(page.getByRole("button", { name: "Start setup" })).toBeVisible();
   await page.getByRole("button", { name: "Skip introduction" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Now" })).toBeVisible();
   expect(await settingsOf(page)).toEqual({ ...before, onboardingDone: true });
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Now" })).toBeVisible();
 });
 
 test("going back edits the same rule, a failed save stays on the step, and errors are shown", async ({
@@ -479,5 +479,5 @@ test("settings from an earlier version open the app directly", async ({
     legacy,
   );
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Now" })).toBeVisible();
 });

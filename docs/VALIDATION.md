@@ -1,3 +1,26 @@
+# The main window as a dial — 2027-01-01
+
+- The main window is new: a dial with the rules' applications around the music, rules as sentences, a history
+  and settings in sections, in the same greens. The icon is new too. The notch and the macOS menu-bar panel
+  were not changed.
+- The owner tried it: dragging the window and the application icons work, seeking on the ring did not feel
+  right. A seek no longer locks the ring, a drag past its end no longer jumps to the other end, the band to
+  take hold of is twice as wide and the time stands beside the pointer. The owner then found places where a click
+  did nothing: in macOS WebKit the corners of the square cover lay over the ring (350 of 906 measured points).
+  After the cover stopped taking clicks, none did.
+- The dial got the notch's playback buttons: like, shuffle, ten seconds back and forward, repeat and saving to
+  a playlist. Automated tests used a stand-in for the application;
+  the owner then tried the ring and the buttons with YouTube Music and confirmed that they work.
+- Vitest (93), Playwright (67), Rust (142), Clippy for macOS and rustfmt passed. The built pages were also
+  drawn in macOS WebKit with the application's security rules at 1100×780 and 760×600 and looked at.
+- A Developer ID build for this Mac (Apple silicon, not notarized, still numbered 0.1.26) was opened with
+  separate settings: the window buttons line up with the navigation. macOS does not draw a window on another
+  desktop, the published 0.1.26 included, so the page inside the real window was not seen there.
+- Still open when this was written: covers of rules in the installed application, VoiceOver, processor use with the window in view, an Intel Mac, and the new
+  window on Windows and Linux.
+
+---
+
 # Deskody Bridge from the Chrome Web Store — 2027-01-01
 
 - The store page of Bridge 0.1.22 is public to anyone with the link. `?hl=tr` answered in Turkish and

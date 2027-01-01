@@ -522,6 +522,34 @@ async fn media_transport(
     service.transport(request).await.map_err(|e| e.to_string())
 }
 #[tauri::command]
+async fn like_track(
+    request: crate::model::LikeRequest,
+    service: State<'_, Service>,
+) -> Result<(), String> {
+    service.like(request).await.map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn list_playlists(
+    player_id: String,
+    track_id: String,
+    service: State<'_, Service>,
+) -> Result<Vec<crate::model::Playlist>, String> {
+    service
+        .playlists(player_id, track_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn save_to_playlist(
+    request: crate::model::SaveRequest,
+    service: State<'_, Service>,
+) -> Result<(), String> {
+    service
+        .save_to_playlist(request)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 fn observe_media(window: tauri::WebviewWindow, service: State<'_, Service>) {
     if window.is_visible().unwrap_or(false) {
         service.observe_media();
@@ -755,6 +783,63 @@ async fn list_applications() -> Result<Vec<crate::model::InstalledApplication>, 
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
+/// Data URIs by application; what has no icon is left out.
+#[tauri::command]
+async fn application_icons(
+    ids: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::applications::icons(ids))
+        .await
+        .map_err(|e| e.to_string())
+}
+/// The covers known for the music of the saved rules, by the address in the rule.
+#[tauri::command]
+async fn rule_covers(
+    service: State<'_, Service>,
+    covers: State<'_, crate::covers::Covers>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    let rules = service.get().map_err(|e| e.to_string())?.settings.rules;
+    let covers = covers.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        rules
+            .into_iter()
+            .filter_map(|rule| match rule.action {
+                crate::model::Action::Play { playlist, .. } => playlist,
+                _ => None,
+            })
+            .filter_map(|music| covers.get(&music).map(|cover| (music, cover)))
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+/// Keeps the cover a search showed for the music of a rule.
+#[tauri::command]
+async fn keep_cover(
+    music: String,
+    artwork: String,
+    covers: State<'_, crate::covers::Covers>,
+) -> Result<(), String> {
+    let covers = covers.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || covers.put(&music, &artwork))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+/// Opens the chosen music source, because the person asked for it.
+#[tauri::command]
+async fn open_source(service: State<'_, Service>) -> Result<(), String> {
+    let settings = service.get().map_err(|e| e.to_string())?.settings;
+    let address = match crate::search::source(&settings) {
+        Some(crate::search::Source::YoutubeMusic) => "https://music.youtube.com/",
+        Some(crate::search::Source::Spotify) => "spotify:",
+        None => return Err("Önce Ayarlar’dan bir müzik kaynağı seç.".into()),
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::spotify::open_browser(address))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
 #[tauri::command]
 fn get_snapshot(service: State<'_, Service>) -> Result<Snapshot, String> {
     service.get().map_err(|e| e.to_string())
@@ -763,8 +848,11 @@ fn get_snapshot(service: State<'_, Service>) -> Result<Snapshot, String> {
 async fn save_settings(
     settings: Settings,
     service: State<'_, Service>,
+    covers: State<'_, crate::covers::Covers>,
 ) -> Result<Settings, String> {
-    service.save(settings).await.map_err(|e| e.to_string())
+    let saved = service.save(settings).await.map_err(|e| e.to_string())?;
+    covers.prune(&saved.rules);
+    Ok(saved)
 }
 #[tauri::command]
 async fn request_permission(
@@ -910,6 +998,9 @@ pub fn run() {
         }))
         .invoke_handler(tauri::generate_handler![
             media_transport,
+            like_track,
+            list_playlists,
+            save_to_playlist,
             observe_media,
             quick_change,
             open_main,
@@ -917,6 +1008,10 @@ pub fn run() {
             quit_app,
             get_snapshot,
             list_applications,
+            application_icons,
+            rule_covers,
+            keep_cover,
+            open_source,
             search_tracks,
             save_settings,
             request_permission,
@@ -958,7 +1053,10 @@ pub fn run() {
                 app.manage(crate::library::Library::load(&directory));
                 app.manage(crate::updates::Updates::default());
             }
+            let covers = crate::covers::Covers::load(&directory);
+            app.manage(covers.clone());
             let service = Service::start(directory, move |snapshot| {
+                covers.observe(&snapshot.settings, &snapshot.status);
                 #[cfg(target_os = "macos")]
                 mac_menu::publish(&snapshot);
                 if let Some(menu) = handle.try_state::<LocalizedMenu>() {
@@ -967,6 +1065,8 @@ pub fn run() {
                 let _ = handle.emit("deskody://status", snapshot);
             })?;
             let bridge = service.bridge.clone();
+            app.state::<crate::covers::Covers>()
+                .prune(&service.get()?.settings.rules);
             app.manage(service);
             tauri::async_runtime::spawn(crate::browser::serve(bridge));
             let panel = MenuItem::with_id(

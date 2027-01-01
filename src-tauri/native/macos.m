@@ -227,6 +227,32 @@ void mo_request_automation(const char *identifier) {
     }
 }
 
+// The icon of an installed application as PNG, or NULL when it is not installed.
+unsigned char *mo_app_icon(const char *identifier, size_t *length) {
+    @autoreleasepool {
+        NSString *bundle = [NSString stringWithUTF8String:identifier];
+        NSURL *url = bundle.length ? [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:bundle] : nil;
+        NSImage *icon = url ? [NSWorkspace.sharedWorkspace iconForFile:url.path] : nil;
+        if (!icon) return NULL;
+        const NSInteger side = 128;
+        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:side pixelsHigh:side
+            bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        NSGraphicsContext *context = bitmap ? [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap] : nil;
+        if (!context) return NULL;
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = context;
+        context.imageInterpolation = NSImageInterpolationHigh;
+        [icon drawInRect:NSMakeRect(0, 0, side, side) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
+        [NSGraphicsContext restoreGraphicsState];
+        NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        unsigned char *bytes = png.length ? malloc(png.length) : NULL;
+        if (!bytes) return NULL;
+        memcpy(bytes, png.bytes, png.length);
+        *length = png.length;
+        return bytes;
+    }
+}
+
 // "bundle identifier\nname" of the default browser, or an empty string.
 char *mo_default_browser(void) {
     @autoreleasepool {

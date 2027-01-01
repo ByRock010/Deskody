@@ -19,7 +19,7 @@ import {
 } from "./OnboardingPermissions";
 import { TrackPicker } from "./TrackPicker";
 import { LoginStartRow } from "./LoginStartRow";
-import { api, desktop } from "./bridge";
+import { api, desktop, dragArea } from "./bridge";
 import { t, useLanguage } from "./i18n";
 import {
   firstRule,
@@ -71,6 +71,7 @@ export function Onboarding({
   const [played, setPlayed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
+  const cover = useRef<string | null>(null);
 
   const isYoutube =
     settings.provider === "system" && settings.targetPlayer === youtube;
@@ -155,6 +156,8 @@ export function Onboarding({
     if (!app) return;
     const value = firstRule(settings.rules, rule?.value.id, app, track);
     const savedAt = Date.now() / 1000;
+    if (track && cover.current)
+      await api.keepCover(track.url, cover.current).catch(() => undefined);
     const saved = await save({
       enabled: true,
       rules: withFirstRule(settings.rules, value),
@@ -240,7 +243,10 @@ export function Onboarding({
 
   return (
     <div className="onboarding">
-      <header className="onboarding-top">
+      <header
+        className={`onboarding-top ${desktop && mac ? "beside-lights" : ""}`}
+        {...dragArea(permissions.platform)}
+      >
         <div className="onboarding-brand">
           <AudioLines size={22} aria-hidden="true" />
           Deskody
@@ -389,7 +395,10 @@ export function Onboarding({
                               .join(" · ")
                           : undefined
                       }
-                      onSelect={setTrack}
+                      onSelect={(track, artwork) => {
+                        setTrack(track);
+                        cover.current = artwork ?? null;
+                      }}
                     />
                   ) : (
                     <p className="onboarding-note">
@@ -488,7 +497,7 @@ export function Onboarding({
                     {rule
                       ? t("Müziğin durur, bitince kaldığı yerden sürer.")
                       : t(
-                          "Kurallarım sayfasında kuralını ekle, sonra otomasyonu aç.",
+                          "Kurallar sayfasında kuralını ekle, sonra otomasyonu aç.",
                         )}
                   </dd>
                 </div>

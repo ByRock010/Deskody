@@ -77,8 +77,13 @@ async function main(
   );
   await page.goto("/");
 }
-const openSettings = (page: Page) =>
-  page.getByRole("navigation").getByRole("button", { name: "Ayarlar" }).click();
+const openSettings = async (page: Page, section = "Genel") => {
+  await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Ayar bölümleri" })
+    .getByRole("button", { name: section })
+    .click();
+};
 const atLogin = (page: Page) =>
   page.getByRole("switch", { name: "Mac açılınca başlat" });
 const desk = <T>(page: Page, read: (desk: any) => T) =>
@@ -132,10 +137,12 @@ test("a refused change explains itself and keeps the switch where it was", async
 test("Windows offers neither switch", async ({ page }) => {
   await main(page, null, { platform: "Windows" });
   await openSettings(page);
+  await expect(page.getByLabel("Uygulama dili")).toBeVisible();
+  await expect(atLogin(page)).toHaveCount(0);
+  await openSettings(page, "Davranış");
   await expect(
     page.getByRole("switch", { name: "Diğer medya koruması" }),
   ).toBeVisible();
-  await expect(atLogin(page)).toHaveCount(0);
   await expect(
     page.getByRole("switch", { name: "Ekran kilitlenince duraklat" }),
   ).toHaveCount(0);
@@ -145,7 +152,7 @@ test("pausing on lock is off by default and saved with the other settings", asyn
   page,
 }) => {
   await main(page, "off");
-  await openSettings(page);
+  await openSettings(page, "Davranış");
   const lock = page.getByRole("switch", {
     name: "Ekran kilitlenince duraklat",
   });

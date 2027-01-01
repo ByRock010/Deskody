@@ -1,4 +1,19 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+const section = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: /^(Ayar bölümleri|Settings sections)$/ })
+    .getByRole("button", { name, exact: true })
+    .click();
+/** The unsaved fade time must survive every change made elsewhere. */
+async function setFade(page: Page, value: string) {
+  await section(page, "Behavior");
+  await page.locator('input[type="range"]').fill(value);
+}
+async function expectFade(page: Page, value: string, name = "Behavior") {
+  await section(page, name);
+  await expect(page.locator('input[type="range"]')).toHaveValue(value);
+}
 
 // The first test starts as a new installation; the others are existing users.
 // A test that stores its own settings must not find these first.
@@ -16,25 +31,25 @@ test("fresh installation is English; language changes immediately and survives r
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Skip introduction" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Now" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "General");
   await page.getByLabel("App language").selectOption("tr");
   await expect(
     page.getByRole("button", { name: "Ayarlar", exact: true }),
   ).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "tr");
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Genel bakış" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Şimdi" })).toBeVisible();
   await page.getByRole("button", { name: "Ayarlar", exact: true }).click();
+  await section(page, "Genel");
   await page.getByLabel("Uygulama dili").selectOption("en");
   await expect(
     page.getByRole("button", { name: "Settings", exact: true }),
   ).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Now" })).toBeVisible();
   await page.screenshot({
     path: "test-results/english-dashboard.png",
     fullPage: true,
@@ -46,10 +61,10 @@ test("language saves independently from unfinished settings and failed persisten
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const fade = page.locator('input[type="range"]').last();
-  await fade.fill("2300");
+  await setFade(page, "2300");
+  await section(page, "General");
   await page.getByLabel("App language").selectOption("tr");
-  await expect(fade).toHaveValue("2300");
+  await expectFade(page, "2300", "Davranış");
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("deskody-preview-v1")!),
   );
@@ -60,6 +75,7 @@ test("language saves independently from unfinished settings and failed persisten
       throw new Error("Disk full");
     };
   });
+  await section(page, "Genel");
   await page.getByLabel("Uygulama dili").selectOption("en");
   await expect(page.getByRole("alert")).toContainText("Disk full");
   await expect(page.getByLabel("Uygulama dili")).toHaveValue("tr");
@@ -88,7 +104,7 @@ test("legacy settings without a language use English and preserve custom rule na
     );
   });
   await page.goto("/");
-  await page.getByRole("button", { name: /^My rules/ }).click();
+  await page.getByRole("button", { name: "Rules", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Edit Ayarlar" }),
   ).toBeVisible();
@@ -100,16 +116,18 @@ test("notch preference saves independently of draft playback settings and surviv
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   const notch = page.getByRole("switch", {
     name: "Deskody Notch",
     exact: true,
   });
   await expect(notch).toBeChecked();
-  const fade = page.locator('input[type="range"]').last();
-  await fade.fill("2200");
+  await setFade(page, "2200");
+  await section(page, "Notch");
   await notch.click();
   await expect(notch).not.toBeChecked();
-  await expect(fade).toHaveValue("2200");
+  await expectFade(page, "2200");
+  await section(page, "Notch");
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("deskody-preview-v1")!),
   );
@@ -117,6 +135,7 @@ test("notch preference saves independently of draft playback settings and surviv
   expect(saved.fadeMs).toBe(600);
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   await expect(notch).not.toBeChecked();
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {
@@ -133,6 +152,7 @@ test("collapsed now-playing preference is independent, persists, and preserves d
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   const toggle = page.getByRole("switch", {
     name: "Show now playing when collapsed",
     exact: true,
@@ -141,13 +161,14 @@ test("collapsed now-playing preference is independent, persists, and preserves d
     name: "Deskody Notch",
     exact: true,
   });
-  const fade = page.locator('input[type="range"]').last();
   await expect(toggle).toBeChecked();
-  await fade.fill("2100");
+  await setFade(page, "2100");
+  await section(page, "Notch");
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect(notch).toBeChecked();
-  await expect(fade).toHaveValue("2100");
+  await expectFade(page, "2100");
+  await section(page, "Notch");
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("deskody-preview-v1")!),
   );
@@ -156,13 +177,16 @@ test("collapsed now-playing preference is independent, persists, and preserves d
   expect(saved.fadeMs).toBe(600);
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   await expect(toggle).not.toBeChecked();
   await notch.click();
   await expect(toggle).toBeDisabled();
   await notch.click();
   await expect(toggle).toBeEnabled();
   await expect(toggle).not.toBeChecked();
+  await section(page, "General");
   await page.getByLabel("App language").selectOption("tr");
+  await section(page, "Notch");
   const translated = page.getByRole("switch", {
     name: "Kapalı notch’ta çalan müziği göster",
     exact: true,
@@ -183,6 +207,7 @@ test("fullscreen notch is on by default, persists independently, and translates"
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   const fullscreen = page.getByRole("switch", {
     name: "Show in fullscreen apps",
     exact: true,
@@ -191,12 +216,13 @@ test("fullscreen notch is on by default, persists independently, and translates"
     name: "Deskody Notch",
     exact: true,
   });
-  const fade = page.locator('input[type="range"]').last();
   await expect(fullscreen).toBeChecked();
-  await fade.fill("2300");
+  await setFade(page, "2300");
+  await section(page, "Notch");
   await fullscreen.click();
   await expect(fullscreen).not.toBeChecked();
-  await expect(fade).toHaveValue("2300");
+  await expectFade(page, "2300");
+  await section(page, "Notch");
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("deskody-preview-v1")!),
   );
@@ -204,13 +230,16 @@ test("fullscreen notch is on by default, persists independently, and translates"
   expect(saved.fadeMs).toBe(600);
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   await expect(fullscreen).not.toBeChecked();
   await notch.click();
   await expect(fullscreen).toBeDisabled();
   await notch.click();
   await expect(fullscreen).toBeEnabled();
   await expect(fullscreen).not.toBeChecked();
+  await section(page, "General");
   await page.getByLabel("App language").selectOption("tr");
+  await section(page, "Notch");
   const translated = page.getByRole("switch", {
     name: "Tam ekran uygulamalarda göster",
     exact: true,
@@ -231,26 +260,32 @@ test("live notch bars require opt-in and visible compact controls", async ({
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   const live = page.getByRole("switch", { name: "Sync bars to music" });
   await expect(page.getByText(/Shows seven frequency bands/)).toBeVisible();
   const compact = page.getByRole("switch", {
     name: "Show now playing when collapsed",
   });
   await expect(live).not.toBeChecked();
-  const fade = page.locator('input[type="range"]').last();
-  await fade.fill("2100");
+  await setFade(page, "2100");
+  await section(page, "Notch");
   await live.click();
   await expect(live).toBeChecked();
-  await expect(fade).toHaveValue("2100");
+  await expectFade(page, "2100");
+  await section(page, "Notch");
   await compact.click();
   await expect(live).toBeDisabled();
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   await expect(live).toBeChecked();
   await expect(live).toBeDisabled();
-  await expect(fade).toHaveValue("600");
+  await expectFade(page, "600");
+  await section(page, "Notch");
   await compact.click();
+  await section(page, "General");
   await page.getByLabel("App language").selectOption("tr");
+  await section(page, "Notch");
   await expect(page.getByText(/yedi frekans bandını/)).toBeVisible();
   const translated = page.getByRole("switch", {
     name: "Çubukları müzikle eşleştir",
@@ -277,6 +312,7 @@ test("YouTube Music bars need an explicit saved browser choice", async ({
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   const browser = page.getByLabel("YouTube Music browser");
   await expect(browser).toBeHidden();
   await page.getByRole("switch", { name: "Sync bars to music" }).click();
@@ -284,8 +320,11 @@ test("YouTube Music bars need an explicit saved browser choice", async ({
   await browser.selectOption("chrome");
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await section(page, "Notch");
   await expect(browser).toHaveValue("chrome");
+  await section(page, "General");
   await page.getByLabel("App language").selectOption("tr");
+  await section(page, "Notch");
   await page.getByLabel("YouTube Music tarayıcısı").selectOption("");
   await expect(page.getByLabel("YouTube Music tarayıcısı")).toHaveValue("");
 });

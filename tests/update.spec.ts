@@ -93,7 +93,14 @@ async function main(page: Page, update: UpdateStatus | null = idle) {
   await expect(settingsLink(page)).toBeVisible();
 }
 const settingsLink = (page: Page) =>
-  page.getByRole("navigation").getByRole("button", { name: "Ayarlar" });
+  page
+    .getByRole("navigation", { name: "Ana menü" })
+    .getByRole("button", { name: "Ayarlar" });
+const section = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: "Ayar bölümleri" })
+    .getByRole("button", { name, exact: true })
+    .click();
 const emit = (page: Page, event: string, payload: unknown = null) =>
   page.evaluate(
     ([event, payload]) => (window as any).updateTest.emit(event, payload),
@@ -169,6 +176,7 @@ test("a failed update explains itself and can be repeated", async ({
 test("unsaved settings are not lost to the restart", async ({ page }) => {
   await main(page, { ...idle, version: "9.8.7" });
   await settingsLink(page).click();
+  await section(page, "Tarayıcı");
   await page.getByRole("switch", { name: "Tarayıcı köprüsü" }).click();
   await expect(page.getByText("Kaydedilmemiş değişiklikler")).toBeVisible();
   await banner(page).getByRole("button", { name: "Güncelle" }).click();
@@ -192,6 +200,7 @@ test("the menu starts the same update", async ({ page }) => {
 test("settings check for a new version on request", async ({ page }) => {
   await main(page);
   await settingsLink(page).click();
+  await section(page, "Genel");
   const check = page.getByRole("button", { name: "Güncellemeleri denetle" });
   await check.click();
   await expect(page.getByRole("status")).toContainText("Deskody güncel.");
@@ -214,9 +223,8 @@ test("settings check for a new version on request", async ({ page }) => {
 test("systems without in-app updates show none of it", async ({ page }) => {
   await main(page, null);
   await settingsLink(page).click();
-  await expect(
-    page.getByRole("switch", { name: "Tarayıcı köprüsü" }),
-  ).toBeVisible();
+  await section(page, "Genel");
+  await expect(page.getByLabel("Uygulama dili")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Güncellemeleri denetle" }),
   ).toHaveCount(0);

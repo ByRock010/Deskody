@@ -5,6 +5,7 @@ import type {
   NotchChange,
   Snapshot,
   Permissions,
+  Playlist,
   InstalledApplication,
   LoginStart,
   TransportRequest,
@@ -64,6 +65,10 @@ function preview(): Snapshot {
     players: [],
   };
 }
+/** Spread on bare areas that move the window where it has no title bar of its own. */
+export const dragArea = (platform: string) =>
+  desktop && platform === "macOS" ? { "data-tauri-drag-region": true } : {};
+
 export const api = {
   quickChange: (
     change:
@@ -121,6 +126,23 @@ export const api = {
             "Bilgisayarındaki uygulamaları görmek için masaüstü uygulamasını aç.",
           ),
         ),
+  /** Data URIs by application; empty where the system offers none. */
+  icons: (ids: string[]): Promise<Record<string, string>> =>
+    desktop
+      ? invoke<Record<string, string>>("application_icons", { ids }).then(
+          (found) => found ?? {},
+        )
+      : Promise.resolve({}),
+  /** Data URIs by the address of the music in the rules. */
+  covers: (): Promise<Record<string, string>> =>
+    desktop
+      ? invoke<Record<string, string>>("rule_covers").then(
+          (found) => found ?? {},
+        )
+      : Promise.resolve({}),
+  keepCover: (music: string, artwork: string): Promise<void> =>
+    desktop ? invoke("keep_cover", { music, artwork }) : Promise.resolve(),
+  openSource: (): Promise<void> => invoke("open_source"),
   snapshot: (): Promise<Snapshot> =>
     desktop ? invoke("get_snapshot") : Promise.resolve(preview()),
   save: async (settings: Settings): Promise<Settings> => {
@@ -132,6 +154,17 @@ export const api = {
     invoke("request_permission", { kind }),
   transport: (request: TransportRequest): Promise<void> =>
     invoke("media_transport", { request }),
+  like: (playerId: string, trackId: string, liked: boolean): Promise<void> =>
+    invoke("like_track", { request: { playerId, trackId, liked } }),
+  /** The user's playlists on the player, with those that hold the song marked. */
+  playlists: (playerId: string, trackId: string): Promise<Playlist[]> =>
+    invoke("list_playlists", { playerId, trackId }),
+  saveToPlaylist: (
+    playerId: string,
+    trackId: string,
+    playlist: string,
+  ): Promise<void> =>
+    invoke("save_to_playlist", { request: { playerId, trackId, playlist } }),
   observeMedia: (): Promise<void> =>
     desktop ? invoke("observe_media") : Promise.resolve(),
   media: (action: string): Promise<void> => invoke("media_action", { action }),

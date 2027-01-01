@@ -44,8 +44,8 @@ değerlendirmesi için kullanılmaz, üçüncü taraflara aktarılmaz ve kimse t
 
 **Bilgisayarınızda.** Uygulama, kurallarınızı uygulamak için öndeki uygulamanın adını ve izin verirseniz
 penceresinin başlığını, belgesini veya sekme adresini okur. Bunlar bellekte kalır, diske yazılmaz.
-Ayarlarınız ve kurallarınız, Deskody aramasından çaldığınız müzikler, Deskody favorileriniz ve eşleştirme
-anahtarı uygulamanın ayar klasöründe saklanır. Notch’taki canlı çubukları açarsanız uygulama, çubuklar
+Ayarlarınız ve kurallarınız, kurallarınızdaki müziklerin kapakları, Deskody aramasından çaldığınız
+müzikler, Deskody favorileriniz ve eşleştirme anahtarı uygulamanın ayar klasöründe saklanır. Notch’taki canlı çubukları açarsanız uygulama, çubuklar
 görünürken müzik oynatıcınızın sesini ölçer; ses kaydedilmez ve gönderilmez.
 
 **İnternette.** Uygulama aşağıdaki servislere bağlanır. Her bağlantıda olduğu gibi IP adresinizi görürler:

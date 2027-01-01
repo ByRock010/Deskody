@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mediaTime, mediaDuration, playbackPosition } from "./MediaControls";
+import { mediaTime, mediaDuration, playbackPosition } from "./usePlayback";
 import type { Player } from "./types";
 it("formats missing and long timelines, extrapolates playing only and caps stale samples", () => {
   expect(mediaTime(null)).toBe("—:—");

@@ -46,13 +46,13 @@ Use `npm run dev` for a browser-only UI preview. The preview cannot control musi
 On a first installation, Deskody opens a short introduction: choose your music source, give one app a song, and try it. On macOS it then offers each permission separately (window and file names, browser tab, live notch bars), shows what it is for, and lets you skip any of them. Closing it halfway resumes next time; finishing or skipping it ends it for good. Updates never show it. Saving a rule there turns automation on and switches the starter rules off. You can also set everything up yourself:
 
 1. Open the Spotify desktop app, sign in and select a track, or set up YouTube Music using the browser extension below.
-2. Open **Settings → System permissions** and grant macOS Accessibility access. Approve Automation requests for the selected player/browser. Refresh after changing permissions; macOS may require restarting Deskody. If an update leaves Accessibility on but not working, choose **Grant permission** there and turn Deskody on again in the list.
-3. In **My rules**, choose the applications or document/browser condition, action and optional song or music link. **Apply rule** saves immediately. Rule switches and deletion also save immediately; general settings and imported rules use **Save changes**.
-4. Enable automation in **Overview** or the menu bar. It is off by default.
+2. Open **Settings → Permissions** and grant macOS Accessibility access. Approve Automation requests for the selected player/browser. Refresh after changing permissions; macOS may require restarting Deskody. If an update leaves Accessibility on but not working, choose **Grant permission** there and turn Deskody on again in the list.
+3. In **Rules**, choose the applications or document/browser condition, action and optional song or music link. **Apply rule** saves immediately. Rule switches and deletion also save immediately; general settings and imported rules use **Save changes**.
+4. Enable automation with the switch at the top of the window or in the menu bar. It is off by default.
 
 An empty music link resumes the selected player's current music. Starter rules cover PDF documents, VS Code, Terminal, Xcode and Windows Terminal. Match your own playlists to these rules or create new ones.
 
-With automation on, **Settings → Automation behavior → Pause when other media plays** also handles detected call audio. You can turn off individual rules in **My rules** and keep interruption protection active. When an interruption ends, Deskody resumes a matching track that it paused and can still verify. Use **Continue this time** to play through the interruption or **Stay quiet** to keep the music paused afterward.
+With automation on, **Settings → Behavior → Pause when other media plays** also handles detected call audio. You can turn off individual rules in **Rules** and keep interruption protection active. When an interruption ends, Deskody resumes a matching track that it paused and can still verify. Use **Continue this time** to play through the interruption or **Stay quiet** to keep the music paused afterward.
 
 On macOS, **Pause when the screen locks** in the same section pauses music when you lock the screen and continues the same track when you unlock it. It is off by default and needs automation to be on. Music you start while the screen is locked, with a media key or from your phone, is not paused.
 

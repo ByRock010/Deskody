@@ -1,6 +1,6 @@
 //! On-demand, read-only discovery. Never launch applications or traverse their contents.
 use crate::model::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::path::{Path, PathBuf};
 
@@ -12,6 +12,57 @@ pub fn list() -> Result<Vec<InstalledApplication>> {
     let mut seen = HashSet::new();
     apps.retain(|a| seen.insert(a.id.to_lowercase()));
     Ok(apps)
+}
+
+/// Icons of installed applications by the value a rule holds: an identifier, or a name in old rules.
+/// Empty where the system offers none; the window then shows the first letter.
+#[cfg(target_os = "macos")]
+pub fn icons(wanted: Vec<String>) -> HashMap<String, String> {
+    let mut found = HashMap::new();
+    let mut names = vec![];
+    for id in wanted.into_iter().take(128) {
+        match mac_icon(&id) {
+            Some(icon) => {
+                found.insert(id, icon);
+            }
+            None => names.push(id),
+        }
+    }
+    // Only old rules and applications that are gone need the whole list.
+    if !names.is_empty() {
+        let apps = list().unwrap_or_default();
+        for name in names {
+            let installed = apps.iter().find(|app| app.name.eq_ignore_ascii_case(&name));
+            if let Some(icon) = installed.and_then(|app| mac_icon(&app.id)) {
+                found.insert(name, icon);
+            }
+        }
+    }
+    found
+}
+#[cfg(not(target_os = "macos"))]
+pub fn icons(_: Vec<String>) -> HashMap<String, String> {
+    HashMap::new()
+}
+
+#[cfg(target_os = "macos")]
+fn mac_icon(id: &str) -> Option<String> {
+    use std::ffi::{c_char, CString};
+    unsafe extern "C" {
+        fn mo_app_icon(identifier: *const c_char, length: *mut usize) -> *mut u8;
+        fn mo_free(pointer: *mut c_char);
+    }
+    let id = CString::new(id).ok()?;
+    let mut length = 0;
+    unsafe {
+        let bytes = mo_app_icon(id.as_ptr(), &mut length);
+        if bytes.is_null() {
+            return None;
+        }
+        let icon = crate::artwork::data_uri(std::slice::from_raw_parts(bytes, length));
+        mo_free(bytes.cast());
+        icon
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -238,5 +289,18 @@ mod tests {
         let app = mac_bundle(&path).unwrap();
         assert_eq!(app.id, "com.example.editor");
         assert_eq!(app.name, "Editor");
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn icons_are_found_by_identifier_and_by_an_old_rules_name() {
+        let icons = icons(vec![
+            "com.apple.Terminal".into(),
+            "Terminal".into(),
+            "com.example.missing".into(),
+        ]);
+        for id in ["com.apple.Terminal", "Terminal"] {
+            assert!(icons[id].starts_with("data:image/png;base64,"), "{id}");
+        }
+        assert_eq!(icons.len(), 2);
     }
 }

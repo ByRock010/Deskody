@@ -30,13 +30,14 @@ If documentation conflicts with code, investigate and correct it rather than cop
 | Area | Entry points and responsibilities |
 | --- | --- |
 | React entry | [src/main.tsx](src/main.tsx): main app or `?panel=tray` |
-| Main interface | [src/App.tsx](src/App.tsx): overview, rule editor, settings, activity |
+| Main interface | [src/App.tsx](src/App.tsx): window, top bar, unsaved changes; pages [Dial.tsx](src/Dial.tsx) (Now), [RulesPage.tsx](src/RulesPage.tsx), [HistoryPage.tsx](src/HistoryPage.tsx), [SettingsPage.tsx](src/SettingsPage.tsx); [RuleEditor.tsx](src/RuleEditor.tsx); [Transport.tsx](src/Transport.tsx): the dial's media buttons and playlists |
+| Dial and rule pictures | [src/dialMath.ts](src/dialMath.ts): station angles, ring, rule order; [src/ruleText.ts](src/ruleText.ts): a rule as a sentence; [src/RuleArt.tsx](src/RuleArt.tsx): application icons and covers; native icons in `applications.rs` (`mo_app_icon`); [src-tauri/src/covers.rs](src-tauri/src/covers.rs): covers of rule music on disk |
 | First-installation introduction | [src/Onboarding.tsx](src/Onboarding.tsx): steps; [src/OnboardingPermissions.tsx](src/OnboardingPermissions.tsx): macOS permissions, one at a time; [src/OnboardingStage.tsx](src/OnboardingStage.tsx): example desktop; [src/firstRule.ts](src/firstRule.ts): first rule and playback detection; [src/onboarding.css](src/onboarding.css) |
 | Application picker | [src/ApplicationPicker.tsx](src/ApplicationPicker.tsx); native discovery in [src-tauri/src/applications.rs](src-tauri/src/applications.rs) |
 | Music picker | [src/TrackPicker.tsx](src/TrackPicker.tsx), [src-tauri/src/search.rs](src-tauri/src/search.rs) and the Spotify adapters |
 | Notch music lists and pinning | [src-tauri/src/library.rs](src-tauri/src/library.rs): recent music and favourites; [src-tauri/src/keep.rs](src-tauri/src/keep.rs): turns the current music into the application's rule |
 | Windows/Linux quick panel | [src/TrayPanel.tsx](src/TrayPanel.tsx), [src/tray.css](src/tray.css) |
-| Shared media UI | [src/MediaControls.tsx](src/MediaControls.tsx), [src/media.css](src/media.css): cover, timeline, targeted transport in main/tray |
+| Shared media UI | [src/usePlayback.ts](src/usePlayback.ts): clock and seeking for the dial and the quick panel; [src/MediaControls.tsx](src/MediaControls.tsx), [src/media.css](src/media.css): the quick panel's player |
 | Artwork | [src-tauri/src/artwork.rs](src-tauri/src/artwork.rs): bounded CDN allowlist/cache; Windows thumbnails are local data URIs |
 | Main styling/assets | [src/style.css](src/style.css), [assets/icon.svg](assets/icon.svg), `src-tauri/icons/` |
 | Frontend IPC/types | [src/bridge.ts](src/bridge.ts), [src/types.ts](src/types.ts) |
@@ -62,7 +63,7 @@ If documentation conflicts with code, investigate and correct it rather than cop
 | Extension | [browser-extension/background.js](browser-extension/background.js): MV3 coordination; [music.js](browser-extension/music.js): isolated content bridge; [music-page.js](browser-extension/music-page.js): YTM page adapter |
 | Extension targets/options | [media-target.js](browser-extension/media-target.js): URL validation; [options.js](browser-extension/options.js) and [options.html](browser-extension/options.html): pairing UI; [manifest.json](browser-extension/manifest.json): permissions/version; [_locales](browser-extension/_locales): its texts in both languages |
 | Privacy and store texts | [PRIVACY.md](PRIVACY.md), [PRIVACY.tr.md](PRIVACY.tr.md); [docs/web-store/LISTING.md](docs/web-store/LISTING.md): Chrome Web Store texts, answers and pictures |
-| Tauri security/bundles | [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), [src-tauri/capabilities/main.json](src-tauri/capabilities/main.json), [Info.plist](src-tauri/Info.plist), [Entitlements.plist](src-tauri/Entitlements.plist) |
+| Tauri security/bundles | [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json), [src-tauri/capabilities/main.json](src-tauri/capabilities/main.json), [title-bar.json](src-tauri/capabilities/title-bar.json) (dragging by the top bar on macOS), [Info.plist](src-tauri/Info.plist), [Entitlements.plist](src-tauri/Entitlements.plist) |
 | Build/release helpers | [scripts/run.mjs](scripts/run.mjs), [scripts/release-macos.mjs](scripts/release-macos.mjs), [scripts/package-extension.mjs](scripts/package-extension.mjs), [scripts/package-windows-test.py](scripts/package-windows-test.py) |
 | CI | [.github/workflows/build.yml](.github/workflows/build.yml): native macOS/Windows/Linux checks and installer artifacts; does not publish releases |
 
@@ -117,6 +118,11 @@ The native macOS panel invokes the same service and receives a private JSON snap
 - Pages of the menu-bar panel turn with one animation (`step` in `menu.m`). Place what lies in or below a page through `layoutContent`, never by itself, and keep the height while a page is `loading`.
 - A notch page (rules, library, search) closes with the header button that opened it; keep two buttons on each side of the camera. The rules page sends the panel's `enabled` and `rule` quick changes. It never takes the keyboard and closes when the pointer leaves. Switches move at once; ones flipped during a running command follow it one by one, and an error returns them all to the committed settings.
 - `keep.rs` writes ordinary rules through the normal validated save. Never let the pin override a pause rule or a more specific rule. Undo only while the saved settings are still the ones it wrote.
+- `covers/` holds the covers of rule music, named by the SHA-256 of its link, at most 256 KB each; `save_settings` and the start remove those no rule uses. A cover comes from the search result that was chosen, or from the player only while `Keep.kept` says that exactly the rule's music plays. Never put covers in settings or exported rules, and never fetch one just for the window.
+- The main window has no panels, outlines or badges: sage is for what plays, what is on and the one main action. In the dial nothing moves unless something changed, a click on a station shows its rule but starts nothing, and with more than nine rules the dial turns under the needle. `tray.css` keeps the quick panel's own controls; `style.css` is shared, so compare that panel after changing it. Class names are global: check the introduction's stage too.
+- A seek from the dial must not set the window's `busy`: that locked the ring and dropped the next drag. `transport` in `App.tsx` runs one seek at a time and keeps only the newest waiting one; `usePlayback` holds the new position until the answer. A drag past an end of the ring stays at that end (`follow` in `dialMath.ts`). The cover takes no pointer events: WebKit, unlike Chromium, also hits the cut-off corners of a picture in a round box, and those lie over the ring.
+- The dial's row offers the notch's playback buttons. One the player cannot answer (`liked`, `shuffle`, `repeat`, `canSave`) is left out, and its counterpart keeps an empty place so that play stays under the cover.
+- On macOS the page draws under a transparent title bar. Only elements with `data-tauri-drag-region` move the window, so give it to new bare areas of the top bar, never to controls.
 - `music-library.json` holds only kind, title, artist and link; no queries, covers or context. An unreadable file is set aside as `music-library.broken.json`, not overwritten.
 - Bind manual pause to the current or pending work rule, including an unmatched context. Keep it through transient context changes, media interruptions and reevaluation of the same rule. A different settled work rule or explicit resume releases it. Restore player volume on transition error/cancellation; never manipulate system master volume as a fade fallback.
 - Run `spotify_cli` only after `moSignedBySpotify` accepts its Developer ID signature: child processes use Deskody's macOS permissions, and any application can claim Spotify's bundle identifier.
@@ -164,12 +170,13 @@ Use `CARGO_NET_OFFLINE=true` only when dependencies are already cached. If brows
 | Changed area | Relevant checks |
 | --- | --- |
 | UI/rule editor/application picker | `npm run check`; `tests/app.spec.ts` |
+| Dial, rules, history | `src/dialMath.test.ts`, `tests/dial.spec.ts` (every state, window sizes, reduced motion; writes screenshots to `test-results/`); Rust `covers` and `applications` tests |
 | First-installation introduction | `tests/onboarding.spec.ts` (writes screenshots to `test-results/`), `src/firstRule.test.ts`; Rust config tests |
 | Localization/persistence | `src/i18n.test.ts`, `tests/language.spec.ts`; Rust config/runtime tests |
 | macOS notch | `python3 scripts/test-native-notch.py` (`--drawer` alone needs neither the pointer nor the screen); menu-bar panel test; settings persistence/runtime tests; `tests/language.spec.ts` |
 | Quick controls/IPC | `tests/tray.spec.ts`; Rust runtime tests; on macOS `python3 scripts/test-native-menu.py` (`--content` alone shows only a status icon) |
 | Rules/fades/URL validation | `npm run test:rust`; shared corpora in `tests/fixtures/`; frontend validation tests |
-| Media controls | `src/MediaControls.test.ts`, `tests/tray.spec.ts`, `tests/extension.spec.ts`; Rust transport/artwork tests; menu-bar panel test |
+| Media controls | `src/MediaControls.test.ts`, `tests/tray.spec.ts`, `tests/dial.spec.ts`, `tests/extension.spec.ts`; Rust transport/artwork tests; menu-bar panel test |
 | Start at login, pause on lock | `tests/login.spec.ts`; Rust `login`, `engine` and `runtime` tests. Registering a build changes the user's login items: ask first. |
 | In-app updates | `tests/update.spec.ts`; Rust `updates` tests; menu-bar panel test. Before a release that changes them, update a test build with its own identifier, key and local server. |
 | Browser extension/YTM | `npm run extension:build`; `tests/extension.spec.ts`; real account/PWA acceptance when applicable |
